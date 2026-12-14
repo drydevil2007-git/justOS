@@ -1,0 +1,12 @@
+{
+  "fps": 60,
+  "transition": 24,
+  "scenes": [
+    {"id": "hook", "frames": 444},
+    {"id": "architecture", "frames": 564},
+    {"id": "desktop", "frames": 564},
+    {"id": "compatibility", "frames": 624},
+    {"id": "philosophy", "frames": 504},
+    {"id": "outro", "frames": 444}
+  ]
+}
