@@ -5,7 +5,7 @@ export const C = {
   line: 'rgba(242, 239, 230, 0.12)',
   text: '#f2efe6', // cream, the logo's shapes
   dim: 'rgba(242, 239, 230, 0.55)',
-  orange: '#ff5a1f', // the logo's dot and cursor
+  orange: '#ff5a1f', // the logo's dot
   green: '#34c759',
   // The kernel console's own accent: shell.rs paints a 0xC9A7FF bar and an
   // ACCENT block after "justOS" in the boot banner.

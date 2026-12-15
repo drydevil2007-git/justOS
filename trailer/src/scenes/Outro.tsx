@@ -24,7 +24,6 @@ export const Outro: React.FC<{stars: number}> = ({stars}) => {
   const up = useSpring(118, {damping: 22, stiffness: 90});
   const glow = interpolate(frame, [30, 90], [0, 1], clamp);
   const starCount = Math.round(interpolate(frame, [150, 210], [0, stars], {...clamp, easing: Easing.out(Easing.cubic)}));
-  const blink = frame < 84 || Math.floor((frame - 84) / 33) % 2 === 0;
   return (
     <AbsoluteFill style={{background: C.bg, alignItems: 'center', justifyContent: 'center'}}>
       {/* A soft warm light behind the mark, nothing more. */}
@@ -42,7 +41,7 @@ export const Outro: React.FC<{stars: number}> = ({stars}) => {
       <div style={{display: 'flex', flexDirection: 'column', alignItems: 'center', transform: `translateY(${-up * 150}px)`}}>
         <div style={{display: 'flex', alignItems: 'center', gap: 56}}>
           <Mark size={190} parts={parts} dot={dot} />
-          <Wordmark height={98} shown={typed} cursor={blink} />
+          <Wordmark height={138} shown={typed} />
         </div>
       </div>
       <div style={{position: 'absolute', top: 600, left: 0, right: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 26}}>
