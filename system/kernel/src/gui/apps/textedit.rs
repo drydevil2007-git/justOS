@@ -39,12 +39,37 @@ const RECENT_STEP: i32 = 49;
 /// Recent files kept.
 const RECENT: usize = 12;
 const MENU_ROW: i32 = 36;
+/// Keep accidental large files from expanding into a much larger `Vec<char>`.
+const MAX_TEXT_FILE_BYTES: u64 = 4 * 1024 * 1024;
 /// Where the recent files and the view are remembered.
 const STATE: &str = "sys:/home/.cache/editor";
 /// The sizes of the text, from the smallest.
 const SIZES: [Font; 5] = [Font::Small, Font::Body, Font::Text16, Font::Text20, Font::Text24];
 /// Files whose lines are numbered (and kept indented) by themselves.
 const CODE: &[&str] = &["rs", "c", "h", "py", "sh", "js", "jt", "json", "toml", "html", "css", "ini", "cfg", "as", "arcs", "arc"];
+
+enum LoadError {
+    Fs(fs::Error),
+    TooLarge,
+    NotText,
+}
+
+fn read_editor_file(path: &str) -> core::result::Result<String, LoadError> {
+    let path = fs::abs(path).map_err(LoadError::Fs)?;
+    let stat = fs::stat(&path).map_err(LoadError::Fs)?;
+    if stat.size > MAX_TEXT_FILE_BYTES {
+        return Err(LoadError::TooLarge);
+    }
+    let bytes = fs::read_file(&path).map_err(LoadError::Fs)?;
+    if bytes.len() as u64 > MAX_TEXT_FILE_BYTES {
+        return Err(LoadError::TooLarge);
+    }
+    let text = String::from_utf8(bytes).map_err(|_| LoadError::NotText)?;
+    if text.contains('\0') {
+        return Err(LoadError::NotText);
+    }
+    Ok(text)
+}
 
 /// A file name not taken yet in `dir`: "Senza titolo.txt", "Senza titolo 2.txt"...
 pub fn free_name(dir: &str, stem: &str, ext: &str) -> String {
@@ -112,6 +137,7 @@ pub struct TextEdit {
     area: TextArea,
     picker: Option<Picker>,
     note: String,
+    note_warning: bool,
     /// Where the text was drawn last.
     tr: Rect,
     recent: Vec<String>,
@@ -136,6 +162,7 @@ impl TextEdit {
             area: TextArea::new(""),
             picker: None,
             note: String::new(),
+            note_warning: false,
             tr: Rect::new(0, 0, 660, 400),
             recent: Vec::new(),
             size: 1,
@@ -201,6 +228,21 @@ impl TextEdit {
         self.write_state();
     }
 
+    fn set_note(&mut self, note: String) {
+        self.note = note;
+        self.note_warning = false;
+    }
+
+    fn set_warning(&mut self, note: String) {
+        self.note = note;
+        self.note_warning = true;
+    }
+
+    fn clear_note(&mut self) {
+        self.note.clear();
+        self.note_warning = false;
+    }
+
     /// The face, the size and the numbers, as chosen (and for code).
     fn apply_view(&mut self) {
         self.area.set_font(if self.mono { Font::Mono } else { SIZES[self.size] });
@@ -214,16 +256,18 @@ impl TextEdit {
     // ---- Files --------------------------------------------------------
 
     fn load(&mut self, path: &str) {
-        match fs::abs(path).and_then(|p| fs::read_file(&p)) {
-            Ok(bytes) => {
-                self.area.set_text(&String::from_utf8_lossy(&bytes));
+        match read_editor_file(path) {
+            Ok(text) => {
+                self.area.set_text(&text);
                 self.path = Some(String::from(path));
-                self.note.clear();
+                self.clear_note();
                 self.remember(path);
                 self.apply_view();
                 self.refind();
             }
-            Err(e) => self.note = format!("Non si può aprire: {e}"),
+            Err(LoadError::Fs(e)) => self.set_warning(format!("Non si può aprire: {e}")),
+            Err(LoadError::TooLarge) => self.set_warning(String::from("File troppo grande (limite: 4 MiB)")),
+            Err(LoadError::NotText) => self.set_warning(String::from("File non testuale (UTF-8 non valido o byte NUL)")),
         }
     }
 
@@ -233,13 +277,13 @@ impl TextEdit {
             Ok(()) => {
                 self.path = Some(String::from(path));
                 self.area.mark_saved();
-                self.note.clear();
+                self.clear_note();
                 self.remember(path);
                 self.apply_view();
                 true
             }
             Err(e) => {
-                self.note = format!("Non salvato: {e}");
+                self.set_warning(format!("Non salvato: {e}"));
                 false
             }
         }
@@ -502,11 +546,11 @@ impl TextEdit {
             Btn::ReplaceAll => {
                 let (q, w) = (self.find.text.clone(), self.with.text.clone());
                 let n = self.area.replace_all(&q, &w, self.case);
-                self.note = match n {
+                self.set_note(match n {
                     0 => String::from("Niente da sostituire"),
                     1 => String::from("1 sostituzione"),
                     n => format!("{n} sostituzioni"),
-                };
+                });
                 self.refind();
             }
             Btn::OpenFile => self.open_picker(),
@@ -695,19 +739,19 @@ impl TextEdit {
             if chars == 1 { "carattere" } else { "caratteri" },
             if lines == 1 { "riga" } else { "righe" }
         );
-        let (right, color) = if !self.note.is_empty() {
-            (self.note.clone(), ui::text_dim())
+        let (right, color, attention) = if !self.note.is_empty() {
+            (self.note.clone(), if self.note_warning { ui::WARNING } else { ui::text_dim() }, self.note_warning)
         } else if self.area.dirty {
-            (String::from("Modificato"), ui::WARNING)
+            (String::from("Modificato"), ui::WARNING, true)
         } else if self.path.is_some() {
-            (String::from("Salvato"), ui::text_faint())
+            (String::from("Salvato"), ui::text_faint(), false)
         } else {
-            (String::new(), 0)
+            (String::new(), 0, false)
         };
         let rw = text::width(Font::Small, &right);
         k.text_fit(c, Font::Small, m.x + 22, y, m.w - 60 - rw, &left, ui::text_dim());
         if !right.is_empty() {
-            if right == "Modificato" {
+            if attention {
                 c.fill_round(Rect::new(m.right() - 22 - rw - 14, y - 4, 8, 8), 4, ui::WARNING);
             }
             k.text_mid(c, Font::Small, m.right() - 22 - rw, y, &right, color);
@@ -871,7 +915,7 @@ impl App for TextEdit {
                 if !fs::abs(&path).is_ok_and(|p| fs::exists(&p)) {
                     self.recent.remove(i);
                     self.write_state();
-                    self.note = String::from("Il file non c'è più");
+                    self.set_warning(String::from("Il file non c'è più"));
                     return Action::Redraw;
                 }
                 return self.open_here(&path);
@@ -971,12 +1015,12 @@ impl App for TextEdit {
                 }
                 Some('z' | 'y') if self.field == Field::Text => {
                     self.area.key(ev, self.tr);
-                    self.note.clear();
+                    self.clear_note();
                     self.refind();
                 }
                 _ if self.field == Field::Text => {
                     if self.area.key(ev, self.tr) {
-                        self.note.clear();
+                        self.clear_note();
                         self.refind();
                         return Action::Redraw;
                     }
@@ -1040,7 +1084,7 @@ impl App for TextEdit {
             return Action::Redraw;
         }
         if self.area.key(ev, self.tr) {
-            self.note.clear();
+            self.clear_note();
             self.refind();
             return Action::Redraw;
         }
