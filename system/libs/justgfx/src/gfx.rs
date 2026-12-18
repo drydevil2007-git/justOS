@@ -110,6 +110,30 @@ pub fn mix(a: u32, b: u32, t: u32) -> u32 {
     (ch(alpha(a), alpha(b)) << 24) | out
 }
 
+/// Linear mix of two straight-alpha colours, ignoring RGB under transparent pixels.
+#[inline]
+fn mix_alpha_weighted(a: u32, b: u32, t: u32) -> u32 {
+    if t == 0 {
+        return a;
+    }
+    if t >= 255 {
+        return b;
+    }
+    let (aa, ab) = (a >> 24, b >> 24);
+    let (wa, wb) = (aa * (255 - t), ab * t);
+    let alpha_weight = wa + wb;
+    if alpha_weight == 0 {
+        return 0;
+    }
+    let ch = |shift: u32| {
+        let ca = (a >> shift) & 0xFF;
+        let cb = (b >> shift) & 0xFF;
+        (ca * wa + cb * wb + alpha_weight / 2) / alpha_weight
+    };
+    let alpha = (alpha_weight + 127) / 255;
+    (alpha << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)
+}
+
 /// Integer square root.
 pub fn isqrt(n: u32) -> u32 {
     if n < 2 {
@@ -1069,9 +1093,9 @@ impl Canvas {
                     let fx = (x as i64 * 2 + 1) * sw as i64 * 128 / w as i64 - 128;
                     let (x0, tx) = ((fx >> 8).clamp(0, sw as i64 - 1) as i32, (fx & 0xFF) as u32);
                     let x1 = (x0 + 1).min(sw - 1);
-                    let top = mix(self.pixel(x0, y0), self.pixel(x1, y0), tx);
-                    let bot = mix(self.pixel(x0, y1), self.pixel(x1, y1), tx);
-                    out.px[(y * w + x) as usize] = mix(top, bot, ty);
+                    let top = mix_alpha_weighted(self.pixel(x0, y0), self.pixel(x1, y0), tx);
+                    let bot = mix_alpha_weighted(self.pixel(x0, y1), self.pixel(x1, y1), tx);
+                    out.px[(y * w + x) as usize] = mix_alpha_weighted(top, bot, ty);
                 }
             }
         }
@@ -1499,6 +1523,15 @@ mod tests {
         assert_eq!(back.px, screen.px);
         let small = screen.crop(Rect::new(1, 1, 2, 2));
         assert_eq!((small.w, small.pixel_width(), small.pixel(0, 0)), (2, 4, 0xFFFF_0000));
+    }
+
+    #[test]
+    fn upscaling_ignores_colour_hidden_under_transparency() {
+        let icon = Canvas::from_pixels(2, 1, vec![0x00FF_00FF, 0xFF00_00FF]);
+        let enlarged = icon.scaled_at(4, 1, 1);
+        for pixel in enlarged.px {
+            assert_eq!(pixel & 0x00FF_FFFF, 0x0000_00FF);
+        }
     }
 
     #[test]
