@@ -66,6 +66,7 @@ fi
 
 {
     echo '@sleep 2'
+    echo 'net test'
     echo "fetch http://10.0.2.2:$P_HTTP/hello.txt"
     echo "fetch http://10.0.2.2:$P_HTTP/big.bin sys:/home/big.bin"
     echo '@sleep 8'
@@ -86,6 +87,7 @@ fi
     echo "$SUM  sys:/home/big.bin"
     echo "200 https://10.0.2.2:$P_TLS13/"
     echo "200 https://10.0.2.2:$P_TLS12/"
+    echo 'net: ok'
     echo 'the certificate is for another site'
     echo 'connection refused'
 } > expect.txt

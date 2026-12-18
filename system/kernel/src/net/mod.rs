@@ -373,6 +373,45 @@ fn dhcp_receive(iface: u32, d: &[u8]) {
 // ----------------------------------------------------------------------------
 // Receiving
 
+fn ipv4_header_layout(p: &[u8]) -> Option<(usize, usize)> {
+    if p.len() < 20 || p[0] >> 4 != 4 {
+        return None;
+    }
+    let ihl = ((p[0] & 0xF) as usize) * 4;
+    let total = be16(p, 2) as usize;
+    if ihl < 20 || ihl > p.len() || total < ihl || total > p.len() || checksum(&p[..ihl]) != 0 {
+        return None;
+    }
+    let flags_offset = be16(p, 6);
+    if flags_offset & 0x8000 != 0 || flags_offset & 0x3FFF != 0 {
+        return None;
+    }
+    Some((ihl, total))
+}
+
+fn ipv4_destination_allowed(dst: Ip, config: Option<Config>) -> bool {
+    if dst == Ip::BROADCAST {
+        return true;
+    }
+    let Some(config) = config.filter(|c| c.ip != Ip::ANY) else {
+        return false;
+    };
+    if dst == config.ip {
+        return true;
+    }
+    let host_mask = !config.mask.u32();
+    if host_mask <= 1 {
+        return false;
+    }
+    let broadcast = Ip(((config.ip.u32() & config.mask.u32()) | host_mask).to_be_bytes());
+    dst == broadcast
+}
+
+fn ipv4_destination_is_local(iface: u32, dst: Ip) -> bool {
+    let config = STACK.lock().ifaces.get(&iface).map(|i| i.config);
+    ipv4_destination_allowed(dst, config)
+}
+
 fn handle_frame(iface: u32, f: &[u8]) {
     if f.len() < 14 {
         return;
@@ -394,10 +433,12 @@ fn handle_frame(iface: u32, f: &[u8]) {
                 send_arp(iface, 2, sender_mac, sender_ip);
             }
         }
-        0x0800 if p.len() >= 20 => {
-            let ihl = ((p[0] & 0xF) as usize) * 4;
-            let total = (be16(p, 2) as usize).min(p.len());
-            if ihl < 20 || total < ihl {
+        0x0800 => {
+            let Some((ihl, total)) = ipv4_header_layout(p) else {
+                return;
+            };
+            let dst = ip_at(p, 16);
+            if !ipv4_destination_is_local(iface, dst) {
                 return;
             }
             let proto = p[9];
@@ -425,7 +466,7 @@ fn handle_frame(iface: u32, f: &[u8]) {
                         EVENTS.notify_all();
                     }
                 }
-                6 => tcp::input(src, ip_at(p, 16), body),
+                6 => tcp::input(src, dst, body),
                 17 if body.len() >= 8 => {
                     let (sport, dport) = (be16(body, 0), be16(body, 2));
                     let len = (be16(body, 4) as usize).clamp(8, body.len());
@@ -725,6 +766,92 @@ pub fn manual_self_test() -> bool {
         && parse_cidr("192.168.1.5").is_none()
         && parse_cidr("127.0.0.2/8").is_none()
         && prefix_len(Ip([255, 255, 252, 0])) == 22
+}
+
+/// IPv4 input validation, including options, bounds, checksum and destinations.
+pub fn ipv4_self_test() -> bool {
+    let make_packet = |ihl: usize| {
+        let mut p = vec![0u8; ihl + 8];
+        p[0] = 0x40 | (ihl / 4) as u8;
+        let total = p.len() as u16;
+        p[2..4].copy_from_slice(&total.to_be_bytes());
+        p[8] = 64;
+        p[9] = 1;
+        p[12..16].copy_from_slice(&[192, 168, 7, 1]);
+        p[16..20].copy_from_slice(&[192, 168, 7, 20]);
+        p[20..ihl].fill(1); // Valid NOP options, when present.
+        set_ipv4_test_checksum(&mut p);
+        p
+    };
+
+    let mut base = make_packet(20);
+    let options = make_packet(24);
+    if ipv4_header_layout(&base) != Some((20, 28)) || ipv4_header_layout(&options) != Some((24, 32)) {
+        return false;
+    }
+    if ipv4_header_layout(&base[..19]).is_some() {
+        return false;
+    }
+
+    let mut bad = base.clone();
+    bad[0] = 0x65;
+    set_ipv4_test_checksum(&mut bad);
+    if ipv4_header_layout(&bad).is_some() {
+        return false;
+    }
+    let mut bad = base.clone();
+    bad[0] = 0x44;
+    if ipv4_header_layout(&bad).is_some() {
+        return false;
+    }
+    let mut bad = base.clone();
+    bad[2..4].copy_from_slice(&16u16.to_be_bytes());
+    set_ipv4_test_checksum(&mut bad);
+    if ipv4_header_layout(&bad).is_some() {
+        return false;
+    }
+    let mut bad = base.clone();
+    bad[2..4].copy_from_slice(&29u16.to_be_bytes());
+    set_ipv4_test_checksum(&mut bad);
+    if ipv4_header_layout(&bad).is_some() {
+        return false;
+    }
+    let mut bad = base.clone();
+    bad[8] ^= 1;
+    if ipv4_header_layout(&bad).is_some() {
+        return false;
+    }
+    let mut bad = base.clone();
+    bad[6..8].copy_from_slice(&0x2000u16.to_be_bytes()); // More fragments.
+    set_ipv4_test_checksum(&mut bad);
+    if ipv4_header_layout(&bad).is_some() {
+        return false;
+    }
+    let mut bad = base.clone();
+    bad[6..8].copy_from_slice(&1u16.to_be_bytes()); // Non-zero fragment offset.
+    set_ipv4_test_checksum(&mut bad);
+    if ipv4_header_layout(&bad).is_some() {
+        return false;
+    }
+
+    base[6..8].copy_from_slice(&0x4000u16.to_be_bytes()); // Don't fragment is valid.
+    set_ipv4_test_checksum(&mut base);
+    let config = Config { ip: Ip([192, 168, 7, 20]), mask: Ip([255, 255, 255, 0]), ..Config::default() };
+    let narrow = Config { mask: Ip([255, 255, 255, 254]), ..config };
+    ipv4_header_layout(&base) == Some((20, 28))
+        && ipv4_destination_allowed(Ip::BROADCAST, None)
+        && !ipv4_destination_allowed(Ip([192, 168, 7, 20]), None)
+        && ipv4_destination_allowed(config.ip, Some(config))
+        && ipv4_destination_allowed(Ip([192, 168, 7, 255]), Some(config))
+        && !ipv4_destination_allowed(Ip([192, 168, 8, 255]), Some(config))
+        && !ipv4_destination_allowed(Ip([192, 168, 7, 21]), Some(narrow))
+}
+
+fn set_ipv4_test_checksum(p: &mut [u8]) {
+    let ihl = ((p[0] & 0xF) as usize) * 4;
+    p[10..12].fill(0);
+    let c = checksum(&p[..ihl]);
+    p[10..12].copy_from_slice(&c.to_be_bytes());
 }
 
 /// DHCP gives up after this many discovers without an answer.

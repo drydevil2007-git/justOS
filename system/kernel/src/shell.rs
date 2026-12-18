@@ -776,7 +776,14 @@ impl Shell {
                 }
                 ("auto", _, _, _) => crate::gui::settings::update(|x| x.ip_manual.clear()),
                 ("test", _, _, _) => {
-                    println!("{}", if crate::net::manual_self_test() { "net: ok" } else { "\x1b[91mnet: manual address parser wrong\x1b[0m" })
+                    println!(
+                        "{}",
+                        if crate::net::manual_self_test() && crate::net::ipv4_self_test() {
+                            "net: ok"
+                        } else {
+                            "\x1b[91mnet: self-test failed\x1b[0m"
+                        }
+                    )
                 }
                 _ => println!("usage: net | net manual <address>/<prefix> <router> [dns] | net auto | net test"),
             },
