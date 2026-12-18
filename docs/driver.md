@@ -681,9 +681,12 @@ point (`scripts/wifi/apsim.py`). I driver per le schede vere, `iwlwifi`
 (Intel) e `rtw8852be` (Realtek), sono scritti ma non ancora provati su
 hardware.
 
-Mancano ancora i driver per: Wi-Fi (finiti), l'accelerazione e il cambio di
-risoluzione delle schede video vere (Intel, AMD, NVIDIA: hanno lo schermo
-tramite `fbgeneric`), lettori di schede Realtek e Genesys su PCIe.
+Per una prova ripetibile su una scheda fisica, vedere [Prova del Wi-Fi su
+hardware reale](wifi-hardware-test.md).
+
+Restano da realizzare l'accelerazione e il cambio di risoluzione delle
+schede video vere (Intel, AMD, NVIDIA: hanno lo schermo tramite `fbgeneric`)
+e i lettori di schede Realtek e Genesys su PCIe.
 
 ### Il pacchetto
 
