@@ -63,6 +63,12 @@ enum Dhcp {
     Bound,
 }
 
+#[derive(Clone, Copy)]
+enum DhcpAction {
+    Discover,
+    Renew { xid: u32, ip: Ip, server: Ip, rebinding: bool },
+}
+
 struct Iface {
     mac: Mac,
     config: Config,
@@ -70,8 +76,13 @@ struct Iface {
     attempts: u32,
     /// The DHCP server that gave the address.
     server: Ip,
-    /// A request sent while bound (the computer's name changed): its id.
+    /// The active DHCP request id while bound, if any.
     renewing: Option<u32>,
+    /// DHCP T1, T2, and lease expiry deadlines in uptime milliseconds.
+    renew_at: Option<u64>,
+    rebind_at: Option<u64>,
+    expires_at: Option<u64>,
+    rebinding: bool,
     /// The link was up when last looked at.
     link: bool,
 }
@@ -304,13 +315,61 @@ fn dhcp_send(iface: u32, kind: u8, xid: u32, requested: Option<(Ip, Ip)>) {
     send_ethernet(iface, BROADCAST_MAC, 0x0800, &packet);
 }
 
+/// A DHCPREQUEST during T1/T2: ciaddr is set, with no requested-address or
+/// server-id options. T1 is unicast; T2 rebinding is sent as a broadcast.
+fn dhcp_renew_message(xid: u32, mac: Mac, ip: Ip, host: &str, rebinding: bool) -> Vec<u8> {
+    let mut d = vec![0u8; 240];
+    d[0] = 1;
+    d[1] = 1;
+    d[2] = 6;
+    d[4..8].copy_from_slice(&xid.to_be_bytes());
+    d[10] = if rebinding { 0x80 } else { 0 };
+    d[12..16].copy_from_slice(&ip.0);
+    d[28..34].copy_from_slice(&mac);
+    d[236..240].copy_from_slice(&DHCP_MAGIC);
+    d.extend_from_slice(&[53, 1, 3, 55, 3, 1, 3, 6]);
+    let host = &host.as_bytes()[..host.len().min(63)];
+    if !host.is_empty() {
+        d.extend_from_slice(&[12, host.len() as u8]);
+        d.extend_from_slice(host);
+    }
+    d.push(255);
+    d
+}
+
+fn dhcp_renew_send(iface: u32, xid: u32, ip: Ip, server: Ip, rebinding: bool) {
+    let mac = match STACK.lock().ifaces.get(&iface) {
+        Some(i) => i.mac,
+        None => return,
+    };
+    let d = dhcp_renew_message(xid, mac, ip, &crate::host::hostname(), rebinding);
+    let udp = udp_datagram(68, 67, &d);
+    if rebinding {
+        let packet = ipv4_packet(ip, Ip::BROADCAST, 17, &udp, 0);
+        send_ethernet(iface, BROADCAST_MAC, 0x0800, &packet);
+    } else {
+        let _ = send_ipv4(server, 17, &udp);
+    }
+}
+
+fn dhcp_deadlines(lease_s: u32, t1_s: Option<u32>, t2_s: Option<u32>, now: u64) -> (Option<u64>, Option<u64>, Option<u64>) {
+    if lease_s == 0 {
+        return (None, None, None);
+    }
+    let lease_ms = lease_s as u64 * 1000;
+    let t1_ms = t1_s.map(|s| s as u64 * 1000).filter(|&ms| ms > 0 && ms < lease_ms).unwrap_or(lease_ms / 2).max(1);
+    let t2_ms = t2_s.map(|s| s as u64 * 1000).filter(|&ms| ms >= t1_ms && ms < lease_ms).unwrap_or(lease_ms * 7 / 8).max(t1_ms);
+    (Some(now + t1_ms), Some(now + t2_ms), Some(now + lease_ms))
+}
+
 fn dhcp_receive(iface: u32, d: &[u8]) {
     if d.len() < 240 || d[0] != 2 || d[236..240] != DHCP_MAGIC {
         return;
     }
     let xid = u32::from_be_bytes(d[4..8].try_into().unwrap());
     let yiaddr = ip_at(d, 16);
-    let (mut kind, mut mask, mut router, mut dns, mut server, mut lease) = (0, Ip::ANY, Ip::ANY, Ip::ANY, Ip::ANY, 0);
+    let (mut kind, mut mask, mut router, mut dns, mut server, mut lease, mut t1, mut t2) =
+        (0, Ip::ANY, Ip::ANY, Ip::ANY, Ip::ANY, 0, None, None);
     let mut i = 240;
     while i + 1 < d.len() && d[i] != 255 {
         if d[i] == 0 {
@@ -326,6 +385,8 @@ fn dhcp_receive(iface: u32, d: &[u8]) {
             (6, 4..) => dns = ip_at(v, 0),
             (54, 4..) => server = ip_at(v, 0),
             (51, 4..) => lease = u32::from_be_bytes(v[..4].try_into().unwrap()),
+            (58, 4..) => t1 = Some(u32::from_be_bytes(v[..4].try_into().unwrap())),
+            (59, 4..) => t2 = Some(u32::from_be_bytes(v[..4].try_into().unwrap())),
             _ => {}
         }
         i += 2 + len;
@@ -342,29 +403,59 @@ fn dhcp_receive(iface: u32, d: &[u8]) {
             i.config = Config { ip: yiaddr, mask, gateway: router, dns, lease_s: lease };
             i.dhcp = Dhcp::Bound;
             i.server = if server != Ip::ANY { server } else { from };
+            i.attempts = 0;
+            i.renewing = None;
+            i.rebinding = false;
+            (i.renew_at, i.rebind_at, i.expires_at) = dhcp_deadlines(lease, t1, t2, time::uptime_ms());
             drop(s);
             crate::info!("net", "net{iface}: address {yiaddr}, gateway {router}, DNS {dns}");
             EVENTS.notify_all();
         }
         (Dhcp::Requesting { xid: x, .. }, 6) if x == xid => {
             i.dhcp = Dhcp::Idle; // NAK: start over
+            i.attempts = 0;
+            i.server = Ip::ANY;
         }
         (Dhcp::Bound, 5) if i.renewing == Some(xid) => {
-            // The same address, now under the computer's new name.
             i.renewing = None;
+            i.rebinding = false;
             if yiaddr != Ip::ANY {
                 i.config.ip = yiaddr;
             }
+            if mask != Ip::ANY {
+                i.config.mask = mask;
+            }
+            if router != Ip::ANY {
+                i.config.gateway = router;
+            }
+            if dns != Ip::ANY {
+                i.config.dns = dns;
+            }
             if lease != 0 {
                 i.config.lease_s = lease;
+                (i.renew_at, i.rebind_at, i.expires_at) = dhcp_deadlines(lease, t1, t2, time::uptime_ms());
             }
+            if server != Ip::ANY {
+                i.server = server;
+            }
+            let address = i.config.ip;
             drop(s);
-            crate::info!("net", "net{iface}: address {yiaddr} renewed as {}", crate::host::hostname());
+            crate::info!("net", "net{iface}: address {address} renewed as {}", crate::host::hostname());
+            EVENTS.notify_all();
         }
         (Dhcp::Bound, 6) if i.renewing == Some(xid) => {
+            i.config = Config::default();
             i.renewing = None;
+            i.rebinding = false;
             i.dhcp = Dhcp::Idle; // the address is gone: start over
             i.attempts = 0;
+            i.server = Ip::ANY;
+            i.renew_at = None;
+            i.rebind_at = None;
+            i.expires_at = None;
+            drop(s);
+            EVENTS.notify_all();
+            kick();
         }
         _ => {}
     }
@@ -463,7 +554,7 @@ static WAKE: task::Event = task::Event::new();
 /// for a wake-up that was missed, not a timer anything relies on.
 const IDLE_MS: u64 = 1000;
 
-/// When DHCP next has something to do on an interface (a new attempt).
+/// When DHCP next has something to do on an interface (retry or lease deadline).
 fn dhcp_due() -> Option<u64> {
     STACK
         .lock()
@@ -473,6 +564,7 @@ fn dhcp_due() -> Option<u64> {
         .filter_map(|i| match i.dhcp {
             Dhcp::Idle => Some(0),
             Dhcp::Discovering { since, .. } | Dhcp::Requesting { since, .. } if i.attempts < DHCP_ATTEMPTS => Some(since + 3001),
+            Dhcp::Bound => [i.renew_at, i.rebind_at, i.expires_at].into_iter().flatten().min(),
             _ => None,
         })
         .min()
@@ -490,18 +582,21 @@ pub fn start() {
                 STACK.lock().ifaces.remove(&info.index);
                 continue;
             }
-            let start_dhcp = {
+            let action = {
                 let mut s = STACK.lock();
-                let iface =
-                    s.ifaces.entry(info.index).or_insert(Iface {
-                        mac: info.mac,
-                        config: Config::default(),
-                        dhcp: Dhcp::Idle,
-                        attempts: 0,
-                        server: Ip::ANY,
-                        renewing: None,
-                        link: info.link,
-                    });
+                let iface = s.ifaces.entry(info.index).or_insert(Iface {
+                    mac: info.mac,
+                    config: Config::default(),
+                    dhcp: Dhcp::Idle,
+                    attempts: 0,
+                    server: Ip::ANY,
+                    renewing: None,
+                    renew_at: None,
+                    rebind_at: None,
+                    expires_at: None,
+                    rebinding: false,
+                    link: info.link,
+                });
                 if iface.link != info.link {
                     // Joined a network or left it: the address (if any) was
                     // that network's; ask afresh once the link is up.
@@ -511,25 +606,65 @@ pub fn start() {
                     iface.attempts = 0;
                     iface.server = Ip::ANY;
                     iface.renewing = None;
+                    iface.renew_at = None;
+                    iface.rebind_at = None;
+                    iface.expires_at = None;
+                    iface.rebinding = false;
                     crate::info!("net", "net{}: link {}", info.index, if info.link { "up" } else { "down" });
                     EVENTS.notify_all();
                 }
                 let now = time::uptime_ms();
                 if !info.link {
-                    false
+                    None
                 } else {
-                match iface.dhcp {
-                    Dhcp::Idle => true,
-                    Dhcp::Discovering { since, .. } | Dhcp::Requesting { since, .. } => {
-                        now - since > 3000 && iface.attempts < DHCP_ATTEMPTS
+                    match iface.dhcp {
+                        Dhcp::Idle => Some(DhcpAction::Discover),
+                        Dhcp::Discovering { since, .. } | Dhcp::Requesting { since, .. } => {
+                            if now - since > 3000 && iface.attempts < DHCP_ATTEMPTS {
+                                Some(DhcpAction::Discover)
+                            } else {
+                                None
+                            }
+                        }
+                        Dhcp::Bound => {
+                            if iface.expires_at.map_or(false, |deadline| now >= deadline) {
+                                iface.config = Config::default();
+                                iface.dhcp = Dhcp::Idle;
+                                iface.attempts = 0;
+                                iface.server = Ip::ANY;
+                                iface.renewing = None;
+                                iface.renew_at = None;
+                                iface.rebind_at = None;
+                                iface.expires_at = None;
+                                iface.rebinding = false;
+                                EVENTS.notify_all();
+                                Some(DhcpAction::Discover)
+                            } else if !iface.rebinding && iface.rebind_at.map_or(false, |deadline| now >= deadline) {
+                                let xid =
+                                    *iface.renewing.get_or_insert_with(|| (now as u32).wrapping_mul(2654435761) ^ info.index ^ 0x5EED);
+                                iface.rebinding = true;
+                                iface.renew_at = Some((now + 1000).min(iface.expires_at.unwrap_or(u64::MAX)));
+                                Some(DhcpAction::Renew { xid, ip: iface.config.ip, server: iface.server, rebinding: true })
+                            } else if iface.renew_at.map_or(false, |deadline| now >= deadline) {
+                                let xid =
+                                    *iface.renewing.get_or_insert_with(|| (now as u32).wrapping_mul(2654435761) ^ info.index ^ 0x5EED);
+                                let rebinding = iface.rebinding || iface.server == Ip::ANY;
+                                iface.rebinding = rebinding;
+                                let limit =
+                                    if rebinding { iface.expires_at } else { iface.rebind_at.or(iface.expires_at) }.unwrap_or(u64::MAX);
+                                let retry_ms = if rebinding { 1000 } else { 3000 };
+                                iface.renew_at = Some((now + retry_ms).min(limit));
+                                Some(DhcpAction::Renew { xid, ip: iface.config.ip, server: iface.server, rebinding })
+                            } else {
+                                None
+                            }
+                        }
                     }
-                    Dhcp::Bound => false,
-                }
                 }
             };
             // An address written by hand: no DHCP, the interface has it at
             // once (and says so to the network with an ARP announcement).
-            let manual = if start_dhcp { *MANUAL.lock() } else { None };
+            let manual = if matches!(action, Some(DhcpAction::Discover)) { *MANUAL.lock() } else { None };
             if let Some(m) = manual {
                 {
                     let mut s = STACK.lock();
@@ -538,19 +673,31 @@ pub fn start() {
                     i.dhcp = Dhcp::Bound;
                     i.server = Ip::ANY;
                     i.attempts = 0;
+                    i.renewing = None;
+                    i.renew_at = None;
+                    i.rebind_at = None;
+                    i.expires_at = None;
+                    i.rebinding = false;
                 }
                 crate::info!("net", "net{}: {} by hand, router {}", info.index, m.ip, m.gateway);
                 send_arp(info.index, 1, [0; 6], m.ip);
                 EVENTS.notify_all();
-            } else if start_dhcp {
-                let xid = (time::uptime_ms() as u32).wrapping_mul(2654435761) ^ info.index;
-                {
-                    let mut s = STACK.lock();
-                    let i = s.ifaces.get_mut(&info.index).unwrap();
-                    i.dhcp = Dhcp::Discovering { xid, since: time::uptime_ms() };
-                    i.attempts += 1;
+            } else if let Some(action) = action {
+                match action {
+                    DhcpAction::Discover => {
+                        let xid = (time::uptime_ms() as u32).wrapping_mul(2654435761) ^ info.index;
+                        {
+                            let mut s = STACK.lock();
+                            let i = s.ifaces.get_mut(&info.index).unwrap();
+                            i.dhcp = Dhcp::Discovering { xid, since: time::uptime_ms() };
+                            i.attempts += 1;
+                        }
+                        dhcp_send(info.index, 1, xid, None);
+                    }
+                    DhcpAction::Renew { xid, ip, server, rebinding } => {
+                        dhcp_renew_send(info.index, xid, ip, server, rebinding);
+                    }
                 }
-                dhcp_send(info.index, 1, xid, None);
             }
             while let Some(frame) = nic::poll(info.index) {
                 handle_frame(info.index, &frame);
@@ -674,6 +821,10 @@ pub fn set_manual(c: Option<Config>) {
         i.attempts = 0;
         i.server = Ip::ANY;
         i.renewing = None;
+        i.renew_at = None;
+        i.rebind_at = None;
+        i.expires_at = None;
+        i.rebinding = false;
     }
     s.arp.clear();
     drop(s);
@@ -898,12 +1049,7 @@ pub fn udp_peek(port: u16) -> Option<usize> {
 /// Every network card: its hardware address and, when it has one, its
 /// configuration (for the Linux layer's netlink).
 pub fn interfaces() -> Vec<([u8; 6], Option<Config>)> {
-    STACK
-        .lock()
-        .ifaces
-        .values()
-        .map(|i| (i.mac, (i.dhcp == Dhcp::Bound || i.config.ip != Ip::ANY).then_some(i.config)))
-        .collect()
+    STACK.lock().ifaces.values().map(|i| (i.mac, (i.dhcp == Dhcp::Bound || i.config.ip != Ip::ANY).then_some(i.config))).collect()
 }
 
 /// The address of the first interface that has one (for the interface).

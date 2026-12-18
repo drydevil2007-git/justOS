@@ -10,7 +10,7 @@
 #   1. the station alone against the simulator (cargo test, on this machine)
 #   2. justOS: scan, a wrong password, WPA2 (with a new group key), WPA3,
 #      WPA3 hash-to-element, Enterprise (PEAP, TTLS with a wrong password
-#      and the right one), an open network, DHCP and ping on each, the
+#      and the right one), an open network, DHCP renewal and ping on each, the
 #      known networks (their passwords encrypted), forgetting one
 #   3. justOS again on the disk the first session left: it joins a known
 #      network by itself, and another with the password it saved
@@ -28,6 +28,11 @@ cleanup() { [ -n "$AP" ] && kill "$AP" 2>/dev/null; rm -rf "$WORK"; }
 trap cleanup EXIT
 FAILED=0
 
+if ! python3 -c 'import cryptography.hazmat.primitives.ciphers.aead, cryptography.hazmat.primitives.keywrap, cryptography.hazmat.primitives.cmac' >/dev/null 2>&1; then
+    echo "  missing: Python package 'cryptography' required by the AP simulator"
+    exit 2
+fi
+
 echo "  ...   the station against the simulator (host)"
 if ! (cd "$HERE/../system" && cargo test -q --target x86_64-unknown-linux-gnu -p justwifi -- --ignored > "$WORK/host.txt" 2>&1); then
     tail -30 "$WORK/host.txt"
@@ -44,7 +49,7 @@ NET="-nic none -netdev dgram,id=w,local.type=inet,local.host=127.0.0.1,local.por
 start_ap() {
     # The simulator's stdin stays open (a fifo) so that it keeps running.
     rm -f ap.in; mkfifo ap.in
-    python3 "$HERE/wifi/apsim.py" --listen "$P_AP" --peer "$P_VM" --rekey 4 < ap.in >> ap.txt 2>&1 & AP=$!
+    python3 "$HERE/wifi/apsim.py" --listen "$P_AP" --peer "$P_VM" --rekey 4 --lease-seconds 12 "$@" < ap.in >> ap.txt 2>&1 & AP=$!
     exec 3> ap.in
     sleep 1
 }
@@ -59,7 +64,7 @@ wifi scan
 wifi connect justOS-wpa2 sbagliata1
 @sleep 14
 wifi connect justOS-wpa2 password-wpa2
-@sleep 8
+@sleep 15
 ping 192.168.11.1 3
 @sleep 6
 wifi status
@@ -105,12 +110,14 @@ wifi sim net0
 @sleep 12
 wifi status
 wifi connect justOS-wpa2
-@sleep 8
+@sleep 15
+ping 192.168.11.1 1
+@sleep 3
 wifi disconnect
 wifi status
 shutdown
 EOF
-start_ap
+start_ap --drop-unicast-renewals
 STEP_WAIT=2 QEMU_TIMEOUT=120 KEEP_DISK= "$HERE/test.sh" "$WORK/session1.img" s2.txt $NET > out2.txt 2>&1 || true
 stop_ap
 
@@ -127,6 +134,7 @@ check out1.txt '"justOS-wpa2": wrong password'
 check ap.txt 'message 2 from 52:54:00'
 check out1.txt 'connected to "justOS-wpa2", address 192.168.11.100'
 check out1.txt '3 of 3 replies'
+check ap.txt 'DHCP renewal: 192.168.11.100'
 check ap.txt 'group key handshake done'
 check ap.txt 'the group key works'
 check out1.txt 'connected to "justOS-wpa3", address 192.168.13.100'
@@ -151,6 +159,9 @@ fi
 check out2.txt 'connected to "justOS-aperta"'
 # Its saved password, decrypted after a reboot.
 check out2.txt 'connected to "justOS-wpa2", address 192.168.11.100'
+check out2.txt '1 of 1 replies'
+check ap.txt 'DHCP unicast renewal withheld'
+check ap.txt 'DHCP rebinding: 192.168.11.100'
 check out2.txt 'not connected'
 grep -q "justOS stopped" out2.txt && { echo "  the kernel stopped (second session)"; FAILED=1; }
 
@@ -159,5 +170,5 @@ if [ "${VERBOSE:-0}" = 1 ] || [ $FAILED != 0 ]; then
     echo "----- session 2"; cat out2.txt
     echo "----- access points"; cat ap.txt
 fi
-[ $FAILED = 0 ] && echo "  ok    wifi (host station, scan, WPA2, WPA3 H&P and H2E, open, WPA2-Enterprise PEAP and TTLS, PMF, rekey, DHCP, ping, known networks)"
+[ $FAILED = 0 ] && echo "  ok    wifi (host station, scan, WPA2, WPA3 H&P and H2E, open, WPA2-Enterprise PEAP and TTLS, PMF, rekey, DHCP renewal/rebinding, ping, known networks)"
 exit $FAILED
