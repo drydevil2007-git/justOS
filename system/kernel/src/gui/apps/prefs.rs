@@ -192,7 +192,8 @@ fn take_requested() -> Option<Section> {
 }
 
 /// The keyboard layouts.
-const LAYOUTS: [(Layout, &str); 3] = [(Layout::It, "Italiano"), (Layout::Us, "English (US)"), (Layout::De, "Deutsch")];
+const LAYOUTS: [(Layout, &str); 4] =
+    [(Layout::It, "Italiano"), (Layout::Us, "English (US)"), (Layout::De, "Deutsch"), (Layout::Fa, "Persian")];
 
 // The labels of the rows a note can appear under.
 const L_NAME: &str = "Il tuo nome";

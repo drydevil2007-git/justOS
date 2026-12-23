@@ -6295,3 +6295,9 @@ Um Firefox zurückzubekommen: deb get firefox-esr im Terminal
 
 Ricevuto {} in Scaricati
 {} in Downloads empfangen
+
+Layout persiano
+Persische Belegung
+
+Persian
+Persisch

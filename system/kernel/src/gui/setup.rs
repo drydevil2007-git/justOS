@@ -67,8 +67,12 @@ static CHECK: AtomicU8 = AtomicU8::new(0);
 
 /// The keyboard layouts: each by its own name, and a line in the
 /// interface's language.
-const KEY_LAYOUTS: [(Layout, &str, &str); 3] =
-    [(Layout::It, "Italiano", "Layout italiano"), (Layout::Us, "English", "US layout"), (Layout::De, "Deutsch", "Layout tedesco")];
+const KEY_LAYOUTS: [(Layout, &str, &str); 4] = [
+    (Layout::It, "Italiano", "Layout italiano"),
+    (Layout::Us, "English", "US layout"),
+    (Layout::De, "Deutsch", "Layout tedesco"),
+    (Layout::Fa, "Persian", "Layout persiano"),
+];
 
 /// The titles and the line under them.
 const HEADS: [(&str, &str); STEPS] = [
@@ -285,8 +289,9 @@ impl Setup {
                 }
             }
             KEYS => {
+                let start = cx - (KEY_LAYOUTS.len() as i32 * 160 - 8) / 2;
                 for i in 0..KEY_LAYOUTS.len() as i32 {
-                    v.push(Rect::new(cx - 236 + i * 160, top + 6, 152, 74));
+                    v.push(Rect::new(start + i * 160, top + 6, 152, 74));
                 }
                 v.push(Rect::new(cx - 190, top + 130, 380, 54));
             }
