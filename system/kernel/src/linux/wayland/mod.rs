@@ -216,6 +216,16 @@ pub fn ioctl(b: &Arc<Bridge>, req: u64, arg: u64) -> i64 {
             }
             None => -err::ENOENT,
         },
+        wb::PLACE => match b.win(w[0]) {
+            Some(win) => {
+                let mut win = win.lock();
+                win.parent = if w[1] == w[0] { 0 } else { w[1] };
+                win.place = place(w[2]);
+                crate::dev::input::wake_gui_soon();
+                0
+            }
+            None => -err::ENOENT,
+        },
         wb::RESIZABLE => match b.win(w[0]) {
             Some(win) => {
                 win.lock().resizable = w[1] != 0;
@@ -248,6 +258,27 @@ pub fn ioctl(b: &Arc<Bridge>, req: u64, arg: u64) -> i64 {
             }
             None => -err::ENOENT,
         },
+        wb::MINIMIZE => match b.win(w[0]) {
+            Some(win) => {
+                let mut win = win.lock();
+                win.minimize_asked = Some(w[1] != 0);
+                if w[1] != 0 && iconic(win.size) {
+                    win.refit = true;
+                }
+                crate::dev::input::wake_gui_soon();
+                0
+            }
+            None => -err::ENOENT,
+        },
+        wb::RESIZE => match b.win(w[0]) {
+            Some(win) => {
+                let (cw, ch) = ((w[1] as i32).clamp(1, MAX_W), (w[2] as i32).clamp(1, MAX_H));
+                win.lock().grown = Some((cw, ch));
+                crate::dev::input::wake_gui_soon();
+                0
+            }
+            None => -err::ENOENT,
+        },
         wb::CLOSE => {
             let gone = {
                 let mut wins = b.wins.lock();
@@ -263,7 +294,7 @@ pub fn ioctl(b: &Arc<Bridge>, req: u64, arg: u64) -> i64 {
             let name = crate::user::name_of(w[0] as u32);
             let n = name.len().min(w[2] as usize);
             if n > 0 {
-                match super::user_bytes(w[1], n as u64) {
+                match super::user_bytes_mut(w[1], n as u64) {
                     Ok(out) => out.copy_from_slice(&name.as_bytes()[..n]),
                     Err(e) => return e,
                 }
@@ -297,7 +328,7 @@ pub fn ioctl(b: &Arc<Bridge>, req: u64, arg: u64) -> i64 {
             let text = crate::gui::clipboard();
             let n = text.len().min(w[1] as usize);
             if n > 0 {
-                match super::user_bytes(w[0], n as u64) {
+                match super::user_bytes_mut(w[0], n as u64) {
                     Ok(out) => out.copy_from_slice(&text.as_bytes()[..n]),
                     Err(e) => return e,
                 }
@@ -324,7 +355,7 @@ pub fn ioctl(b: &Arc<Bridge>, req: u64, arg: u64) -> i64 {
         _ => -err::ENOTTY,
     };
     if r >= 0 && matches!(req, wb::INFO | wb::MONITOR | wb::CLIP_GET | wb::CLIP_SET) {
-        if let Ok(bytes) = super::user_bytes(arg, 64) {
+        if let Ok(bytes) = super::user_bytes_mut(arg, 64) {
             for (i, c) in bytes.chunks_exact_mut(8).enumerate() {
                 c.copy_from_slice(&w[i].to_le_bytes());
             }
@@ -333,14 +364,20 @@ pub fn ioctl(b: &Arc<Bridge>, req: u64, arg: u64) -> i64 {
     r
 }
 
+/// Is a window of this size a minimised Windows program's caption (160 x
+/// 24 or so)?
+fn iconic((w, h): (i32, i32)) -> bool {
+    w <= 320 && h <= 48
+}
+
 fn create(b: &Arc<Bridge>, w: &[u64; 8]) -> i64 {
     let pid = w[0] as u32;
     let (cw, ch) = ((w[1] as i32).clamp(1, MAX_W), (w[2] as i32).clamp(1, MAX_H));
-    let title = match user_text(w[4], w[5]) {
+    let title = match user_text(w[4], w[5] & 0xffff_ffff) {
         Ok(t) => t,
         Err(e) => return e,
     };
-    let app_id = match user_text(w[6], w[7]) {
+    let app_id = match user_text(w[6], w[5] >> 32) {
         Ok(t) => t,
         Err(e) => return e,
     };
@@ -364,14 +401,26 @@ fn create(b: &Arc<Bridge>, w: &[u64; 8]) -> i64 {
         ended: false,
         handle,
         parent: w[3],
+        place: place(w[7]),
+        pid,
         own_title: false,
         move_asked: false,
+        minimize_asked: None,
+        refit: false,
+        resize_to: None,
+        grown: None,
         inset: (0, 0, 0, 0),
+        inset_seen: ((0, 0, 0, 0), 0),
         constraint: wb::POINTER_FREE,
     }));
     b.wins.lock().push(win.clone());
     window::open(win, Arc::downgrade(b), icon);
     handle as i64
+}
+
+/// A place over the parent, as the bridge has it ([`wb::PLACE`]).
+fn place(v: u64) -> Option<(i32, i32)> {
+    (v != wb::NO_PLACE).then_some((v as u32 as i32, (v >> 32) as u32 as i32))
 }
 
 /// A new frame: the dirty rows copied from the compositor's memory.
@@ -415,13 +464,25 @@ fn present(b: &Arc<Bridge>, w: &[u64; 8]) -> i64 {
         win.frame = Canvas::new_layer_at(cw, ch, k);
     }
     win.size = (cw, ch);
+    if win.refit && !iconic(win.size) {
+        win.refit = false;
+        win.resize_to = Some(win.size);
+        crate::dev::input::wake_gui_soon();
+    }
     let stride = win.frame.pixel_width();
     for (i, row) in px.chunks_exact(r.w.max(1) as usize).enumerate() {
         let at = ((r.y + i as i32) * stride + r.x) as usize;
         win.frame.px[at..at + row.len()].copy_from_slice(row);
     }
     let inset = if win.own_title { window::margins(&win.frame) } else { (0, 0, 0, 0) };
-    if inset != win.inset {
+    // New margins count once the program has drawn them in a few frames
+    // in a row: a frame drawn halfway (Word's, with its top rows still
+    // empty while it redraws) would change them, the size asked of the
+    // program with them, and the program would redraw at the other size,
+    // back and forth.
+    let seen = if inset == win.inset_seen.0 { win.inset_seen.1.saturating_add(1) } else { 1 };
+    win.inset_seen = (inset, seen);
+    if inset != win.inset && (seen >= window::MARGIN_FRAMES || !win.own_title) {
         crate::debug!("wayland", "window {}: margins {inset:?}", win.handle);
         win.inset = inset;
     }

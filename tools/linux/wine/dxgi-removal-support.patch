@@ -1,0 +1,48 @@
+--- a/dlls/dxgi/dxgi.spec
++++ b/dlls/dxgi/dxgi.spec
+@@ -3,6 +3,7 @@
+ @ stdcall CreateDXGIFactory2(long ptr ptr)
+ @ stdcall DXGID3D10CreateDevice(ptr ptr ptr long ptr long ptr)
+ @ stdcall DXGID3D10RegisterLayers(ptr long)
++@ stdcall DXGIDeclareAdapterRemovalSupport()
+ @ stdcall DXGIGetDebugInterface1(long ptr ptr)
+ @ cdecl wine_dxgi_get_shared_resource(ptr ptr)
+ @ cdecl wine_dxgi_join_shared(ptr ptr)
+--- a/dlls/dxgi/dxgi_main.c
++++ b/dlls/dxgi/dxgi_main.c
+@@ -243,6 +243,16 @@
+     return S_OK;
+ }
+ 
++/* The program says that it copes with a card which goes away: here none does. */
++HRESULT WINAPI DXGIDeclareAdapterRemovalSupport(void)
++{
++    static LONG declared;
++
++    TRACE(".\n");
++
++    return InterlockedExchange(&declared, 1) ? DXGI_ERROR_ALREADY_EXISTS : S_OK;
++}
++
+ HRESULT WINAPI DXGIGetDebugInterface1(UINT flags, REFIID iid, void **debug)
+ {
+     TRACE("flags %#x, iid %s, debug %p.\n", flags, debugstr_guid(iid), debug);
+--- a/dlls/dxgi/output.c
++++ b/dlls/dxgi/output.c
+@@ -657,9 +657,14 @@
+ static HRESULT STDMETHODCALLTYPE dxgi_output_CheckHardwareCompositionSupport(IDXGIOutput6 *iface,
+         UINT *flags)
+ {
+-    FIXME("iface %p, flags %p stub!\n", iface, flags);
++    TRACE("iface %p, flags %p.\n", iface, flags);
+ 
+-    return E_NOTIMPL;
++    if (!flags)
++        return E_INVALIDARG;
++
++    /* The compositor puts the windows together, not the output. */
++    *flags = 0;
++    return S_OK;
+ }
+ 
+ static const struct IDXGIOutput6Vtbl dxgi_output_vtbl =

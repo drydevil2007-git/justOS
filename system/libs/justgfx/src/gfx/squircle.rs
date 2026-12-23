@@ -12,7 +12,7 @@
 //! of a pixel row from the side's edge, how far in the edge is. A pixel's
 //! coverage is then four exact horizontal coverages, one per quarter row.
 
-use super::{angle_permille, blend, Canvas, Rect};
+use super::{angle_permille, between, blend, Canvas, Rect};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::cell::UnsafeCell;
@@ -355,8 +355,18 @@ impl Canvas {
         let total = total as i32;
         let a = c >> 24;
         let area = outer.r.intersect(&self.clip);
+        // Away from the corners the inside has nothing of the ring: left
+        // out, row by row.
+        let side = outer.c.iter().chain(&inner.c).map(|k| k.ext).max().unwrap_or(0);
         for y in area.y..area.bottom() {
-            for x in area.x..area.right() {
+            let (left, right) = if y < inner_r.y || y >= inner_r.bottom() {
+                (area.right(), area.right())
+            } else {
+                let plain = y >= inner_r.y + side && y < inner_r.bottom() - side;
+                let side = if plain { 0 } else { side };
+                between(&area, inner_r.x + side, inner_r.right() - side)
+            };
+            for x in (area.x..left).chain(right..area.right()) {
                 let o = outer.cover(x, y);
                 if o == 0 {
                     continue;
@@ -394,14 +404,25 @@ impl Canvas {
         let area = r.intersect(&self.clip);
         let ta = tint >> 24;
         let (tr, br) = (sh.top_rows(), sh.bottom_rows());
+        let side = tr.max(br);
+        let same = src.scale == self.scale;
+        let shift = sx * src.scale - r.x;
         for y in area.y..area.bottom() {
             let syy = self.source(src, sy, r.y, y);
             if syy < 0 || syy >= src.ph {
                 continue;
             }
             let corner_row = y < r.y + tr || y >= r.bottom() - br;
-            for x in area.x..area.right() {
-                let sxx = self.source(src, sx, r.x, x);
+            // The columns covered whole, when the two canvases go together
+            // pixel by pixel.
+            let mut whole = (area.right(), area.right());
+            if same {
+                let side = if corner_row { side } else { 0 };
+                whole = between(&area, (r.x + side).max(-shift), (r.right() - side).min(src.pw - shift));
+                self.glass_span(src, y, whole, (whole.0 + shift, syy), tint, 255);
+            }
+            for x in (area.x..whole.0).chain(whole.1..area.right()) {
+                let sxx = if same { x + shift } else { self.source(src, sx, r.x, x) };
                 if sxx < 0 || sxx >= src.pw {
                     continue;
                 }
@@ -438,6 +459,114 @@ impl Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The two below as they were, every pixel on its own.
+    #[allow(clippy::too_many_arguments)]
+    fn ring_before(c: &mut Canvas, r: Rect, rads: [i32; 4], width: i32, from: u32, len: u32, col: u32) {
+        if len == 0 || col >> 24 == 0 {
+            return;
+        }
+        let s = c.scale;
+        let wpx = (width * s).max(1);
+        let outer = c.squircle_px(r, rads);
+        let inner_r = outer.r.grow(-wpx);
+        let inner = Shape::new(inner_r, rads.map(|v| (v * s - wpx).max(0)));
+        let full = len >= 1000;
+        let total = outer.perimeter().max(1) as i64;
+        let start = (total * from.min(1000) as i64 / 1000) as i32;
+        let end = (total * (from + len).min(2000) as i64 / 1000) as i32;
+        let total = total as i32;
+        let a = col >> 24;
+        let area = outer.r.intersect(&c.clip);
+        for y in area.y..area.bottom() {
+            for x in area.x..area.right() {
+                let o = outer.cover(x, y);
+                if o == 0 {
+                    continue;
+                }
+                let i = if inner_r.contains(x, y) { inner.cover(x, y) } else { 0 };
+                let mut cov = o.saturating_sub(i);
+                if cov == 0 {
+                    continue;
+                }
+                if !full {
+                    let mut p = outer.along(x, y);
+                    if p < start {
+                        p += total;
+                    }
+                    // Soft over a pixel at both ends.
+                    let k = (ONE * s).max(ONE);
+                    let f_in = ((p - start) * 16 / k).clamp(0, 16);
+                    let f_out = ((end - p) * 16 / k).clamp(0, 16);
+                    cov = cov * f_in.min(f_out) as u32 / 16;
+                    if cov == 0 {
+                        continue;
+                    }
+                }
+                c.put(x, y, col, a * cov / 16);
+            }
+        }
+    }
+
+    fn blit_squircle_before(c: &mut Canvas, src: &Canvas, r: Rect, rads: [i32; 4], tint: u32) {
+        let (sx, sy) = (r.x, r.y);
+        let sh = c.squircle_px(r, rads);
+        let r = sh.r;
+        let area = r.intersect(&c.clip);
+        let ta = tint >> 24;
+        let (tr, br) = (sh.top_rows(), sh.bottom_rows());
+        for y in area.y..area.bottom() {
+            let syy = c.source(src, sy, r.y, y);
+            if syy < 0 || syy >= src.ph {
+                continue;
+            }
+            let corner_row = y < r.y + tr || y >= r.bottom() - br;
+            for x in area.x..area.right() {
+                let sxx = c.source(src, sx, r.x, x);
+                if sxx < 0 || sxx >= src.pw {
+                    continue;
+                }
+                let cov = if corner_row { sh.cover(x, y) } else { 16 };
+                if cov == 0 {
+                    continue;
+                }
+                let px = src.pixel(sxx, syy);
+                let s = blend(px, tint, ta);
+                c.put(x, y, s, (px >> 24) * cov / 16);
+            }
+        }
+    }
+
+    #[test]
+    fn rings_and_glass_draw_the_same_pixels() {
+        let mut n = 1u64;
+        let mut next = |below: i32| {
+            n = n.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((n >> 33) % below as u64) as i32
+        };
+        for round in 0..1200 {
+            let scale = 1 + round % 2;
+            let make = || if round % 3 == 0 { Canvas::new_layer_at(90, 70, scale) } else { Canvas::new_at(90, 70, 0xFF30_5070, scale) };
+            let (mut a, mut b) = (make(), make());
+            let clip = if round % 5 == 0 { Rect::new(next(40), next(30), 20 + next(70), 20 + next(50)) } else { Rect::new(0, 0, 90, 70) };
+            a.set_clip(clip);
+            b.set_clip(clip);
+            let mut src = Canvas::new_layer_at(80, 60, 1 + (round / 2) % 2);
+            for (i, p) in src.px.iter_mut().enumerate() {
+                *p = (i as u32).wrapping_mul(2654435761) | if i % 3 == 0 { 0xFF00_0000 } else { 0 };
+            }
+            let r = Rect::new(next(60) - 10, next(50) - 10, next(75) - 5, next(60) - 5);
+            let rads = [next(30), next(30), next(30), next(30)];
+            blit_squircle_before(&mut a, &src, r, rads, 0x9010_2030);
+            b.blit_squircle(&src, r, rads, 0x9010_2030);
+            assert!(a.px == b.px, "round {round}: glass {r:?} {rads:?}");
+            let (width, from, len) = (next(5), next(1000) as u32, [1000, next(1000) as u32][next(2) as usize]);
+            ring_before(&mut a, r, rads, width, from, len, 0xC0FF_8040);
+            b.ring_squircle(r, rads, width, from, len, 0xC0FF_8040);
+            assert!(a.px == b.px, "round {round}: ring {r:?} {rads:?} {width} {from} {len}");
+        }
+    }
+
 
     #[test]
     fn corner_reaches_one_point_six_r() {

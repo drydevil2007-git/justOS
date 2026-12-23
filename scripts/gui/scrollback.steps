@@ -1,0 +1,55 @@
+# The terminal's history: the wheel over the output and Shift+PageUp and
+# PageDown go through what scrolled off, new output leaves the view where
+# it is, and typing goes back to the end. Then what the desktop's kept
+# picture shows after windows open, move over each other and close.
+key ctrl-spc
+wait 1.5
+type Terminale
+wait 1.5
+key ret
+wait 4
+type log 200
+key ret
+wait 4
+shot live
+move 900 430
+wheel up 12
+wait 2
+shot wheel
+serial echo while reading
+wait 3
+shot still
+key shift-pgup
+wait 1
+key shift-pgup
+wait 2
+shot pages
+key shift-pgdn
+wait 2
+shot pagedown
+type echo typed
+key ret
+wait 2
+shot typed
+key ctrl-spc
+wait 1.5
+type Calcolatrice
+wait 1.5
+key ret
+wait 4
+shot calc
+drag 800 250 400 500
+wait 2
+shot dragged
+key ctrl-spc
+wait 2
+shot launcher
+key esc
+wait 3
+shot closed
+serial fps
+key alt-f4
+wait 3
+shot gone
+serial shutdown
+wait 20

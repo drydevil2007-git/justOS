@@ -65,6 +65,8 @@ pub enum Event {
     Key(KeyEvent),
     /// The wheel: positive is down.
     Scroll(i32),
+    /// The horizontal wheel: positive is right.
+    HScroll(i32),
     /// The window got a new size (the canvas already has it).
     Resize {
         w: i32,
@@ -258,6 +260,7 @@ impl Window {
             sys::WIN_EV_MOVE => Event::Move { x: raw[1] as i32, y: raw[2] as i32, held: raw[3] != 0 },
             sys::WIN_EV_LEAVE => Event::Leave,
             sys::WIN_EV_KEY => Event::Key(justrt::console::decode(raw[1])?),
+            sys::WIN_EV_SCROLL if raw[1] == 0 && raw[2] != 0 => Event::HScroll(raw[2] as i64 as i32),
             sys::WIN_EV_SCROLL => Event::Scroll(raw[1] as i64 as i32),
             sys::WIN_EV_CLOSE => Event::Close,
             sys::WIN_EV_RESIZE => {

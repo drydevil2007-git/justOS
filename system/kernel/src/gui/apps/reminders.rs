@@ -117,10 +117,20 @@ fn parse_line(line: &str) -> Option<Item> {
     Some(it)
 }
 
+/// The reminders there are before the user writes any, in the language of
+/// the interface.
+fn first_items() -> &'static str {
+    match justlang::current() {
+        justlang::Lang::It => "Prova le app di justOS\nScegli uno sfondo nelle Impostazioni\n[x] Avvia justOS\n",
+        justlang::Lang::En => "Try the apps of justOS\nPick a wallpaper in Settings\n[x] Start justOS\n",
+        justlang::Lang::De => "Probiere die Apps von justOS aus\nWähle ein Hintergrundbild in den Einstellungen\n[x] justOS starten\n",
+    }
+}
+
 /// The things still to do, for the desktop's widget.
 pub fn open_items() -> Vec<String> {
     let text = fs::abs(FILE).and_then(|p| fs::read_file(&p)).map(|b| String::from(String::from_utf8_lossy(&b)));
-    let text = text.unwrap_or_else(|_| String::from("Prova le app di justOS\nScegli uno sfondo nelle Impostazioni\n"));
+    let text = text.unwrap_or_else(|_| String::from(first_items()));
     text.lines().filter_map(parse_line).filter(|i| !i.done).map(|i| i.text).collect()
 }
 
@@ -162,8 +172,7 @@ pub struct Reminders {
 impl Reminders {
     pub fn new() -> Reminders {
         let text = fs::abs(FILE).and_then(|p| fs::read_file(&p)).map(|b| String::from(String::from_utf8_lossy(&b)));
-        let text =
-            text.unwrap_or_else(|_| String::from("Prova le app di justOS\nScegli uno sfondo nelle Impostazioni\n[x] Avvia justOS\n"));
+        let text = text.unwrap_or_else(|_| String::from(first_items()));
         let mut lists = alloc::vec![String::from(DEFAULT_LIST)];
         for l in text.lines() {
             if let Some(name) = l.strip_prefix("# lista: ") {

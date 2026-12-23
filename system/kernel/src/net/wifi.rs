@@ -145,6 +145,7 @@ fn adopt() {
         let mut seed = [0u8; 32];
         crate::rand::fill(&mut seed);
         let mut sta = Station::new(r.mac, &seed, &r.channels);
+        sta.set_fullmac(r.fullmac);
         sta.set_tls(crate::net::http::roots(), rng, time::unix_now());
         let iface = nic::register_kernel(r.device, r.mac, 1500, send_from_ip);
         crate::info!("wifi", "wifi{}: station on net{iface}", r.index);
@@ -188,6 +189,12 @@ fn carry_out(d: &mut Dev) {
             }
             Out::Channel(c) => {
                 radio::set_channel(d.radio, c);
+            }
+            Out::Key(k) => {
+                let s = radio::set_key(d.radio, &k);
+                if s != justdk::OK {
+                    crate::warn!("wifi", "wifi{}: the card refused a key ({s})", d.radio);
+                }
             }
             Out::Ether(e) => nic::receive(d.iface, &e),
             Out::Link(l) => {

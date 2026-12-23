@@ -1,0 +1,73 @@
+# Office (Click-to-Run) with shared computer activation: Word asks to
+# sign in, and its sign-in goes through the web page of Microsoft's
+# accounts (ADAL in WebView2, with the Web Account Manager of Windows off,
+# as Office's own Identity policies allow). The test stops at the page
+# that asks for the work account's e-mail: signing in needs a real
+# Microsoft 365 business account.
+#
+# download office.exe https://c2rsetup.officeapps.live.com/c2r/download.aspx?ProductreleaseID=O365ProPlusRetail&platform=x64&language=it-it&version=O16GA
+# download webview2.exe winget:Microsoft.EdgeWebView2Runtime
+serial export WAYLAND_DISPLAY=
+serial export XDG_RUNTIME_DIR=
+serial export WINEDEBUG=-all
+serial cd sys:/usr/lib/wine
+serial ./wine64 wineboot --init
+wait 120
+serial export WAYLAND_DISPLAY=wayland-0
+serial export XDG_RUNTIME_DIR=/home/tmp
+serial export WINEDEBUG=err+all,fixme-all
+serial ./wine64 Z:\home\office.exe &
+wait 300
+serial cd sys:/usr/bin
+serial ./sh -c "n=0; while [ ! -f '/home/.wine/drive_c/Program Files/Microsoft Office/root/Office16/WINWORD.EXE' ] && [ $n -lt 220 ]; do sleep 15; n=$((n+1)); done; echo office-files-$(echo ready)"
+serial cd sys:/usr/lib/wine
+until 3500 office-files-ready
+serial cd sys:/usr/bin
+serial ./sh -c "p=0; k=0; n=0; while [ $k -lt 4 ] && [ $n -lt 90 ]; do sleep 60; c=$(du -s '/home/.wine/drive_c/Program Files/Microsoft Office' | cut -f1); if [ $c = $p ]; then k=$((k+1)); else k=0; fi; p=$c; n=$((n+1)); done; echo office-$(echo settled) $c"
+serial cd sys:/usr/lib/wine
+until 5500 office-settled
+wait 120
+shot office-installed
+serial export M=inst
+serial ./wine64 cmd /v:on /c "start /wait Z:\home\webview2.exe /silent /install & echo !M!-webview2=!errorlevel!"
+until 900 inst-webview2=
+serial ./wine64 cmd /c dir /b "C:\Program Files (x86)\Microsoft\EdgeWebView\Application"
+wait 10
+serial ./wine64 reg add "HKLM\SOFTWARE\Microsoft\Office\ClickToRun\Configuration" /v SharedComputerLicensing /d 1 /f
+# Word first without the Identity keys, to see whether it starts at all.
+serial cd sys:/usr/bin
+serial ./sh -c "cd /usr/lib/wine && WINEDEBUG=err+all ./wine64 'C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE' 2>/home/w0.log" &
+serial cd sys:/usr/lib/wine
+wait 180
+shot word0
+serial ./wine64 tasklist
+serial cd sys:/usr/bin
+serial ./sh -c "grep -av 'RtlReleaseSRW\\|msoxmlmf\\|init_peb' /home/w0.log | cut -c1-200 | tail -n 40"
+serial cd sys:/usr/lib/wine
+serial ./wine64 taskkill /f /im WINWORD.EXE
+wait 20
+serial ./wine64 reg add "HKCU\Software\Microsoft\Office\16.0\Common\Identity" /v DisableAADWAM /t REG_DWORD /d 1 /f
+serial ./wine64 reg add "HKCU\Software\Microsoft\Office\16.0\Common\Identity" /v DisableMSAWAM /t REG_DWORD /d 1 /f
+serial ./wine64 reg add "HKCU\Software\Microsoft\Office\16.0\Common\Identity" /v EnableADAL /t REG_DWORD /d 1 /f
+wait 10
+serial cd sys:/usr/bin
+serial ./sh -c "cd /usr/lib/wine && WINEDEBUG=err+all ./wine64 'C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE' 2>/home/w.log" &
+serial cd sys:/usr/lib/wine
+wait 180
+shot word1
+serial ./wine64 tasklist
+wait 20
+# "Accedi" in the window "Accedi per configurare Office".
+key ret
+wait 120
+shot signin1
+wait 60
+shot signin2
+serial ./wine64 tasklist
+wait 20
+serial cd sys:/usr/bin
+serial ./sh -c "grep -av 'RtlReleaseSRW\\|msoxmlmf' /home/w.log | grep -av init_peb | cut -c1-200 | tail -n 60"
+wait 30
+serial cd sys:/usr/lib/wine
+serial shutdown
+wait 30

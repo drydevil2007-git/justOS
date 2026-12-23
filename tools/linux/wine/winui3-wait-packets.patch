@@ -1,0 +1,925 @@
+--- a/dlls/shcore/shcore.spec
++++ b/dlls/shcore/shcore.spec
+@@ -31,7 +31,7 @@
+ # @ stub IsProcessInIsolatedContainer
+ # @ stub IsProcessInWDAGContainer
+ # @ stub RecordFeatureError
+-# @ stub RecordFeatureUsage
++@ stdcall RecordFeatureUsage(long long long str)
+ @ stdcall RegisterScaleChangeEvent(ptr ptr)
+ @ stdcall RegisterScaleChangeNotifications(long ptr long ptr)
+ @ stub RevokeScaleChangeNotifications
+@@ -94,7 +94,7 @@
+ @ stdcall SetProcessReference(ptr)
+ @ stdcall SubscribeFeatureStateChangeNotification(ptr ptr ptr)
+ @ stub UnregisterScaleChangeEvent
+-# @ stub UnsubscribeFeatureStateChangeNotification
++@ stdcall UnsubscribeFeatureStateChangeNotification(ptr)
+ 
+ 100 stub -noname SHManagedCreateStreamOnFile
+ 101 stub -noname SHManagedCreateFile
+--- a/dlls/shcore/main.c
++++ b/dlls/shcore/main.c
+@@ -2514,6 +2514,22 @@
+ }
+ 
+ /*************************************************************************
++ * UnsubscribeFeatureStateChangeNotification        [SHCORE.@]
++ */
++void WINAPI UnsubscribeFeatureStateChangeNotification(FEATURE_STATE_CHANGE_SUBSCRIPTION subscription)
++{
++    TRACE("(%p)\n", subscription);
++}
++
++/*************************************************************************
++ * RecordFeatureUsage        [SHCORE.@]
++ */
++void WINAPI RecordFeatureUsage(UINT32 feature, UINT32 kind, UINT32 addend, const char *origin)
++{
++    TRACE("(%u, %u, %u, %s)\n", feature, kind, addend, debugstr_a(origin));
++}
++
++/*************************************************************************
+  * GetFeatureEnabledState        [SHCORE.@]
+  */
+ FEATURE_ENABLED_STATE WINAPI GetFeatureEnabledState(UINT32 feature, FEATURE_CHANGE_TIME change_time)
+--- a/dlls/kernelbase/version.c
++++ b/dlls/kernelbase/version.c
+@@ -1639,6 +1639,143 @@
+     return APPMODEL_ERROR_NO_PACKAGE;
+ }
+ 
++/***********************************************************************
++ *         GetCurrentApplicationUserModelId   (kernelbase.@)
++ */
++LONG WINAPI GetCurrentApplicationUserModelId( UINT32 *length, WCHAR *id )
++{
++    TRACE( "(%p %p): no package\n", length, id );
++    if (!length) return ERROR_INVALID_PARAMETER;
++    return APPMODEL_ERROR_NO_APPLICATION;
++}
++
++/***********************************************************************
++ *         FindPackagesByPackageFamily   (kernelbase.@)
++ */
++LONG WINAPI FindPackagesByPackageFamily( const WCHAR *family, UINT32 filters, UINT32 *count, WCHAR **names,
++                                         UINT32 *length, WCHAR *buffer, UINT32 *properties )
++{
++    FIXME( "(%s %#x): there are no packages\n", debugstr_w(family), filters );
++    if (!family || !count || !length) return ERROR_INVALID_PARAMETER;
++    *count = 0;
++    *length = 0;
++    return ERROR_SUCCESS;
++}
++
++/***********************************************************************
++ *         OpenPackageInfoByFullName   (kernelbase.@)
++ */
++LONG WINAPI OpenPackageInfoByFullName( const WCHAR *name, UINT32 reserved, void **info )
++{
++    FIXME( "(%s): there are no packages\n", debugstr_w(name) );
++    if (!name || !info || reserved) return ERROR_INVALID_PARAMETER;
++    *info = NULL;
++    return ERROR_NOT_FOUND;
++}
++
++/***********************************************************************
++ *         GetPackageInfo   (kernelbase.@)
++ */
++LONG WINAPI GetPackageInfo( void *info, UINT32 flags, UINT32 *length, BYTE *buffer, UINT32 *count )
++{
++    FIXME( "(%p %#x): there are no packages\n", info, flags );
++    return ERROR_INVALID_PARAMETER;
++}
++
++/***********************************************************************
++ *         ClosePackageInfo   (kernelbase.@)
++ */
++LONG WINAPI ClosePackageInfo( void *info )
++{
++    return ERROR_SUCCESS;
++}
++
++/***********************************************************************
++ *         GetEffectivePackageStatusForUserSid   (kernelbase.@)
++ */
++LONG WINAPI GetEffectivePackageStatusForUserSid( PSID sid, const WCHAR *name, UINT32 *status )
++{
++    FIXME( "(%p %s): there are no packages\n", sid, debugstr_w(name) );
++    return ERROR_NOT_FOUND;
++}
++
++/***********************************************************************
++ *         GetSystemMetadataPathForPackage   (kernelbase.@)
++ */
++LONG WINAPI GetSystemMetadataPathForPackage( const WCHAR *name, UINT32 *length, WCHAR *path )
++{
++    FIXME( "(%s): there are no packages\n", debugstr_w(name) );
++    return ERROR_NOT_FOUND;
++}
++
++/* name_version_architecture_resource_publisher: the first and the last part
++ * are the family. Their lengths, or FALSE if the parts are not five. */
++static BOOL split_full_name( const WCHAR *full, UINT32 *name_len, const WCHAR **publisher )
++{
++    const WCHAR *p, *last = NULL;
++    UINT32 parts = 1;
++
++    for (p = full; *p; p++)
++    {
++        if (*p != '_') continue;
++        if (parts++ == 1) *name_len = p - full;
++        last = p + 1;
++    }
++    if (parts != 5 || !*name_len || wcslen( last ) != 13) return FALSE;
++    *publisher = last;
++    return TRUE;
++}
++
++/***********************************************************************
++ *         PackageFamilyNameFromFullName   (kernelbase.@)
++ */
++LONG WINAPI PackageFamilyNameFromFullName( const WCHAR *full, UINT32 *length, WCHAR *family )
++{
++    const WCHAR *publisher;
++    UINT32 name_len, size;
++
++    TRACE( "(%s %p %p)\n", debugstr_w(full), length, family );
++    if (!full || !length || !split_full_name( full, &name_len, &publisher )) return ERROR_INVALID_PARAMETER;
++    size = *length;
++    *length = name_len + 1 + wcslen( publisher ) + 1;
++    if (size < *length) return ERROR_INSUFFICIENT_BUFFER;
++    if (!family) return ERROR_INVALID_PARAMETER;
++    memcpy( family, full, name_len * sizeof(WCHAR) );
++    family[name_len] = '_';
++    wcscpy( family + name_len + 1, publisher );
++    return ERROR_SUCCESS;
++}
++
++/***********************************************************************
++ *         PackageFamilyNameFromId   (kernelbase.@)
++ */
++LONG WINAPI PackageFamilyNameFromId( const void *id, UINT32 *length, WCHAR *family )
++{
++    FIXME( "(%p %p %p): stub\n", id, length, family );
++    return ERROR_INVALID_PARAMETER;
++}
++
++/***********************************************************************
++ *         VerifyPackageFullName   (kernelbase.@)
++ */
++LONG WINAPI VerifyPackageFullName( const WCHAR *full )
++{
++    const WCHAR *publisher;
++    UINT32 len;
++
++    return full && split_full_name( full, &len, &publisher ) ? ERROR_SUCCESS : ERROR_INVALID_PARAMETER;
++}
++
++/***********************************************************************
++ *         VerifyPackageFamilyName   (kernelbase.@)
++ */
++LONG WINAPI VerifyPackageFamilyName( const WCHAR *family )
++{
++    const WCHAR *p = family ? wcschr( family, '_' ) : NULL;
++
++    return p && p != family && !wcschr( p + 1, '_' ) && wcslen( p + 1 ) == 13 ? ERROR_SUCCESS : ERROR_INVALID_PARAMETER;
++}
++
+ static const struct
+ {
+     UINT32 code;
+--- a/dlls/kernelbase/kernelbase.spec
++++ b/dlls/kernelbase/kernelbase.spec
+@@ -138,7 +138,7 @@
+ @ stdcall ClearCommError(long ptr ptr)
+ # @ stub CloseGlobalizationUserSettingsKey
+ @ stdcall CloseHandle(long)
+-# @ stub ClosePackageInfo
++@ stdcall ClosePackageInfo(ptr)
+ # @ stub ClosePrivateNamespace
+ @ stdcall ClosePseudoConsole(ptr)
+ # @ stub CloseState
+@@ -376,7 +376,7 @@
+ @ stdcall FindNextFileW(long ptr)
+ @ stdcall FindNextStreamW(long ptr)
+ @ stdcall FindNextVolumeW(long ptr long)
+-# @ stub FindPackagesByPackageFamily
++@ stdcall FindPackagesByPackageFamily(wstr long ptr ptr ptr ptr ptr)
+ @ stdcall FindResourceExW(long wstr wstr long)
+ @ stdcall FindResourceW(long wstr wstr)
+ @ stdcall FindStringOrdinal(long wstr long wstr long long)
+@@ -478,7 +478,7 @@
+ @ stdcall GetCurrencyFormatEx(wstr long wstr ptr ptr long)
+ @ stdcall GetCurrencyFormatW(long long wstr ptr ptr long)
+ @ stdcall GetCurrentActCtx(ptr)
+-# @ stub GetCurrentApplicationUserModelId
++@ stdcall GetCurrentApplicationUserModelId(ptr ptr)
+ @ stdcall GetCurrentConsoleFont(long long ptr)
+ @ stdcall GetCurrentConsoleFontEx(long long ptr)
+ @ stdcall GetCurrentDirectoryA(long ptr)
+@@ -627,7 +627,8 @@
+ @ stdcall GetPackageFullName(long ptr ptr)
+ # @ stub GetPackageFullNameFromToken
+ # @ stub GetPackageId
+-# @ stub GetPackageInfo
++@ stdcall GetPackageInfo(ptr long ptr ptr ptr)
++@ stdcall GetEffectivePackageStatusForUserSid(ptr wstr ptr)
+ # @ stub GetPackageInstallTime
+ # @ stub GetPackageOSMaxVersionTested
+ # @ stub GetPackagePath
+@@ -721,7 +722,7 @@
+ @ stdcall GetSystemFirmwareTable(long long ptr long)
+ @ stdcall GetSystemInfo(ptr)
+ # @ stub GetSystemMetadataPath
+-# @ stub GetSystemMetadataPathForPackage
++@ stdcall GetSystemMetadataPathForPackage(wstr ptr ptr)
+ # @ stub GetSystemMetadataPathForPackageFamily
+ @ stdcall GetSystemPreferredUILanguages(long ptr ptr ptr)
+ # @ stub GetSystemStateRootFolder
+@@ -1016,7 +1017,7 @@
+ @ stdcall ObjectDeleteAuditAlarmW(wstr ptr long)
+ @ stdcall ObjectOpenAuditAlarmW(wstr ptr wstr wstr ptr long long long ptr long long ptr)
+ @ stdcall ObjectPrivilegeAuditAlarmW(wstr ptr long long ptr long)
+-# @ stub OfferVirtualMemory
++@ stdcall OfferVirtualMemory(ptr long long)
+ @ stdcall OpenEventA(long long str)
+ @ stdcall OpenEventW(long long wstr)
+ @ stdcall OpenFileById(long ptr long long ptr long)
+@@ -1024,7 +1025,7 @@
+ @ stdcall OpenFileMappingW(long long wstr)
+ # @ stub OpenGlobalizationUserSettingsKey
+ @ stdcall OpenMutexW(long long wstr)
+-# @ stub OpenPackageInfoByFullName
++@ stdcall OpenPackageInfoByFullName(wstr long ptr)
+ # @ stub OpenPackageInfoByFullNameForUser
+ # @ stub OpenPrivateNamespaceW
+ @ stdcall OpenProcess(long long long)
+@@ -1042,8 +1043,8 @@
+ @ stdcall OutputDebugStringA(str)
+ @ stdcall OutputDebugStringW(wstr)
+ # @ stub OverrideRoamingDataModificationTimesInRange
+-# @ stub PackageFamilyNameFromFullName
+-# @ stub PackageFamilyNameFromId
++@ stdcall PackageFamilyNameFromFullName(wstr ptr ptr)
++@ stdcall PackageFamilyNameFromId(ptr ptr ptr)
+ # @ stub PackageFamilyNameFromProductId
+ # @ stub PackageFullNameFromId
+ # @ stub PackageFullNameFromProductId
+@@ -1290,7 +1291,7 @@
+ @ stdcall ReadProcessMemory(long ptr ptr long ptr)
+ # @ stub ReadStateAtomValue
+ # @ stub ReadStateContainerValue
+-# @ stub ReclaimVirtualMemory
++@ stdcall ReclaimVirtualMemory(ptr long)
+ # @ stub RefreshPolicyExInternal
+ # @ stub RefreshPolicyInternal
+ @ stdcall RegCloseKey(long)
+@@ -1707,8 +1708,8 @@
+ @ stdcall VerQueryValueW(ptr wstr ptr ptr)
+ @ stdcall -ret64 VerSetConditionMask(long long long long) ntdll.VerSetConditionMask
+ # @ stub VerifyApplicationUserModelId
+-# @ stub VerifyPackageFamilyName
+-# @ stub VerifyPackageFullName
++@ stdcall VerifyPackageFamilyName(wstr)
++@ stdcall VerifyPackageFullName(wstr)
+ # @ stub VerifyPackageId
+ # @ stub VerifyPackageRelativeApplicationId
+ # @ stub VerifyScripts
+--- a/dlls/kernelbase/memory.c
++++ b/dlls/kernelbase/memory.c
+@@ -111,6 +111,27 @@
+ 
+ 
+ /***********************************************************************
++ *             OfferVirtualMemory   (kernelbase.@)
++ */
++DWORD WINAPI OfferVirtualMemory( void *addr, SIZE_T size, int priority )
++{
++    /* Nobody takes it: ReclaimVirtualMemory finds it as it was. */
++    TRACE( "%p %#Ix %d\n", addr, size, priority );
++    return ERROR_SUCCESS;
++}
++
++
++/***********************************************************************
++ *             ReclaimVirtualMemory   (kernelbase.@)
++ */
++DWORD WINAPI ReclaimVirtualMemory( const void *addr, SIZE_T size )
++{
++    TRACE( "%p %#Ix\n", addr, size );
++    return ERROR_SUCCESS;
++}
++
++
++/***********************************************************************
+  *             FlushViewOfFile   (kernelbase.@)
+  */
+ BOOL WINAPI DECLSPEC_HOTPATCH FlushViewOfFile( const void *base, SIZE_T size )
+--- a/dlls/ntdll/ntdll.spec
++++ b/dlls/ntdll/ntdll.spec
+@@ -163,6 +163,18 @@
+ # @ stub NtCloseObjectAuditAlarm
+ @ stdcall -syscall NtCommitTransaction(long long)
+ # @ stub NtCompactKeys
++@ stdcall AlpcGetMessageAttribute(ptr long)
++@ stdcall AlpcInitializeMessageAttribute(long ptr long ptr)
++@ stdcall NtAlpcAcceptConnectPort(ptr ptr long ptr ptr ptr ptr ptr long)
++@ stdcall NtAlpcConnectPort(ptr ptr ptr ptr long ptr ptr ptr ptr ptr ptr)
++@ stdcall NtAlpcCreatePort(ptr ptr ptr)
++@ stdcall NtAlpcDisconnectPort(ptr long)
++@ stdcall NtAlpcImpersonateClientOfPort(ptr ptr ptr)
++@ stdcall NtAlpcQueryInformation(ptr long ptr long ptr)
++@ stdcall NtAlpcSendWaitReceivePort(ptr long ptr ptr ptr ptr ptr ptr)
++@ stdcall NtAssociateWaitCompletionPacket(ptr ptr ptr ptr ptr long long ptr)
++@ stdcall NtCancelWaitCompletionPacket(ptr long)
++@ stdcall NtCreateWaitCompletionPacket(ptr long ptr)
+ @ stdcall -syscall NtCompareObjects(ptr ptr)
+ @ stdcall -syscall NtCompareTokens(ptr ptr ptr)
+ @ stdcall -syscall NtCompleteConnectPort(ptr)
+--- a/dlls/ntdll/Makefile.in
++++ b/dlls/ntdll/Makefile.in
+@@ -68,6 +68,7 @@
+ 	unix/virtual.c \
+ 	unwind.c \
+ 	version.c \
++	waitpacket.c \
+ 	version.rc \
+ 	wcstring.c
+ 
+--- a/dlls/kernel32/kernel32.spec
++++ b/dlls/kernel32/kernel32.spec
+@@ -777,6 +777,17 @@
+ @ stdcall -import GetUserPreferredUILanguages(long ptr ptr ptr)
+ @ stdcall GetPackageFamilyName(long ptr ptr) kernelbase.GetPackageFamilyName
+ @ stdcall GetPackageFullName(long ptr ptr) kernelbase.GetPackageFullName
++@ stdcall ClosePackageInfo(ptr) kernelbase.ClosePackageInfo
++@ stdcall FindPackagesByPackageFamily(wstr long ptr ptr ptr ptr ptr) kernelbase.FindPackagesByPackageFamily
++@ stdcall GetCurrentApplicationUserModelId(ptr ptr) kernelbase.GetCurrentApplicationUserModelId
++@ stdcall GetPackageInfo(ptr long ptr ptr ptr) kernelbase.GetPackageInfo
++@ stdcall OfferVirtualMemory(ptr long long) kernelbase.OfferVirtualMemory
++@ stdcall OpenPackageInfoByFullName(wstr long ptr) kernelbase.OpenPackageInfoByFullName
++@ stdcall PackageFamilyNameFromFullName(wstr ptr ptr) kernelbase.PackageFamilyNameFromFullName
++@ stdcall PackageFamilyNameFromId(ptr ptr ptr) kernelbase.PackageFamilyNameFromId
++@ stdcall ReclaimVirtualMemory(ptr long) kernelbase.ReclaimVirtualMemory
++@ stdcall VerifyPackageFamilyName(wstr) kernelbase.VerifyPackageFamilyName
++@ stdcall VerifyPackageFullName(wstr) kernelbase.VerifyPackageFullName
+ @ stdcall GetPackagesByPackageFamily(wstr ptr ptr ptr ptr) kernelbase.GetPackagesByPackageFamily
+ @ stdcall GetPackagePathByFullName(wstr ptr wstr) kernelbase.GetPackagePathByFullName
+ @ stdcall -import GetPhysicallyInstalledSystemMemory(ptr)
+--- a/dlls/user32/user32.spec
++++ b/dlls/user32/user32.spec
+@@ -696,7 +696,7 @@
+ @ stdcall GetUserObjectSecurity(long ptr ptr long ptr)
+ # @ stub GetWinStationInfo
+ @ stdcall GetWindow(long long)
+-# @ stub GetWindowBand
++@ stdcall GetWindowBand(long ptr)
+ # @ stub GetWindowCompositionAttribute
+ # @ stub GetWindowCompositionInfo
+ @ stdcall GetWindowContextHelpId(long)
+@@ -804,7 +804,7 @@
+ @ stdcall IsWindow(long)
+ @ stdcall IsWindowArranged(long)
+ @ stdcall IsWindowEnabled(long)
+-# @ stub IsWindowInDestroy
++@ stdcall IsWindowInDestroy(long)
+ @ stdcall IsWindowRedirectedForPrint(long)
+ @ stdcall IsWindowUnicode(long)
+ @ stdcall IsWindowVisible(long)
+--- a/dlls/user32/win.c
++++ b/dlls/user32/win.c
+@@ -1686,6 +1686,30 @@
+ 
+ #endif /* _WIN64 */
+ 
++/**********************************************************************
++ *              GetWindowBand (USER32.@)
++ */
++BOOL WINAPI GetWindowBand( HWND hwnd, DWORD *band )
++{
++    TRACE( "(%p, %p)\n", hwnd, band );
++    if (!band || !IsWindow( hwnd ))
++    {
++        SetLastError( band ? ERROR_INVALID_WINDOW_HANDLE : ERROR_INVALID_PARAMETER );
++        return FALSE;
++    }
++    *band = 1; /* ZBID_DESKTOP */
++    return TRUE;
++}
++
++/**********************************************************************
++ *              IsWindowInDestroy (USER32.@)
++ */
++BOOL WINAPI IsWindowInDestroy( HWND hwnd )
++{
++    TRACE( "(%p)\n", hwnd );
++    return !IsWindow( hwnd );
++}
++
+ /*****************************************************************************
+  *              GetWindowDisplayAffinity (USER32.@)
+  */
+--- a/dlls/powrprof/powrprof.spec
++++ b/dlls/powrprof/powrprof.spec
+@@ -17,6 +17,8 @@
+ @ stdcall PowerSetActiveScheme (ptr ptr)
+ @ stdcall PowerReadDCValue (ptr ptr ptr ptr ptr ptr ptr)
+ @ stdcall PowerReadFriendlyName (ptr ptr ptr ptr ptr ptr)
++@ stdcall PowerRegisterForEffectivePowerModeNotifications(long ptr ptr ptr)
++@ stdcall PowerUnregisterFromEffectivePowerModeNotifications(ptr)
+ @ stdcall PowerRegisterSuspendResumeNotification(long ptr ptr)
+ @ stdcall PowerUnregisterSuspendResumeNotification(ptr)
+ @ stdcall PowerSettingRegisterNotification(ptr long ptr ptr)
+--- a/dlls/uxtheme/uxtheme.spec
++++ b/dlls/uxtheme/uxtheme.spec
+@@ -75,6 +75,9 @@
+ @ stdcall GetBufferedPaintTargetDC(ptr)
+ @ stdcall GetBufferedPaintTargetRect(ptr ptr)
+ @ stdcall GetCurrentThemeName(ptr long ptr long ptr long)
++@ stdcall GetThemeAnimationProperty(ptr long long long ptr long ptr)
++@ stdcall GetThemeAnimationTransform(ptr long long long ptr long ptr)
++@ stdcall GetThemeTimingFunction(ptr long ptr long ptr)
+ @ stdcall GetThemeAppProperties()
+ @ stdcall GetThemeBackgroundContentRect(ptr ptr long long ptr ptr)
+ @ stdcall GetThemeBackgroundExtent(ptr ptr long long ptr ptr)
+--- a/dlls/uxtheme/metric.c
++++ b/dlls/uxtheme/metric.c
+@@ -223,6 +223,37 @@
+ }
+ 
+ /***********************************************************************
++ *      GetThemeAnimationProperty                           (UXTHEME.@)
++ */
++HRESULT WINAPI GetThemeAnimationProperty(HTHEME theme, int storyboard, int target, int prop, void *buffer,
++                                         DWORD size, DWORD *out_size)
++{
++    FIXME("(%p, %d, %d, %d, %p, %lu, %p): the themes have no animations\n", theme, storyboard, target, prop,
++          buffer, size, out_size);
++    return E_PROP_ID_UNSUPPORTED;
++}
++
++/***********************************************************************
++ *      GetThemeAnimationTransform                          (UXTHEME.@)
++ */
++HRESULT WINAPI GetThemeAnimationTransform(HTHEME theme, int storyboard, int target, DWORD index, void *transform,
++                                          DWORD size, DWORD *out_size)
++{
++    FIXME("(%p, %d, %d, %lu, %p, %lu, %p): the themes have no animations\n", theme, storyboard, target, index,
++          transform, size, out_size);
++    return E_PROP_ID_UNSUPPORTED;
++}
++
++/***********************************************************************
++ *      GetThemeTimingFunction                              (UXTHEME.@)
++ */
++HRESULT WINAPI GetThemeTimingFunction(HTHEME theme, int id, void *function, DWORD size, DWORD *out_size)
++{
++    FIXME("(%p, %d, %p, %lu, %p): the themes have no animations\n", theme, id, function, size, out_size);
++    return E_PROP_ID_UNSUPPORTED;
++}
++
++/***********************************************************************
+  *      GetThemeTransitionDuration                          (UXTHEME.@)
+  */
+ HRESULT WINAPI GetThemeTransitionDuration(HTHEME hTheme, int iPartId, int iStateIdFrom,
+--- /dev/null
++++ b/dlls/ntdll/waitpacket.c
+@@ -0,0 +1,413 @@
++/*
++ * Wait completion packets and the ALPC entry points
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++/* A wait completion packet posts a message to an I/O completion port when an
++ * object is signaled, once for each association. On Windows it is an object
++ * of the kernel; here the thread pool waits, and the packet's handle is an
++ * event nobody sets, which gives it the life of a handle. A packet whose
++ * handles are all closed is found out by the handle count of that event. */
++
++#include <stdarg.h>
++#include <string.h>
++
++#include "ntstatus.h"
++#define WIN32_NO_STATUS
++#include "windef.h"
++#include "winternl.h"
++#include "wine/debug.h"
++#include "wine/list.h"
++#include "ntdll_misc.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(waitpacket);
++
++struct packet;
++
++enum state { WAITING, POSTED, CANCELLED };
++
++/* one association; it belongs to the packet until taken from it with the lock held */
++struct assoc
++{
++    struct packet *packet;
++    enum state     state;
++    HANDLE         target;  /* both are our own handles */
++    HANDLE         port;
++    HANDLE         wait;    /* in the thread pool; NULL if the target was signaled already */
++    ULONG_PTR      key;
++    ULONG_PTR      apc;
++    NTSTATUS       status;
++    ULONG_PTR      information;
++};
++
++struct packet
++{
++    struct list    entry;
++    HANDLE         handle;  /* as the program got it */
++    HANDLE         self;    /* our own handle to the same event */
++    struct assoc  *assoc;
++};
++
++static struct list packets = LIST_INIT( packets );
++static unsigned int packet_count, sweep_at = 64;
++static RTL_SRWLOCK packets_lock = RTL_SRWLOCK_INIT;
++
++static BOOL is_closed( const struct packet *packet )
++{
++    OBJECT_BASIC_INFORMATION info;
++
++    return !NtQueryObject( packet->self, ObjectBasicInformation, &info, sizeof(info), NULL ) &&
++           info.HandleCount <= 1;
++}
++
++/* the lock is held */
++static struct packet *find_packet( HANDLE handle )
++{
++    struct packet *packet;
++
++    LIST_FOR_EACH_ENTRY( packet, &packets, struct packet, entry )
++        if (packet->handle == handle && !NtCompareObjects( handle, packet->self )) return packet;
++    LIST_FOR_EACH_ENTRY( packet, &packets, struct packet, entry )
++        if (!NtCompareObjects( handle, packet->self )) return packet;
++    return NULL;
++}
++
++static NTSTATUS post( const struct assoc *assoc )
++{
++    return NtSetIoCompletion( assoc->port, assoc->key, assoc->apc, assoc->status, assoc->information );
++}
++
++/* the wait of a cancelled association took the signal of its target: give it back */
++static void give_back( HANDLE target )
++{
++    EVENT_BASIC_INFORMATION event;
++
++    if (!NtQueryEvent( target, EventBasicInformation, &event, sizeof(event), NULL ))
++    {
++        if (event.EventType == SynchronizationEvent) NtSetEvent( target, NULL );
++    }
++    else NtReleaseSemaphore( target, 1, NULL );
++}
++
++static void CALLBACK target_signaled( void *context, BOOLEAN timeout )
++{
++    struct assoc *assoc = context;
++
++    RtlAcquireSRWLockExclusive( &packets_lock );
++    if (assoc->state == CANCELLED) give_back( assoc->target );
++    else if (assoc->state == WAITING)
++    {
++        assoc->state = POSTED;
++        if (!is_closed( assoc->packet )) post( assoc );
++    }
++    RtlReleaseSRWLockExclusive( &packets_lock );
++}
++
++/* the lock is not held: the callback, which takes it, may have to end first */
++static void free_assoc( struct assoc *assoc )
++{
++    if (!assoc) return;
++    if (assoc->wait) RtlDeregisterWaitEx( assoc->wait, INVALID_HANDLE_VALUE );
++    if (assoc->target) NtClose( assoc->target );
++    if (assoc->port) NtClose( assoc->port );
++    RtlFreeHeap( GetProcessHeap(), 0, assoc );
++}
++
++static struct assoc *take_assoc( struct packet *packet )
++{
++    struct assoc *assoc = packet->assoc;
++
++    if (assoc && assoc->state == WAITING) assoc->state = CANCELLED;
++    packet->assoc = NULL;
++    return assoc;
++}
++
++/* frees the packets the program has closed */
++static void sweep_packets(void)
++{
++    struct packet *packet, *next;
++    struct list gone = LIST_INIT( gone );
++
++    RtlAcquireSRWLockExclusive( &packets_lock );
++    if (packet_count >= sweep_at)
++    {
++        LIST_FOR_EACH_ENTRY_SAFE( packet, next, &packets, struct packet, entry )
++        {
++            if (!is_closed( packet )) continue;
++            list_remove( &packet->entry );
++            list_add_tail( &gone, &packet->entry );
++            if (packet->assoc && packet->assoc->state == WAITING) packet->assoc->state = CANCELLED;
++            packet_count--;
++        }
++        sweep_at = max( 64, packet_count * 2 );
++    }
++    RtlReleaseSRWLockExclusive( &packets_lock );
++
++    LIST_FOR_EACH_ENTRY_SAFE( packet, next, &gone, struct packet, entry )
++    {
++        free_assoc( packet->assoc );
++        NtClose( packet->self );
++        RtlFreeHeap( GetProcessHeap(), 0, packet );
++    }
++}
++
++/* takes a message that was posted out of its port. The other messages go back
++ * in the order they had. Returns FALSE if it was received already. */
++static BOOL take_message( const struct assoc *assoc )
++{
++    FILE_IO_COMPLETION_INFORMATION *info;
++    ULONG depth = 0, count = 0, i;
++    LARGE_INTEGER now = {{0}};
++    BOOL found = FALSE;
++
++    if (NtQueryIoCompletion( assoc->port, IoCompletionBasicInformation, &depth, sizeof(depth), NULL ) || !depth)
++        return FALSE;
++    if (!(info = RtlAllocateHeap( GetProcessHeap(), 0, depth * sizeof(*info) ))) return FALSE;
++    if (!NtRemoveIoCompletionEx( assoc->port, info, depth, &count, &now, FALSE ))
++    {
++        for (i = 0; i < count; i++)
++        {
++            if (!found && info[i].CompletionKey == assoc->key && info[i].CompletionValue == assoc->apc &&
++                info[i].IoStatusBlock.Status == assoc->status &&
++                info[i].IoStatusBlock.Information == assoc->information)
++            {
++                found = TRUE;
++                continue;
++            }
++            NtSetIoCompletion( assoc->port, info[i].CompletionKey, info[i].CompletionValue,
++                               info[i].IoStatusBlock.Status, info[i].IoStatusBlock.Information );
++        }
++    }
++    RtlFreeHeap( GetProcessHeap(), 0, info );
++    return found;
++}
++
++/***********************************************************************
++ *           NtCreateWaitCompletionPacket   (NTDLL.@)
++ */
++NTSTATUS WINAPI NtCreateWaitCompletionPacket( HANDLE *handle, ACCESS_MASK access, OBJECT_ATTRIBUTES *attr )
++{
++    struct packet *packet;
++    NTSTATUS status;
++
++    TRACE( "%p %#lx %p\n", handle, access, attr );
++
++    if (!handle) return STATUS_ACCESS_VIOLATION;
++    sweep_packets();
++
++    if (!(packet = RtlAllocateHeap( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*packet) ))) return STATUS_NO_MEMORY;
++    if ((status = NtCreateEvent( &packet->handle, EVENT_ALL_ACCESS, attr, NotificationEvent, FALSE )))
++    {
++        RtlFreeHeap( GetProcessHeap(), 0, packet );
++        return status;
++    }
++    if ((status = NtDuplicateObject( NtCurrentProcess(), packet->handle, NtCurrentProcess(), &packet->self,
++                                     0, 0, DUPLICATE_SAME_ACCESS )))
++    {
++        NtClose( packet->handle );
++        RtlFreeHeap( GetProcessHeap(), 0, packet );
++        return status;
++    }
++    *handle = packet->handle;
++
++    RtlAcquireSRWLockExclusive( &packets_lock );
++    list_add_head( &packets, &packet->entry );
++    packet_count++;
++    RtlReleaseSRWLockExclusive( &packets_lock );
++    return STATUS_SUCCESS;
++}
++
++/***********************************************************************
++ *           NtAssociateWaitCompletionPacket   (NTDLL.@)
++ */
++NTSTATUS WINAPI NtAssociateWaitCompletionPacket( HANDLE handle, HANDLE port, HANDLE target, void *key, void *apc,
++                                                 NTSTATUS io_status, ULONG_PTR information, BOOLEAN *signaled )
++{
++    struct assoc *assoc, *old = NULL;
++    LARGE_INTEGER now = {{0}};
++    struct packet *packet;
++    NTSTATUS status;
++
++    TRACE( "%p %p %p %p %p %#lx %#Ix %p\n", handle, port, target, key, apc, io_status, information, signaled );
++
++    if (!(assoc = RtlAllocateHeap( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*assoc) ))) return STATUS_NO_MEMORY;
++    assoc->key = (ULONG_PTR)key;
++    assoc->apc = (ULONG_PTR)apc;
++    assoc->status = io_status;
++    assoc->information = information;
++    if ((status = NtDuplicateObject( NtCurrentProcess(), target, NtCurrentProcess(), &assoc->target,
++                                     0, 0, DUPLICATE_SAME_ACCESS )) ||
++        (status = NtDuplicateObject( NtCurrentProcess(), port, NtCurrentProcess(), &assoc->port,
++                                     0, 0, DUPLICATE_SAME_ACCESS )))
++    {
++        free_assoc( assoc );
++        return status;
++    }
++
++    RtlAcquireSRWLockExclusive( &packets_lock );
++    if (!(packet = find_packet( handle ))) status = STATUS_INVALID_HANDLE;
++    else if (packet->assoc && packet->assoc->state == WAITING) status = STATUS_INVALID_PARAMETER_1;
++    else
++    {
++        assoc->packet = packet;
++        status = NtWaitForSingleObject( assoc->target, FALSE, &now );
++        if (status == STATUS_WAIT_0 || status == STATUS_ABANDONED_WAIT_0)
++        {
++            assoc->state = POSTED;
++            if (!(status = post( assoc )) && signaled) *signaled = TRUE;
++        }
++        else if (status == STATUS_TIMEOUT)
++        {
++            /* The callback waits for the lock, so it finds the packet in order. */
++            status = RtlRegisterWait( &assoc->wait, assoc->target, target_signaled, assoc,
++                                      INFINITE, WT_EXECUTEONLYONCE );
++            if (!status && signaled) *signaled = FALSE;
++        }
++        if (!status)
++        {
++            old = packet->assoc;
++            packet->assoc = assoc;
++        }
++    }
++    RtlReleaseSRWLockExclusive( &packets_lock );
++
++    free_assoc( status ? assoc : old );
++    return status;
++}
++
++/***********************************************************************
++ *           NtCancelWaitCompletionPacket   (NTDLL.@)
++ */
++NTSTATUS WINAPI NtCancelWaitCompletionPacket( HANDLE handle, BOOLEAN remove_signaled )
++{
++    struct assoc *assoc = NULL;
++    struct packet *packet;
++    NTSTATUS status;
++    ULONG depth;
++
++    TRACE( "%p %d\n", handle, remove_signaled );
++
++    RtlAcquireSRWLockExclusive( &packets_lock );
++    if (!(packet = find_packet( handle ))) status = STATUS_INVALID_HANDLE;
++    else if (!packet->assoc) status = STATUS_CANCELLED;
++    else if (packet->assoc->state == WAITING)
++    {
++        assoc = take_assoc( packet );
++        status = STATUS_SUCCESS;
++    }
++    else if (remove_signaled)
++    {
++        assoc = take_assoc( packet );
++        status = take_message( assoc ) ? STATUS_SUCCESS : STATUS_CANCELLED;
++    }
++    else
++    {
++        /* Received already, or still in the port? With other messages there it cannot be told. */
++        depth = 0;
++        NtQueryIoCompletion( packet->assoc->port, IoCompletionBasicInformation, &depth, sizeof(depth), NULL );
++        status = depth ? STATUS_PENDING : STATUS_CANCELLED;
++    }
++    RtlReleaseSRWLockExclusive( &packets_lock );
++
++    free_assoc( assoc );
++    return status;
++}
++
++/***********************************************************************
++ *           AlpcInitializeMessageAttribute   (NTDLL.@)
++ */
++NTSTATUS WINAPI AlpcInitializeMessageAttribute( ULONG flags, ULONG *buffer, SIZE_T size, SIZE_T *required )
++{
++    FIXME( "%#lx %p %Iu %p: no ALPC\n", flags, buffer, size, required );
++    return STATUS_NOT_IMPLEMENTED;
++}
++
++/***********************************************************************
++ *           AlpcGetMessageAttribute   (NTDLL.@)
++ */
++void * WINAPI AlpcGetMessageAttribute( ULONG *buffer, ULONG flag )
++{
++    FIXME( "%p %#lx: no ALPC\n", buffer, flag );
++    return NULL;
++}
++
++/***********************************************************************
++ *           NtAlpcCreatePort   (NTDLL.@)
++ */
++NTSTATUS WINAPI NtAlpcCreatePort( HANDLE *handle, OBJECT_ATTRIBUTES *attr, void *port_attr )
++{
++    FIXME( "%p %p %p: no ALPC\n", handle, attr, port_attr );
++    return STATUS_NOT_IMPLEMENTED;
++}
++
++/***********************************************************************
++ *           NtAlpcConnectPort   (NTDLL.@)
++ */
++NTSTATUS WINAPI NtAlpcConnectPort( HANDLE *handle, UNICODE_STRING *name, OBJECT_ATTRIBUTES *attr, void *port_attr,
++                                   ULONG flags, PSID server_sid, void *message, SIZE_T *size, void *out_attr,
++                                   void *in_attr, LARGE_INTEGER *timeout )
++{
++    FIXME( "%p %s: no ALPC\n", handle, debugstr_us( name ) );
++    return STATUS_NOT_IMPLEMENTED;
++}
++
++/***********************************************************************
++ *           NtAlpcAcceptConnectPort   (NTDLL.@)
++ */
++NTSTATUS WINAPI NtAlpcAcceptConnectPort( HANDLE *handle, HANDLE port, ULONG flags, OBJECT_ATTRIBUTES *attr,
++                                         void *port_attr, void *context, void *message, void *message_attr,
++                                         BOOLEAN accept )
++{
++    FIXME( "%p %p %d: no ALPC\n", handle, port, accept );
++    return STATUS_NOT_IMPLEMENTED;
++}
++
++/***********************************************************************
++ *           NtAlpcDisconnectPort   (NTDLL.@)
++ */
++NTSTATUS WINAPI NtAlpcDisconnectPort( HANDLE port, ULONG flags )
++{
++    FIXME( "%p %#lx: no ALPC\n", port, flags );
++    return STATUS_NOT_IMPLEMENTED;
++}
++
++/***********************************************************************
++ *           NtAlpcImpersonateClientOfPort   (NTDLL.@)
++ */
++NTSTATUS WINAPI NtAlpcImpersonateClientOfPort( HANDLE port, void *message, void *flags )
++{
++    FIXME( "%p %p %p: no ALPC\n", port, message, flags );
++    return STATUS_NOT_IMPLEMENTED;
++}
++
++/***********************************************************************
++ *           NtAlpcQueryInformation   (NTDLL.@)
++ */
++NTSTATUS WINAPI NtAlpcQueryInformation( HANDLE port, ULONG class, void *info, ULONG size, ULONG *returned )
++{
++    FIXME( "%p %lu %p %lu %p: no ALPC\n", port, class, info, size, returned );
++    return STATUS_NOT_IMPLEMENTED;
++}
++
++/***********************************************************************
++ *           NtAlpcSendWaitReceivePort   (NTDLL.@)
++ */
++NTSTATUS WINAPI NtAlpcSendWaitReceivePort( HANDLE port, ULONG flags, void *send, void *send_attr, void *receive,
++                                           SIZE_T *size, void *receive_attr, LARGE_INTEGER *timeout )
++{
++    FIXME( "%p %#lx: no ALPC\n", port, flags );
++    return STATUS_NOT_IMPLEMENTED;
++}
+--- a/dlls/powrprof/powrprof.c
++++ b/dlls/powrprof/powrprof.c
+@@ -330,6 +330,21 @@
+    return ERROR_CALL_NOT_IMPLEMENTED;
+ }
+ 
++/* The power mode never changes here: nothing is ever told. */
++HRESULT WINAPI PowerRegisterForEffectivePowerModeNotifications(ULONG version, void *callback, void *context, void **handle)
++{
++    FIXME("(%lu, %p, %p, %p): the power mode does not change\n", version, callback, context, handle);
++    if (!callback || !handle) return E_INVALIDARG;
++    *handle = callback;
++    return S_OK;
++}
++
++HRESULT WINAPI PowerUnregisterFromEffectivePowerModeNotifications(void *handle)
++{
++    TRACE("(%p)\n", handle);
++    return S_OK;
++}
++
+ DWORD WINAPI PowerRegisterSuspendResumeNotification(DWORD flags, HANDLE recipient, PHPOWERNOTIFY handle)
+ {
+     FIXME("(0x%08lx,%p,%p) stub!\n", flags, recipient, handle);

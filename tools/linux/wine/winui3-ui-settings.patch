@@ -1,0 +1,1031 @@
+--- a/dlls/windows.ui/Makefile.in
++++ b/dlls/windows.ui/Makefile.in
+@@ -1,10 +1,13 @@
+ MODULE  = windows.ui.dll
+-IMPORTS = combase advapi32
++IMPORTS = combase advapi32 user32
+ 
+ SOURCES = \
++	accessibilitysettings.c \
+ 	classes.idl \
+ 	color.c \
++	corewindow.c \
+ 	inputpane.c \
+ 	main.c \
+ 	uisettings.c \
+-	uiviewsettings.c
++	uiviewsettings.c \
++	weakref.c
+--- a/dlls/windows.ui/private.h
++++ b/dlls/windows.ui/private.h
+@@ -33,14 +33,18 @@
+ #include "windows.foundation.h"
+ #define WIDL_using_Windows_UI
+ #include "windows.ui.h"
++#define WIDL_using_Windows_UI_Core
++#include "windows.ui.core.h"
+ #define WIDL_using_Windows_UI_ViewManagement
+ #include "windows.ui.viewmanagement.h"
+ 
++extern IActivationFactory *colorhelper_factory;
++extern IActivationFactory *colors_factory;
++extern IActivationFactory *accessibilitysettings_factory;
+ extern IActivationFactory *uisettings_factory;
+ extern IActivationFactory *uiviewsettings_factory;
+ extern IActivationFactory *inputpane_factory;
+-extern IActivationFactory *colorhelper_factory;
+-extern IActivationFactory *colors_factory;
++extern IActivationFactory *corewindow_factory;
+ 
+ #define DEFINE_IINSPECTABLE_( pfx, iface_type, impl_type, impl_from, iface_mem, expr )             \
+     static inline impl_type *impl_from( iface_type *iface )                                        \
+--- a/dlls/windows.ui/main.c
++++ b/dlls/windows.ui/main.c
+@@ -38,6 +38,9 @@
+ 
+     *factory = NULL;
+ 
++    if (!wcscmp( buffer, RuntimeClass_Windows_UI_ViewManagement_AccessibilitySettings ))
++        IActivationFactory_QueryInterface( accessibilitysettings_factory, &IID_IActivationFactory, (void **)factory );
++
+     if (!wcscmp( buffer, RuntimeClass_Windows_UI_ViewManagement_UISettings ))
+         IActivationFactory_QueryInterface( uisettings_factory, &IID_IActivationFactory, (void **)factory );
+ 
+@@ -47,6 +50,9 @@
+     if (!wcscmp( buffer, RuntimeClass_Windows_UI_ViewManagement_InputPane ))
+         IActivationFactory_QueryInterface( inputpane_factory, &IID_IActivationFactory, (void **)factory );
+ 
++    if (!wcscmp( buffer, RuntimeClass_Windows_UI_Core_CoreWindow ))
++        IActivationFactory_QueryInterface( corewindow_factory, &IID_IActivationFactory, (void **)factory );
++
+     if (!wcscmp( buffer, RuntimeClass_Windows_UI_ColorHelper ))
+         IActivationFactory_QueryInterface( colorhelper_factory, &IID_IActivationFactory, (void **)factory );
+ 
+--- a/dlls/windows.ui/uisettings.c
++++ b/dlls/windows.ui/uisettings.c
+@@ -18,17 +18,23 @@
+  */
+ 
+ #include "private.h"
++#include "initguid.h"
++#include "weakref.h"
+ 
+ #include "wine/debug.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(ui);
+ 
++static EventRegistrationToken dummy_cookie = {.value = 0xdeadbeef};
++
+ struct uisettings
+ {
+     IUISettings IUISettings_iface;
+     IUISettings2 IUISettings2_iface;
+     IUISettings3 IUISettings3_iface;
+-    LONG ref;
++    IUISettings4 IUISettings4_iface;
++    IUISettings5 IUISettings5_iface;
++    struct weak_reference_source weak_reference_source;
+ };
+ 
+ static inline struct uisettings *impl_from_IUISettings( IUISettings *iface )
+@@ -59,6 +65,18 @@
+     {
+         *out = &impl->IUISettings3_iface;
+     }
++    else if (IsEqualGUID( iid, &IID_IUISettings4 ))
++    {
++        *out = &impl->IUISettings4_iface;
++    }
++    else if (IsEqualGUID( iid, &IID_IUISettings5 ))
++    {
++        *out = &impl->IUISettings5_iface;
++    }
++    else if (IsEqualGUID( iid, &IID_IWeakReferenceSource ))
++    {
++        *out = &impl->weak_reference_source.IWeakReferenceSource_iface;
++    }
+ 
+     if (!*out)
+     {
+@@ -73,7 +91,7 @@
+ static ULONG WINAPI uisettings_AddRef( IUISettings *iface )
+ {
+     struct uisettings *impl = impl_from_IUISettings( iface );
+-    ULONG ref = InterlockedIncrement( &impl->ref );
++    ULONG ref = weak_reference_strong_add_ref( &impl->weak_reference_source );
+     TRACE( "iface %p, ref %lu.\n", iface, ref );
+     return ref;
+ }
+@@ -81,7 +99,7 @@
+ static ULONG WINAPI uisettings_Release( IUISettings *iface )
+ {
+     struct uisettings *impl = impl_from_IUISettings( iface );
+-    ULONG ref = InterlockedDecrement( &impl->ref );
++    ULONG ref = weak_reference_strong_release( &impl->weak_reference_source );
+ 
+     TRACE( "iface %p, ref %lu.\n", iface, ref );
+ 
+@@ -145,8 +163,15 @@
+ 
+ static HRESULT WINAPI uisettings_get_AnimationsEnabled( IUISettings *iface, boolean *value )
+ {
+-    FIXME( "iface %p, value %p stub!\n", iface, value );
+-    return E_NOTIMPL;
++    BOOL enabled, ret;
++
++    TRACE( "iface %p, value %p.\n", iface, value );
++
++    ret = SystemParametersInfoW( SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0 );
++    if (!ret) return E_FAIL;
++
++    *value = !!enabled;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI uisettings_get_CaretBrowsingEnabled( IUISettings *iface, boolean *value )
+@@ -179,10 +204,46 @@
+     return E_NOTIMPL;
+ }
+ 
++static void colorref_to_winui_color( COLORREF colorref, Color *color )
++{
++    color->A = 255;
++    color->R = GetRValue( colorref );
++    color->G = GetGValue( colorref );
++    color->B = GetBValue( colorref );
++}
++
+ static HRESULT WINAPI uisettings_UIElementColor( IUISettings *iface, enum UIElementType element, struct Color *value )
+ {
+-    FIXME( "iface %p, element %d value %p stub!\n", iface, element, value );
+-    return E_NOTIMPL;
++    TRACE( "iface %p, element %d value %p.\n", iface, element, value );
++
++    switch (element)
++    {
++#define X( element_type, syscolor_index )                                \
++    case element_type:                                                   \
++        colorref_to_winui_color( GetSysColor( syscolor_index ), value ); \
++        break;
++
++    X( UIElementType_ActiveCaption, COLOR_ACTIVECAPTION )
++    X( UIElementType_Background, COLOR_BACKGROUND )
++    X( UIElementType_ButtonFace, COLOR_BTNFACE )
++    X( UIElementType_ButtonText, COLOR_BTNTEXT )
++    X( UIElementType_CaptionText, COLOR_CAPTIONTEXT )
++    X( UIElementType_GrayText, COLOR_GRAYTEXT )
++    X( UIElementType_Highlight, COLOR_HIGHLIGHT )
++    X( UIElementType_HighlightText, COLOR_HIGHLIGHTTEXT )
++    X( UIElementType_Hotlight, COLOR_HOTLIGHT )
++    X( UIElementType_InactiveCaption, COLOR_INACTIVECAPTION )
++    X( UIElementType_InactiveCaptionText, COLOR_INACTIVECAPTIONTEXT )
++    X( UIElementType_Window, COLOR_WINDOW )
++    X( UIElementType_WindowText, COLOR_WINDOWTEXT )
++
++#undef X
++    default:
++        memset( value, 0, sizeof(*value) );
++        break;
++    }
++
++    return S_OK;
+ }
+ 
+ static const struct IUISettingsVtbl uisettings_vtbl =
+@@ -217,14 +278,16 @@
+ static HRESULT WINAPI uisettings2_get_TextScaleFactor( IUISettings2 *iface, DOUBLE *value )
+ {
+     FIXME( "iface %p, value %p stub!\n", iface, value );
+-    return E_NOTIMPL;
++    *value = 1.0;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI uisettings2_add_TextScaleFactorChanged( IUISettings2 *iface, ITypedEventHandler_UISettings_IInspectable *handler,
+         EventRegistrationToken *cookie )
+ {
+     FIXME( "iface %p, handler %p, cookie %p stub!\n", iface, handler, cookie );
+-    return E_NOTIMPL;
++    *cookie = dummy_cookie;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI uisettings2_remove_TextScaleFactorChanged( IUISettings2 *iface, EventRegistrationToken cookie )
+@@ -357,13 +420,14 @@
+ static HRESULT WINAPI uisettings3_add_ColorValuesChanged( IUISettings3 *iface, ITypedEventHandler_UISettings_IInspectable *handler, EventRegistrationToken *cookie )
+ {
+     FIXME( "iface %p, handler %p, cookie %p stub!\n", iface, handler, cookie );
+-    return E_NOTIMPL;
++    *cookie = dummy_cookie;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI uisettings3_remove_ColorValuesChanged( IUISettings3 *iface, EventRegistrationToken cookie )
+ {
+     FIXME( "iface %p, cookie %#I64x stub!\n", iface, cookie.value );
+-    return E_NOTIMPL;
++    return S_OK;
+ }
+ 
+ static const struct IUISettings3Vtbl uisettings3_vtbl =
+@@ -381,6 +445,81 @@
+     uisettings3_remove_ColorValuesChanged,
+ };
+ 
++DEFINE_IINSPECTABLE( uisettings4, IUISettings4, struct uisettings, IUISettings_iface );
++
++static HRESULT WINAPI uisettings4_get_AdvancedEffectsEnabled( IUISettings4 *iface, boolean *value )
++{
++    FIXME( "iface %p, value %p stub!.\n", iface, value );
++    *value = TRUE;
++    return S_OK;
++}
++
++static HRESULT WINAPI uisettings4_add_AdvancedEffectsEnabledChanged( IUISettings4 *iface, ITypedEventHandler_UISettings_IInspectable *handler, EventRegistrationToken *cookie )
++{
++    FIXME( "iface %p, handler %p, cookie %p stub!\n", iface, handler, cookie );
++    *cookie = dummy_cookie;
++    return S_OK;
++}
++
++static HRESULT WINAPI uisettings4_remove_AdvancedEffectsEnabledChanged( IUISettings4 *iface, EventRegistrationToken cookie )
++{
++    FIXME( "iface %p, cookie %#I64x stub!\n", iface, cookie.value );
++    return S_OK;
++}
++
++static const struct IUISettings4Vtbl uisettings4_vtbl =
++{
++    uisettings4_QueryInterface,
++    uisettings4_AddRef,
++    uisettings4_Release,
++    /* IInspectable methods */
++    uisettings4_GetIids,
++    uisettings4_GetRuntimeClassName,
++    uisettings4_GetTrustLevel,
++    /* IUISettings4 methods */
++    uisettings4_get_AdvancedEffectsEnabled,
++    uisettings4_add_AdvancedEffectsEnabledChanged,
++    uisettings4_remove_AdvancedEffectsEnabledChanged,
++};
++
++DEFINE_IINSPECTABLE( uisettings5, IUISettings5, struct uisettings, IUISettings_iface );
++
++static HRESULT WINAPI uisettings5_get_AutoHideScrollBars( IUISettings5 *iface, boolean *value )
++{
++    FIXME( "iface %p, value %p stub!.\n", iface, value );
++    *value = FALSE;
++    return S_OK;
++}
++
++static HRESULT WINAPI uisettings5_add_AutoHideScrollBarsChanged( IUISettings5 *iface, ITypedEventHandler_UISettings_UISettingsAutoHideScrollBarsChangedEventArgs *handler,
++                                                                 EventRegistrationToken *cookie )
++{
++    FIXME( "iface %p, handler %p, cookie %p stub!\n", iface, handler, cookie );
++    *cookie = dummy_cookie;
++    return S_OK;
++}
++
++static HRESULT WINAPI uisettings5_remove_AutoHideScrollBarsChanged( IUISettings5 *iface, EventRegistrationToken cookie )
++{
++    FIXME( "iface %p, cookie %#I64x stub!\n", iface, cookie.value );
++    return S_OK;
++}
++
++static const struct IUISettings5Vtbl uisettings5_vtbl =
++{
++    uisettings5_QueryInterface,
++    uisettings5_AddRef,
++    uisettings5_Release,
++    /* IInspectable methods */
++    uisettings5_GetIids,
++    uisettings5_GetRuntimeClassName,
++    uisettings5_GetTrustLevel,
++    /* IUISettings5 methods */
++    uisettings5_get_AutoHideScrollBars,
++    uisettings5_add_AutoHideScrollBarsChanged,
++    uisettings5_remove_AutoHideScrollBarsChanged,
++};
++
+ struct uisettings_statics
+ {
+     IActivationFactory IActivationFactory_iface;
+@@ -449,6 +588,7 @@
+ static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
+ {
+     struct uisettings *impl;
++    HRESULT hr;
+ 
+     TRACE( "iface %p, instance %p.\n", iface, instance );
+ 
+@@ -461,9 +601,18 @@
+     impl->IUISettings_iface.lpVtbl = &uisettings_vtbl;
+     impl->IUISettings2_iface.lpVtbl = &uisettings2_vtbl;
+     impl->IUISettings3_iface.lpVtbl = &uisettings3_vtbl;
+-    impl->ref = 1;
++    impl->IUISettings4_iface.lpVtbl = &uisettings4_vtbl;
++    impl->IUISettings5_iface.lpVtbl = &uisettings5_vtbl;
++
++    if (FAILED(hr = weak_reference_source_init( &impl->weak_reference_source,
++                                                (IUnknown *)&impl->IUISettings_iface )))
++    {
++        *instance = NULL;
++        free( impl );
++        return hr;
++    }
+ 
+-    *instance = (IInspectable *)&impl->IUISettings3_iface;
++    *instance = (IInspectable *)&impl->IUISettings5_iface;
+     return S_OK;
+ }
+ 
+--- /dev/null
++++ b/dlls/windows.ui/weakref.c
+@@ -0,0 +1,175 @@
++/* WinRT weak reference helpers
++ *
++ * Copyright 2025 Zhiyi Zhang for CodeWeavers
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#define COBJMACROS
++#include "weakref.h"
++
++/* The control block is contained in struct weak_reference so that we don't have to allocate a
++ * separate struct for it */
++struct weak_reference
++{
++    IWeakReference IWeakReference_iface;
++    IUnknown *object;
++    /* control block */
++    LONG ref_strong;
++    LONG ref_weak;
++};
++
++static inline struct weak_reference *impl_from_IWeakReference( IWeakReference *iface )
++{
++    return CONTAINING_RECORD(iface, struct weak_reference, IWeakReference_iface);
++}
++
++static HRESULT WINAPI weak_reference_QueryInterface( IWeakReference *iface, REFIID iid, void **out )
++{
++    struct weak_reference *impl = impl_from_IWeakReference( iface );
++
++    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IWeakReference ))
++    {
++        *out = &impl->IWeakReference_iface;
++        IWeakReference_AddRef( *out );
++        return S_OK;
++    }
++
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG WINAPI weak_reference_AddRef( IWeakReference *iface )
++{
++    struct weak_reference *impl = impl_from_IWeakReference( iface );
++    return InterlockedIncrement( &impl->ref_weak );
++}
++
++static ULONG WINAPI weak_reference_Release( IWeakReference *iface )
++{
++    struct weak_reference *impl = impl_from_IWeakReference( iface );
++    ULONG ref = InterlockedDecrement( &impl->ref_weak );
++
++    if (!ref)
++        free( impl );
++    return ref;
++}
++
++static HRESULT WINAPI weak_reference_Resolve( IWeakReference *iface, REFIID iid, IInspectable **out )
++{
++    struct weak_reference *impl = impl_from_IWeakReference( iface );
++    HRESULT hr;
++    LONG ref;
++
++    *out = NULL;
++    do
++    {
++        if (!(ref = ReadNoFence( &impl->ref_strong )))
++            return S_OK;
++    } while (ref != InterlockedCompareExchange( &impl->ref_strong, ref + 1, ref ));
++
++    hr = IUnknown_QueryInterface( impl->object, iid, (void **)out );
++    IUnknown_Release( impl->object );
++    return hr;
++}
++
++static const struct IWeakReferenceVtbl weak_reference_vtbl =
++{
++    weak_reference_QueryInterface,
++    weak_reference_AddRef,
++    weak_reference_Release,
++    weak_reference_Resolve,
++};
++
++static inline struct weak_reference_source *impl_from_IWeakReferenceSource( IWeakReferenceSource *iface )
++{
++    return CONTAINING_RECORD(iface, struct weak_reference_source, IWeakReferenceSource_iface);
++}
++
++static HRESULT WINAPI weak_reference_source_QueryInterface( IWeakReferenceSource *iface, REFIID iid, void **out )
++{
++    struct weak_reference_source *weak_reference_source = impl_from_IWeakReferenceSource( iface );
++    struct weak_reference *weak_reference = impl_from_IWeakReference( weak_reference_source->weak_reference );
++    return IUnknown_QueryInterface( weak_reference->object, iid, out );
++}
++
++static ULONG WINAPI weak_reference_source_AddRef( IWeakReferenceSource *iface )
++{
++    struct weak_reference_source *weak_reference_source = impl_from_IWeakReferenceSource( iface );
++    struct weak_reference *weak_reference = impl_from_IWeakReference( weak_reference_source->weak_reference );
++    return IUnknown_AddRef( weak_reference->object );
++}
++
++static ULONG WINAPI weak_reference_source_Release( IWeakReferenceSource *iface )
++{
++    struct weak_reference_source *weak_reference_source = impl_from_IWeakReferenceSource( iface );
++    struct weak_reference *weak_reference = impl_from_IWeakReference( weak_reference_source->weak_reference );
++    return IUnknown_Release( weak_reference->object );
++}
++
++static HRESULT WINAPI weak_reference_source_GetWeakReference( IWeakReferenceSource *iface,
++                                                              IWeakReference **weak_reference )
++{
++    struct weak_reference_source *impl = impl_from_IWeakReferenceSource( iface );
++
++    *weak_reference = impl->weak_reference;
++    IWeakReference_AddRef( *weak_reference );
++    return S_OK;
++}
++
++static const struct IWeakReferenceSourceVtbl weak_reference_source_vtbl =
++{
++    weak_reference_source_QueryInterface,
++    weak_reference_source_AddRef,
++    weak_reference_source_Release,
++    weak_reference_source_GetWeakReference,
++};
++
++static HRESULT weak_reference_create( IUnknown *object, IWeakReference **out )
++{
++    struct weak_reference *weak_reference;
++
++    if (!(weak_reference = calloc( 1, sizeof(*weak_reference) )))
++        return E_OUTOFMEMORY;
++
++    weak_reference->IWeakReference_iface.lpVtbl = &weak_reference_vtbl;
++    weak_reference->ref_strong = 1;
++    weak_reference->ref_weak = 1;
++    weak_reference->object = object;
++    *out = &weak_reference->IWeakReference_iface;
++    return S_OK;
++}
++
++HRESULT weak_reference_source_init( struct weak_reference_source *source, IUnknown *object )
++{
++    source->IWeakReferenceSource_iface.lpVtbl = &weak_reference_source_vtbl;
++    return weak_reference_create( object, &source->weak_reference );
++}
++
++ULONG weak_reference_strong_add_ref( struct weak_reference_source *source )
++{
++    struct weak_reference *impl = impl_from_IWeakReference( source->weak_reference );
++    return InterlockedIncrement( &impl->ref_strong );
++}
++
++ULONG weak_reference_strong_release( struct weak_reference_source *source )
++{
++    struct weak_reference *impl = impl_from_IWeakReference( source->weak_reference );
++    ULONG ref = InterlockedDecrement( &impl->ref_strong );
++
++    if (!ref)
++        IWeakReference_Release( source->weak_reference );
++    return ref;
++}
+--- /dev/null
++++ b/dlls/windows.ui/weakref.h
+@@ -0,0 +1,38 @@
++/* WinRT weak reference helpers
++ *
++ * Copyright 2025 Zhiyi Zhang for CodeWeavers
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#ifndef __WINE_WEAKREF_H
++#define __WINE_WEAKREF_H
++
++#include "weakreference.h"
++
++struct weak_reference_source
++{
++    IWeakReferenceSource IWeakReferenceSource_iface;
++    IWeakReference *weak_reference;
++};
++
++/* Initialize a IWeakReferenceSource with the object to manage */
++HRESULT weak_reference_source_init( struct weak_reference_source *source, IUnknown *object );
++/* Add a strong reference to the managed object */
++ULONG weak_reference_strong_add_ref( struct weak_reference_source *source );
++/* Release a strong reference to the managed object */
++ULONG weak_reference_strong_release( struct weak_reference_source *source );
++
++#endif /* __WINE_WEAKREF_H */
+--- /dev/null
++++ b/dlls/windows.ui/accessibilitysettings.c
+@@ -0,0 +1,254 @@
++/* WinRT Windows.UI.ViewManagement.AccessibilitySettings Implementation
++ *
++ * Copyright 2025 Zhiyi Zhang for CodeWeavers
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#include "private.h"
++#include "wine/debug.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(ui);
++
++struct accessibilitysettings
++{
++    IAccessibilitySettings IAccessibilitySettings_iface;
++    LONG ref;
++};
++
++static inline struct accessibilitysettings *impl_from_IAccessibilitySettings(IAccessibilitySettings *iface)
++{
++    return CONTAINING_RECORD(iface, struct accessibilitysettings, IAccessibilitySettings_iface);
++}
++
++static HRESULT WINAPI accessibilitysettings_QueryInterface(IAccessibilitySettings *iface,
++                                                           REFIID iid, void **out)
++{
++    struct accessibilitysettings *impl = impl_from_IAccessibilitySettings(iface);
++
++    TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
++
++    if (IsEqualGUID(iid, &IID_IUnknown)
++        || IsEqualGUID(iid, &IID_IInspectable)
++        || IsEqualGUID(iid, &IID_IAgileObject)
++        || IsEqualGUID(iid, &IID_IAccessibilitySettings))
++    {
++        *out = &impl->IAccessibilitySettings_iface;
++        IAccessibilitySettings_AddRef(&impl->IAccessibilitySettings_iface);
++        return S_OK;
++    }
++
++    *out = NULL;
++    FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
++    return E_NOINTERFACE;
++}
++
++static ULONG WINAPI accessibilitysettings_AddRef(IAccessibilitySettings *iface)
++{
++    struct accessibilitysettings *impl = impl_from_IAccessibilitySettings(iface);
++    ULONG ref = InterlockedIncrement(&impl->ref);
++    TRACE("iface %p, ref %lu.\n", iface, ref);
++    return ref;
++}
++
++static ULONG WINAPI accessibilitysettings_Release(IAccessibilitySettings *iface)
++{
++    struct accessibilitysettings *impl = impl_from_IAccessibilitySettings(iface);
++    ULONG ref = InterlockedDecrement(&impl->ref);
++
++    TRACE("iface %p, ref %lu.\n", iface, ref);
++
++    if (!ref)
++        free(impl);
++    return ref;
++}
++
++static HRESULT WINAPI accessibilitysettings_GetIids(IAccessibilitySettings *iface, ULONG *iid_count,
++                                                    IID **iids)
++{
++    FIXME("iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids);
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI accessibilitysettings_GetRuntimeClassName(IAccessibilitySettings *iface,
++                                                                HSTRING *class_name)
++{
++    FIXME("iface %p, class_name %p stub!\n", iface, class_name);
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI accessibilitysettings_GetTrustLevel(IAccessibilitySettings *iface,
++                                                          TrustLevel *trust_level)
++{
++    FIXME("iface %p, trust_level %p stub!\n", iface, trust_level);
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI accessibilitysettings_get_HighContrast(IAccessibilitySettings *iface,
++                                                             boolean *value)
++{
++    HIGHCONTRASTW high_contrast = {.cbSize = sizeof(high_contrast)};
++
++    TRACE("iface %p, value %p.\n", iface, value);
++
++    if (!SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(high_contrast), &high_contrast, 0))
++        return E_FAIL;
++
++    *value = !!(high_contrast.dwFlags & HCF_HIGHCONTRASTON);
++    return S_OK;
++}
++
++static HRESULT WINAPI accessibilitysettings_get_HighContrastScheme(IAccessibilitySettings *iface,
++                                                                   HSTRING *value)
++{
++    FIXME("iface %p, value %p stub!\n", iface, value);
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI accessibilitysettings_add_HighContrastChanged(IAccessibilitySettings *iface,
++                                                                    ITypedEventHandler_AccessibilitySettings_IInspectable *handler,
++                                                                    EventRegistrationToken *cookie)
++{
++    FIXME("iface %p, handler %p, cookie %p stub!\n", iface, handler, cookie);
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI accessibilitysettings_remove_HighContrastChanged(IAccessibilitySettings *iface,
++                                                                       EventRegistrationToken cookie)
++{
++    FIXME("iface %p, cookie %I64x stub!\n", iface, cookie.value);
++    return E_NOTIMPL;
++}
++
++static const struct IAccessibilitySettingsVtbl accessibilitysettings_vtbl =
++{
++    accessibilitysettings_QueryInterface,
++    accessibilitysettings_AddRef,
++    accessibilitysettings_Release,
++    /* IInspectable methods */
++    accessibilitysettings_GetIids,
++    accessibilitysettings_GetRuntimeClassName,
++    accessibilitysettings_GetTrustLevel,
++    /* IAccessibilitySettings methods */
++    accessibilitysettings_get_HighContrast,
++    accessibilitysettings_get_HighContrastScheme,
++    accessibilitysettings_add_HighContrastChanged,
++    accessibilitysettings_remove_HighContrastChanged,
++};
++
++struct factory
++{
++    IActivationFactory IActivationFactory_iface;
++    LONG ref;
++};
++
++static inline struct factory *impl_from_IActivationFactory(IActivationFactory *iface)
++{
++    return CONTAINING_RECORD(iface, struct factory, IActivationFactory_iface);
++}
++
++static HRESULT WINAPI factory_QueryInterface(IActivationFactory *iface, REFIID iid, void **out)
++{
++    struct factory *impl = impl_from_IActivationFactory(iface);
++
++    TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
++
++    if (IsEqualGUID(iid, &IID_IUnknown)
++        || IsEqualGUID(iid, &IID_IInspectable)
++        || IsEqualGUID(iid, &IID_IActivationFactory))
++    {
++        *out = &impl->IActivationFactory_iface;
++        IInspectable_AddRef(*out);
++        return S_OK;
++    }
++
++    *out = NULL;
++    FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
++    return E_NOINTERFACE;
++}
++
++static ULONG WINAPI factory_AddRef(IActivationFactory *iface)
++{
++    struct factory *impl = impl_from_IActivationFactory(iface);
++    ULONG ref = InterlockedIncrement(&impl->ref);
++    TRACE("iface %p, ref %lu.\n", iface, ref);
++    return ref;
++}
++
++static ULONG WINAPI factory_Release(IActivationFactory *iface)
++{
++    struct factory *impl = impl_from_IActivationFactory(iface);
++    ULONG ref = InterlockedDecrement(&impl->ref);
++    TRACE("iface %p, ref %lu.\n", iface, ref);
++    return ref;
++}
++
++static HRESULT WINAPI factory_GetIids(IActivationFactory *iface, ULONG *iid_count, IID **iids)
++{
++    FIXME("iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids);
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI factory_GetRuntimeClassName(IActivationFactory *iface, HSTRING *class_name)
++{
++    FIXME("iface %p, class_name %p stub!\n", iface, class_name);
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI factory_GetTrustLevel(IActivationFactory *iface, TrustLevel *trust_level)
++{
++    FIXME("iface %p, trust_level %p stub!\n", iface, trust_level);
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI factory_ActivateInstance(IActivationFactory *iface, IInspectable **instance)
++{
++    struct accessibilitysettings *impl;
++
++    TRACE("iface %p, instance %p.\n", iface, instance);
++
++    if (!(impl = calloc(1, sizeof(*impl))))
++    {
++        *instance = NULL;
++        return E_OUTOFMEMORY;
++    }
++
++    impl->IAccessibilitySettings_iface.lpVtbl = &accessibilitysettings_vtbl;
++    impl->ref = 1;
++
++    *instance = (IInspectable *)&impl->IAccessibilitySettings_iface;
++    return S_OK;
++}
++
++static const struct IActivationFactoryVtbl factory_vtbl =
++{
++    factory_QueryInterface,
++    factory_AddRef,
++    factory_Release,
++    /* IInspectable methods */
++    factory_GetIids,
++    factory_GetRuntimeClassName,
++    factory_GetTrustLevel,
++    /* IActivationFactory methods */
++    factory_ActivateInstance,
++};
++
++static struct factory factory =
++{
++    {&factory_vtbl},
++    1,
++};
++
++IActivationFactory *accessibilitysettings_factory = &factory.IActivationFactory_iface;
+--- /dev/null
++++ b/dlls/windows.ui/corewindow.c
+@@ -0,0 +1,148 @@
++/* WinRT Windows.UI.Core.CoreWindow Implementation
++ *
++ * Copyright 2025 Zhiyi Zhang for CodeWeavers
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#include "private.h"
++
++#include "wine/debug.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(ui);
++
++struct corewindow_statics
++{
++    IActivationFactory IActivationFactory_iface;
++    ICoreWindowStatic ICoreWindowStatic_iface;
++    LONG ref;
++};
++
++static inline struct corewindow_statics *impl_from_IActivationFactory( IActivationFactory *iface )
++{
++    return CONTAINING_RECORD( iface, struct corewindow_statics, IActivationFactory_iface );
++}
++
++static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
++{
++    struct corewindow_statics *impl = impl_from_IActivationFactory( iface );
++
++    TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
++
++    if (IsEqualGUID( iid, &IID_IUnknown ) ||
++        IsEqualGUID( iid, &IID_IAgileObject ) ||
++        IsEqualGUID( iid, &IID_IInspectable ) ||
++        IsEqualGUID( iid, &IID_IActivationFactory ))
++    {
++        *out = &impl->IActivationFactory_iface;
++        IActivationFactory_AddRef( &impl->IActivationFactory_iface );
++        return S_OK;
++    }
++    else if (IsEqualGUID( iid, &IID_ICoreWindowStatic ))
++    {
++        *out = &impl->ICoreWindowStatic_iface;
++        ICoreWindowStatic_AddRef( &impl->ICoreWindowStatic_iface );
++        return S_OK;
++    }
++
++    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
++{
++    struct corewindow_statics *impl = impl_from_IActivationFactory( iface );
++    ULONG ref = InterlockedIncrement( &impl->ref );
++    TRACE( "iface %p, ref %lu.\n", iface, ref );
++    return ref;
++}
++
++static ULONG WINAPI factory_Release( IActivationFactory *iface )
++{
++    struct corewindow_statics *impl = impl_from_IActivationFactory( iface );
++    ULONG ref = InterlockedDecrement( &impl->ref );
++    TRACE( "iface %p, ref %lu.\n", iface, ref );
++    return ref;
++}
++
++static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
++{
++    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
++{
++    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
++{
++    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
++{
++    FIXME( "iface %p, instance %p.\n", iface, instance );
++    return E_NOTIMPL;
++}
++
++static const struct IActivationFactoryVtbl factory_vtbl =
++{
++    factory_QueryInterface,
++    factory_AddRef,
++    factory_Release,
++    /* IInspectable methods */
++    factory_GetIids,
++    factory_GetRuntimeClassName,
++    factory_GetTrustLevel,
++    /* IActivationFactory methods */
++    factory_ActivateInstance,
++};
++
++DEFINE_IINSPECTABLE( corewindow_static, ICoreWindowStatic, struct corewindow_statics, IActivationFactory_iface )
++
++static HRESULT STDMETHODCALLTYPE corewindow_static_GetForCurrentThread( ICoreWindowStatic *iface, ICoreWindow **windows )
++{
++    FIXME( "iface %p, windows %p stub!\n", iface, windows );
++
++    *windows = NULL;
++    return S_OK;
++}
++
++static const struct ICoreWindowStaticVtbl corewindow_static_vtbl =
++{
++    corewindow_static_QueryInterface,
++    corewindow_static_AddRef,
++    corewindow_static_Release,
++    /* IInspectable methods */
++    corewindow_static_GetIids,
++    corewindow_static_GetRuntimeClassName,
++    corewindow_static_GetTrustLevel,
++    /* ICoreWindowStatic methods */
++    corewindow_static_GetForCurrentThread
++};
++
++static struct corewindow_statics corewindow_statics =
++{
++    {&factory_vtbl},
++    {&corewindow_static_vtbl},
++    1,
++};
++
++IActivationFactory *corewindow_factory = &corewindow_statics.IActivationFactory_iface;
+--- a/include/windows.ui.viewmanagement.idl
++++ b/include/windows.ui.viewmanagement.idl
+@@ -41,6 +41,7 @@
+     typedef enum UIElementType UIElementType;
+     typedef enum UserInteractionMode UserInteractionMode;
+ 
++    interface IAccessibilitySettings;
+     interface IUISettings;
+     interface IUISettings2;
+     interface IUISettings3;
+@@ -61,6 +62,7 @@
+     interface IInputPaneStatics;
+     interface IInputPaneStatics2;
+ 
++    runtimeclass AccessibilitySettings;
+     runtimeclass UISettings;
+     runtimeclass UISettingsAnimationsEnabledChangedEventArgs;
+     runtimeclass UISettingsAutoHideScrollBarsChangedEventArgs;
+@@ -70,6 +72,7 @@
+     runtimeclass InputPaneVisibilityEventArgs;
+ 
+     declare {
++        interface Windows.Foundation.TypedEventHandler<Windows.UI.ViewManagement.AccessibilitySettings *, IInspectable *>;
+         interface Windows.Foundation.TypedEventHandler<Windows.UI.ViewManagement.UISettings *, IInspectable *>;
+         interface Windows.Foundation.TypedEventHandler<Windows.UI.ViewManagement.UISettings *, Windows.UI.ViewManagement.UISettingsAnimationsEnabledChangedEventArgs *>;
+         interface Windows.Foundation.TypedEventHandler<Windows.UI.ViewManagement.UISettings *, Windows.UI.ViewManagement.UISettingsAutoHideScrollBarsChangedEventArgs *>;
+@@ -160,6 +163,19 @@
+ 
+     [
+         contract(Windows.Foundation.UniversalApiContract, 1.0),
++        exclusiveto(Windows.UI.ViewManagement.AccessibilitySettings),
++        uuid(fe0e8147-c4c0-4562-b962-1327b52ad5b9)
++    ]
++    interface IAccessibilitySettings : IInspectable
++    {
++        [propget] HRESULT HighContrast([out, retval] boolean *value);
++        [propget] HRESULT HighContrastScheme([out, retval] HSTRING *value);
++        [eventadd] HRESULT HighContrastChanged([in] Windows.Foundation.TypedEventHandler<Windows.UI.ViewManagement.AccessibilitySettings *, IInspectable *> *handler, [out, retval] EventRegistrationToken *cookie);
++        [eventremove] HRESULT HighContrastChanged([in] EventRegistrationToken cookie);
++    }
++
++    [
++        contract(Windows.Foundation.UniversalApiContract, 1.0),
+         exclusiveto(Windows.UI.ViewManagement.UISettings),
+         uuid(85361600-1c63-4627-bcb1-3a89e0bc9c55)
+     ]
+@@ -367,6 +383,16 @@
+     }
+ 
+     [
++        activatable(Windows.Foundation.UniversalApiContract, 1.0),
++        contract(Windows.Foundation.UniversalApiContract, 1.0),
++        marshaling_behavior(agile)
++    ]
++    runtimeclass AccessibilitySettings
++    {
++        [default] interface Windows.UI.ViewManagement.IAccessibilitySettings;
++    }
++
++    [
+         activatable(Windows.Foundation.UniversalApiContract, 1.0),
+         contract(Windows.Foundation.UniversalApiContract, 1.0),
+         marshaling_behavior(agile)

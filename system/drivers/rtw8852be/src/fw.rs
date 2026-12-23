@@ -89,9 +89,16 @@ pub fn entries(file: &[u8]) -> Result<(Vec<Entry>, [u8; 4]), &'static str> {
 /// variant if there is one, the ordinary one otherwise; of those not newer
 /// than the chip, the newest (the file does not keep them in order).
 pub fn select(file: &[u8], cv: u8) -> Result<(Entry, &[u8]), &'static str> {
+    select_kind(file, cv, true)
+}
+
+/// [`select`], with the "CE" variant tried first only when `try_ce` (the
+/// 8852A's rtw89 entry has try_ce_fw false).
+pub fn select_kind(file: &[u8], cv: u8, try_ce: bool) -> Result<(Entry, &[u8]), &'static str> {
     let (list, _) = entries(file)?;
     let pick = |kind: u8| list.iter().filter(|e| e.kind == kind && !e.mp && e.cv <= cv).max_by_key(|e| e.cv).copied();
-    let best = pick(TYPE_NORMAL_CE).or_else(|| pick(TYPE_NORMAL)).ok_or("no firmware for this chip cut")?;
+    let ce = if try_ce { pick(TYPE_NORMAL_CE) } else { None };
+    let best = ce.or_else(|| pick(TYPE_NORMAL)).ok_or("no firmware for this chip cut")?;
     Ok((best, &file[best.offset..best.offset + best.size]))
 }
 
@@ -340,6 +347,50 @@ mod tests {
         // They fill the file to its end.
         let last = els.last().unwrap();
         assert_eq!((last.offset + last.size).next_multiple_of(16), f.len().next_multiple_of(16));
+    }
+
+    #[test]
+    fn shipped_firmware_8852a() {
+        let f = file("firmware/rtw8852a_fw.bin").expect("firmware/rtw8852a_fw.bin");
+        let (list, ver) = entries(&f).unwrap();
+        std::println!("file version {ver:?}, {list:?}");
+        // Cuts B (1) and C (2) ship; the file has no elements, the tables
+        // come from rtw8852a_tables.bin.
+        for cv in 1..3 {
+            let (e, data) = select_kind(&f, cv, false).unwrap();
+            assert_eq!(e.kind, TYPE_NORMAL);
+            let img = parse(data).unwrap();
+            std::println!("cv {cv}: v{:?}, {} sections", img.version, img.sections.len());
+            for s in &img.sections {
+                assert_eq!(parts(s).map(|(_, n)| n).sum::<usize>(), s.len);
+            }
+        }
+        assert!(elements(&f).is_empty());
+    }
+
+    #[test]
+    fn shipped_firmware_8852c() {
+        let f = file("firmware/rtw8852c_fw-1.bin").expect("firmware/rtw8852c_fw-1.bin");
+        let (list, ver) = entries(&f).unwrap();
+        std::println!("file version {ver:?}, {list:?}");
+        let mut any = false;
+        for cv in 0..4 {
+            let Ok((e, data)) = select(&f, cv) else { continue };
+            assert!(e.cv <= cv);
+            let img = parse(data).unwrap();
+            std::println!("cv {cv}: v{:?}, {} sections", img.version, img.sections.len());
+            for s in &img.sections {
+                assert_eq!(parts(s).map(|(_, n)| n).sum::<usize>(), s.len);
+            }
+            assert!(download_header(&img).len() <= img.header_len);
+            any = true;
+        }
+        assert!(any);
+        let els = elements(&f);
+        std::println!("{} elements: {:?}", els.len(), els.iter().map(|e| e.id).collect::<Vec<_>>());
+        for id in [2, 4, 5, 8] {
+            assert!(els.iter().any(|e| e.id == id), "element {id}");
+        }
     }
 
     /// The older files of linux-firmware, when they were downloaded into

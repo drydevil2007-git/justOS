@@ -1,0 +1,8 @@
+# Sound cards of virtual machines (QEMU/KVM, crosvm): virtio-snd, which
+# only has the modern interface.
+name        = virtiosound
+version     = 1.0.0
+class       = audio
+description = virtio sound card
+author      = justOS
+match       = pci 1af4:1059

@@ -1,0 +1,28 @@
+# Where the windows that belong to another go (scripts/gui/src/owned.c): over
+# it where the program puts them, a dialog in its middle.
+# download owned.exe cc:scripts/gui/src/owned.c
+serial export WAYLAND_DISPLAY=
+serial export XDG_RUNTIME_DIR=
+serial export WINEDEBUG=-all
+serial cd sys:/usr/lib/wine
+serial ./wine64 wineboot --init
+wait 120
+serial export WAYLAND_DISPLAY=wayland-0
+serial export XDG_RUNTIME_DIR=/home/tmp
+serial cd sys:/usr/bin
+serial export WINEDEBUG=-all,+waylanddrv
+serial export WAYLAND_DEBUG=1
+serial ./sh -c "cd /usr/lib/wine && ./wine64 'Z:\home\owned.exe' 2>/home/owned.log" &
+until 200 owned:open
+wait 6
+shot placed
+until 200 owned:moved
+wait 5
+shot moved
+wait 28
+shot dialog
+# What Wine told the compositor.
+serial ./sh -c "grep -a -E 'justos|xdg_toplevel|owner=' /home/owned.log | cut -c1-200 | head -n 90; echo owned-finished"
+wait 8
+serial shutdown
+wait 30

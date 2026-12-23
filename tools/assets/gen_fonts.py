@@ -32,7 +32,7 @@ import os
 SANS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", "Allo.ttf")
 DEJAVU = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
 
-TEXT = [chr(c) for c in range(0x20, 0x7F)] + list("àèéìòùÀÈÉÌÒÙçÇ°·…–—€«»‘’“”×÷±²³•©−★→›£§")
+TEXT = [chr(c) for c in range(0x20, 0x7F)] + list("àèéìòùÀÈÉÌÒÙçÇ°·…–—€«»‘’“”×÷±²³•©−★→›£§äöüÄÖÜß„´µ")
 DIGITS = list(" 0123456789:.,-")
 
 # (file, pixel size, characters, weight) — the order is the font id in the

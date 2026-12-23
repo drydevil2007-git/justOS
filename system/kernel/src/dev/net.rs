@@ -2,8 +2,8 @@
 //! Wi-Fi station's, [`crate::net::wifi`]). Frames are counted and kept in a
 //! small receive queue; protocols live in [`crate::net`].
 //!
-//! An interface has a link: a cable's is always up (the drivers do not say),
-//! a Wi-Fi station's is up while it is joined to a network. The IP stack
+//! An interface has a link: a cable's is up until its driver says
+//! otherwise (`net_link`; few do), a Wi-Fi station's is up while it is joined to a network. The IP stack
 //! asks DHCP only on a link that is up, and starts over when it comes back.
 //! An interface can also be *claimed* by Wi-Fi (the test radio runs over an
 //! Ethernet card): its frames are then not IP's.
@@ -16,7 +16,7 @@ use justdk::{NetDesc, Status, E_INVAL, OK};
 /// Who sends an interface's frames.
 #[derive(Clone, Copy)]
 enum Sender {
-    Driver(*const NetDesc),
+    Driver { send: unsafe extern "C" fn(*mut core::ffi::c_void, *const u8, usize) -> Status, ctx: *mut core::ffi::c_void },
     /// The kernel itself, given the interface's number.
     Kernel(fn(u32, &[u8]) -> Status),
 }
@@ -44,7 +44,7 @@ unsafe impl Send for Iface {}
 static IFACES: IrqLock<Vec<Option<Iface>>> = IrqLock::new(Vec::new());
 
 pub fn register(device: u32, desc: *const NetDesc) -> Status {
-    // SAFETY: the driver keeps the descriptor alive.
+    // SAFETY: the driver passes a valid descriptor for registration.
     let d = unsafe { &*desc };
     let mut ifaces = IFACES.lock();
     let n = ifaces.len();
@@ -52,7 +52,7 @@ pub fn register(device: u32, desc: *const NetDesc) -> Status {
         device,
         mac: d.mac,
         mtu: d.mtu,
-        desc: Sender::Driver(desc),
+        desc: Sender::Driver { send: d.send, ctx: d.ctx },
         link: true,
         wifi: false,
         claimed: false,
@@ -154,8 +154,8 @@ pub fn send(iface: u32, frame: &[u8]) -> Status {
         i.desc
     };
     match desc {
-        // SAFETY: the descriptor stays valid while the interface exists.
-        Sender::Driver(desc) => unsafe { ((*desc).send)((*desc).ctx, frame.as_ptr(), frame.len()) },
+        // SAFETY: the send callback and context were copied by value under IFACES.lock().
+        Sender::Driver { send, ctx } => unsafe { send(ctx, frame.as_ptr(), frame.len()) },
         Sender::Kernel(send) => send(iface, frame),
     }
 }

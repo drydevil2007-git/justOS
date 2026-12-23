@@ -31,7 +31,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use justdk::{AudioDesc, AudioQueued, Status, E_INVAL, OK};
+use justdk::{AudioDesc, AudioQueued, Status, AUDIO_SECONDARY, AUDIO_UNPLUGGED, E_INVAL, OK};
 
 /// How far ahead of the device the mixer writes, and in steps of how much.
 pub const AHEAD_MS: u64 = 50;
@@ -80,7 +80,15 @@ pub struct Output {
     pub name: String,
     pub rate: u32,
     pub channels: u32,
+    /// `AUDIO_SECONDARY` and `AUDIO_UNPLUGGED`, as the driver says.
+    state: u32,
     via: Via,
+}
+
+impl Output {
+    fn plugged(&self) -> bool {
+        self.state & AUDIO_UNPLUGGED == 0
+    }
 }
 
 // SAFETY: the descriptor belongs to the driver; only the mixer calls it.
@@ -95,6 +103,9 @@ static OUTPUTS: IrqLock<Vec<Option<Output>>> = IrqLock::new(Vec::new());
 /// The output chosen with [`choose`] ([`AUTO`]: none).
 static CHOSEN: AtomicUsize = AtomicUsize::new(AUTO);
 static VOLUME: AtomicU32 = AtomicU32::new(80);
+/// The output sets the volume itself (Bluetooth headphones with absolute
+/// volume): the samples go out at full level.
+static HW_VOLUME: AtomicBool = AtomicBool::new(false);
 /// The sound [`play_track`] started: a number given to each new one, the
 /// frame being played, how many it has, and whether it is still going.
 static TRACK: AtomicU64 = AtomicU64::new(0);
@@ -110,10 +121,18 @@ pub fn register(device: u32, desc: *const AudioDesc) -> Status {
     }
     let len = d.name.iter().position(|&b| b == 0).unwrap_or(d.name.len());
     let name = String::from(core::str::from_utf8(&d.name[..len]).unwrap_or("sound output"));
+    // Plugged in over USB (a headset, a USB sound card): it plays from now
+    // on, as Bluetooth headphones do.
+    let usb = super::info(device).is_some_and(|i| i.bus == justdk::BUS_USB);
     let mut outs = OUTPUTS.lock();
     let n = outs.len();
     crate::info!("audio", "audio{n}: {name}, {} Hz, {} channels", d.rate, d.channels);
-    outs.push(Some(Output { device, name, rate: d.rate, channels: d.channels, via: Via::Driver { desc, queued: None } }));
+    outs.push(Some(Output { device, name, rate: d.rate, channels: d.channels, state: 0, via: Via::Driver { desc, queued: None } }));
+    drop(outs);
+    if usb {
+        CHOSEN.store(n, Ordering::Release);
+        WORK.notify_all();
+    }
     n as Status
 }
 
@@ -122,7 +141,7 @@ pub fn register(device: u32, desc: *const AudioDesc) -> Status {
 pub fn register_kernel(name: &str, rate: u32, channels: u32, out: Arc<dyn KernelOutput>) -> usize {
     let n = {
         let mut outs = OUTPUTS.lock();
-        let o = Output { device: KERNEL_DEVICE, name: String::from(name), rate, channels: channels.clamp(1, 8), via: Via::Kernel(out) };
+        let o = Output { device: KERNEL_DEVICE, name: String::from(name), rate, channels: channels.clamp(1, 8), state: 0, via: Via::Kernel(out) };
         // A slot left by an output that went, or a new one.
         let n = outs.iter().position(|o| o.is_none()).unwrap_or(outs.len());
         if n == outs.len() {
@@ -157,7 +176,7 @@ pub fn remove_output(index: usize) {
 
 /// Plays on output `index` from now on. False if there is no such output.
 pub fn choose(index: usize) -> bool {
-    if !OUTPUTS.lock().get(index).is_some_and(|o| o.is_some()) {
+    if !OUTPUTS.lock().get(index).is_some_and(|o| o.as_ref().is_some_and(Output::plugged)) {
         return false;
     }
     CHOSEN.store(index, Ordering::Release);
@@ -187,6 +206,18 @@ pub fn set_queued(output: u32, queued: AudioQueued) -> Status {
     }
 }
 
+/// What a driver says about output `output` (`AUDIO_SECONDARY`,
+/// `AUDIO_UNPLUGGED`). An output chosen by hand that is unplugged plays
+/// again when it comes back.
+pub fn set_state(output: u32, state: u32) -> Status {
+    match OUTPUTS.lock().get_mut(output as usize) {
+        Some(Some(o)) => o.state = state,
+        _ => return E_INVAL,
+    }
+    WORK.notify_all();
+    OK
+}
+
 pub fn remove_device(device: u32) {
     for slot in OUTPUTS.lock().iter_mut() {
         if slot.as_ref().is_some_and(|o| o.device == device) {
@@ -211,14 +242,14 @@ pub fn list() -> Vec<OutputInfo> {
         .iter()
         .enumerate()
         .filter_map(|(i, o)| {
-            let o = o.as_ref()?;
+            let o = o.as_ref().filter(|o| o.plugged())?;
             Some(OutputInfo { index: i, name: o.name.clone(), rate: o.rate, channels: o.channels, wireless: o.device == KERNEL_DEVICE })
         })
         .collect()
 }
 
 pub fn available() -> bool {
-    OUTPUTS.lock().iter().any(|o| o.is_some())
+    OUTPUTS.lock().iter().flatten().any(Output::plugged)
 }
 
 /// Volume, 0 to 100.
@@ -230,18 +261,20 @@ pub fn set_volume(v: u32) {
     VOLUME.store(v.min(100), Ordering::Relaxed);
 }
 
+/// Whether the output in use applies the volume itself.
+pub fn hardware_volume() -> bool {
+    HW_VOLUME.load(Ordering::Relaxed)
+}
+
+pub fn set_hardware_volume(on: bool) {
+    HW_VOLUME.store(on, Ordering::Relaxed);
+}
+
 /// A sound in memory: interleaved signed 16-bit samples.
 pub struct Sound {
     pub rate: u32,
     pub channels: u32,
     pub samples: Vec<i16>,
-}
-
-impl Sound {
-    pub fn seconds_x10(&self) -> u64 {
-        let frames = self.samples.len() as u64 / self.channels.max(1) as u64;
-        frames * 10 / self.rate.max(1) as u64
-    }
 }
 
 fn le16(b: &[u8], at: usize) -> u16 {
@@ -796,10 +829,12 @@ fn current_sink() -> Option<Sink> {
     let outs = OUTPUTS.lock();
     let sink = |index: usize, o: &Output| Sink { index, via: o.via.clone(), rate: o.rate, channels: o.channels };
     let chosen = CHOSEN.load(Ordering::Acquire);
-    if let Some(Some(o)) = outs.get(chosen) {
+    if let Some(Some(o)) = outs.get(chosen).filter(|o| o.as_ref().is_some_and(Output::plugged)) {
         return Some(sink(chosen, o));
     }
-    outs.iter().enumerate().find_map(|(index, o)| o.as_ref().map(|o| sink(index, o)))
+    // The first; a monitor only when there is nothing else.
+    let plugged = outs.iter().enumerate().filter_map(|(i, o)| Some((i, o.as_ref().filter(|o| o.plugged())?)));
+    plugged.min_by_key(|(_, o)| o.state & AUDIO_SECONDARY).map(|(i, o)| sink(i, o))
 }
 
 /// The output being played to (or none: streams are then consumed by the
@@ -893,7 +928,7 @@ impl Playing {
 /// The mix as the output's samples, with the system volume applied.
 fn render(mix: &[[i32; 2]], channels: u32) -> Vec<i16> {
     // Volume on a curve that sounds even: (v/100)^2, in 1/65536 units.
-    let v = volume() as i64;
+    let v = if hardware_volume() { 100 } else { volume() as i64 };
     let gain = v * v * 65536 / 10_000;
     let level = |x: i64| (x * gain / 65536).clamp(-32768, 32767) as i16;
     let ch = channels as usize;

@@ -14,7 +14,14 @@
  *            the transmitter and receiver are on.
  *   rtl8168  10ec:8168 (RTL8111E-VL): BAR0 I/O, BAR2 64-bit memory, BAR4
  *            MSI-X table; MSI and MSI-X, edge-triggered.
- *   rtl8125  10ec:8125 (RTL8125B, 2.5 Gbit): like the rtl8168, but the
+ *   rtl8111h 10ec:8168 (RTL8111H, the chip of most AM4 and Intel boards
+ *            since 2016): like the rtl8168, but the PHY is reached only
+ *            through the OCP window (GPHY_OCP, 0xB8; PHYAR does nothing)
+ *            and the chip starts as another system may leave it: the MAC
+ *            in out-of-band mode (MCU bit 7), the receive path gated (MISC
+ *            bit 19), the PLL and the PHY powered down. Nothing gets
+ *            through until the driver undoes all of it.
+ *   rtl8125  10ec:8125 (RTL8125B, 2.5 Gbit): like the rtl8111h, but the
  *            interrupt mask and status are 32-bit registers at 0x38 and
  *            0x3C and the transmit poll is at 0x90 (bit 0, normal queue);
  *            the old poll and interrupt registers do nothing there.
@@ -49,10 +56,18 @@ enum {
     CR = 0x37, TPPOLL = 0x38, IMR = 0x3C, ISR = 0x3E,
     TCR = 0x40, RCR = 0x44, MPC = 0x4C, CFG9346 = 0x50,
     CONFIG0 = 0x51, CONFIG5 = 0x56, PHYAR = 0x60, PHYSTATUS = 0x6C,
+    PMCH = 0x6F, MAC_OCP = 0xB0, GPHY_OCP = 0xB8, MCU = 0xD3, MISC = 0xF0,
     RMS = 0xDA, CPCR = 0xE0, INTRMIT = 0xE2, RDSAR = 0xE4, MTPS = 0xEC,
     /* RTL8125 */
     IMR8125 = 0x38, ISR8125 = 0x3C, TPPOLL8125 = 0x90,
 };
+
+/* MCU: out-of-band mode, and the FIFOs' state (read only). */
+#define MCU_NOW_IS_OOB  0x80
+#define MCU_STATUS      0x32    /* TX empty, RX empty, link list ready */
+#define MISC_RXDV_GATED (1u << 19)
+#define PMCH_PLL        0xC0
+#define BMCR_PDOWN      0x0800
 
 #define CR_RST  0x10
 #define CR_RE   0x08
@@ -98,6 +113,10 @@ struct RTL8169State {
 
     bool is_8168;
     bool is_8125;
+    /* The RTL8168G and later (and the RTL8125): OCP, out-of-band mode. */
+    bool is_new;
+    uint16_t mac_ocp_e8de;
+    bool gated_reported;
     uint8_t regs[256];
     uint16_t phy[32];
     uint32_t rx_index;
@@ -134,9 +153,18 @@ static uint32_t imr(RTL8169State *s)
     return s->is_8125 ? reg32(s, IMR8125) : reg16(s, IMR);
 }
 
-static bool link_up(RTL8169State *s)
+static bool cable_up(RTL8169State *s)
 {
     return !qemu_get_queue(s->nic)->link_down;
+}
+
+/* A link needs the cable, and on the new chips the PLL and the PHY on. */
+static bool link_up(RTL8169State *s)
+{
+    if (s->is_new && ((s->regs[PMCH] & PMCH_PLL) != PMCH_PLL || (s->phy[0] & BMCR_PDOWN))) {
+        return false;
+    }
+    return cable_up(s);
 }
 
 static bool config_unlocked(RTL8169State *s)
@@ -184,6 +212,9 @@ static void phy_reset(RTL8169State *s)
     s->phy[3] = 0xC912;
     s->phy[4] = 0x01E1;     /* advertise 10/100 */
     s->phy[9] = 0x0300;     /* advertise 1000 */
+    if (s->is_new) {
+        s->phy[0] |= BMCR_PDOWN;    /* left powered down */
+    }
 }
 
 static uint16_t phy_read(RTL8169State *s, int reg)
@@ -202,22 +233,84 @@ static uint16_t phy_read(RTL8169State *s, int reg)
     }
 }
 
+static void phy_write(RTL8169State *s, int reg, uint16_t data)
+{
+    bool was_up = link_up(s);
+
+    if (reg == 0) {
+        data &= ~0x8200;    /* reset and restart autonegotiation self-clear */
+    }
+    if (reg != 1 && reg != 2 && reg != 3 && reg != 5 && reg != 10) {
+        s->phy[reg] = data;
+    }
+    if (link_up(s) != was_up) {
+        raise_irq(s, INT_LINKCHG);
+    }
+}
+
 static void phy_access(RTL8169State *s)
 {
     uint32_t v = reg32(s, PHYAR);
     int reg = (v >> 16) & 0x1F;
 
+    if (s->is_new) {
+        GERR("PHYAR used: this chip's PHY is reached through GPHY_OCP\n");
+        stl_le_p(&s->regs[PHYAR], v ^ 0x80000000);
+        return;
+    }
     if (v & 0x80000000) {
-        uint16_t data = v & 0xFFFF;
-        if (reg == 0) {
-            data &= ~0x8200;    /* reset and restart autonegotiation self-clear */
-        }
-        if (reg != 1 && reg != 2 && reg != 3 && reg != 5 && reg != 10) {
-            s->phy[reg] = data;
-        }
+        phy_write(s, reg, v & 0xFFFF);
         stl_le_p(&s->regs[PHYAR], v & ~0x80000000);  /* done */
     } else {
         stl_le_p(&s->regs[PHYAR], 0x80000000 | reg << 16 | phy_read(s, reg));
+    }
+}
+
+/*
+ * The PHY's OCP window: address in bits 30-15 (halved), data below. The
+ * standard MII registers are at 0xA400 + 2 * register; the rest of the
+ * PHY's OCP space reads as 0 and keeps nothing.
+ */
+static void gphy_ocp_access(RTL8169State *s)
+{
+    uint32_t v = reg32(s, GPHY_OCP);
+    uint32_t addr = (v >> 15) & 0xFFFE;
+    int reg = -1;
+
+    if (!s->is_new) {
+        GERR("GPHY_OCP used on a chip without it\n");
+        return;
+    }
+    if (addr >= 0xA400 && addr < 0xA440) {
+        reg = (addr - 0xA400) / 2;
+    }
+    if (v & 0x80000000) {
+        if (reg >= 0) {
+            phy_write(s, reg, v & 0xFFFF);
+        }
+        stl_le_p(&s->regs[GPHY_OCP], v & ~0x80000000);
+    } else {
+        stl_le_p(&s->regs[GPHY_OCP], 0x80000000 | (v & 0x7FFF0000) | (reg >= 0 ? phy_read(s, reg) : 0));
+    }
+}
+
+/* The MAC's OCP window: only 0xE8DE (the link list's FIFO) is kept. */
+static void mac_ocp_access(RTL8169State *s)
+{
+    uint32_t v = reg32(s, MAC_OCP);
+    uint32_t addr = (v >> 15) & 0xFFFE;
+
+    if (!s->is_new) {
+        GERR("MAC_OCP used on a chip without it\n");
+        return;
+    }
+    if (v & 0x80000000) {
+        if (addr == 0xE8DE) {
+            s->mac_ocp_e8de = v & 0xFFFF;
+        }
+        stl_le_p(&s->regs[MAC_OCP], v & ~0x80000000);
+    } else {
+        stl_le_p(&s->regs[MAC_OCP], (v & 0x7FFF0000) | (addr == 0xE8DE ? s->mac_ocp_e8de : 0));
     }
 }
 
@@ -245,9 +338,18 @@ static void rtl8169_reset(DeviceState *dev)
 
     memset(s->regs, 0, sizeof(s->regs));
     memcpy(&s->regs[IDR0], s->conf.macaddr.a, 6);
-    /* Hardware version in TxConfig: RTL8169s, RTL8168E-VL or RTL8125B. */
-    stl_le_p(&s->regs[TCR], s->is_8125 ? 0x64100000 : s->is_8168 ? 0x2C800000 : 0x00800000);
+    /* Hardware version in TxConfig: RTL8169s, RTL8168E-VL, RTL8111H or RTL8125B. */
+    stl_le_p(&s->regs[TCR], s->is_8125 ? 0x64100000 : s->is_new ? 0x54100000 :
+                            s->is_8168 ? 0x2C800000 : 0x00800000);
     s->regs[CONFIG0] = 0x00;
+    if (s->is_new) {
+        /* As another system leaves it on its way out. */
+        s->regs[MCU] = MCU_NOW_IS_OOB | MCU_STATUS;
+        stl_le_p(&s->regs[MISC], MISC_RXDV_GATED);
+        s->regs[PMCH] = 0x00;
+        s->mac_ocp_e8de = 0;
+        s->gated_reported = false;
+    }
     phy_reset(s);
     s->rx_index = 0;
     s->tx_index = 0;
@@ -392,6 +494,17 @@ static ssize_t rtl8169_receive(NetClientState *nc, const uint8_t *buf, size_t si
     int walked;
 
     if (!(s->regs[CR] & CR_RE) || size < 14) {
+        return size;
+    }
+    if (s->is_new && ((s->regs[MCU] & MCU_NOW_IS_OOB) || (reg32(s, MISC) & MISC_RXDV_GATED))) {
+        /* The frames go to the out-of-band firmware, or nowhere. */
+        if (!s->gated_reported) {
+            GERR("receiver on while the MAC is out-of-band or its receive path gated\n");
+            s->gated_reported = true;
+        }
+        return size;
+    }
+    if (!link_up(s)) {
         return size;
     }
     kind = accepts(s, buf);
@@ -550,6 +663,12 @@ static void write_byte(RTL8169State *s, int off, uint8_t v)
             return;
         }
         break;
+    case MCU:
+        if (!s->is_new) {
+            break;
+        }
+        s->regs[MCU] = (s->regs[MCU] & ~MCU_NOW_IS_OOB) | (v & MCU_NOW_IS_OOB);
+        return;
     case PHYSTATUS:
     case MPC + 1 ... MPC + 3:
         return;                 /* read only */
@@ -633,6 +752,15 @@ static void rtl8169_write(void *opaque, hwaddr addr, uint64_t val, unsigned size
     if (touches(addr, size, PHYAR + 3)) {
         phy_access(s);
     }
+    if (touches(addr, size, GPHY_OCP + 3)) {
+        gphy_ocp_access(s);
+    }
+    if (touches(addr, size, MAC_OCP + 3)) {
+        mac_ocp_access(s);
+    }
+    if (s->is_new && touches(addr, size, PMCH)) {
+        raise_irq(s, INT_LINKCHG);
+    }
     if (touches(addr, size, ISR) || touches(addr, size, ISR + 1) ||
         touches(addr, size, IMR) || touches(addr, size, IMR + 1) ||
         (s->is_8125 && (touches(addr, size, IMR8125) || touches(addr, size, IMR8125 + 3)))) {
@@ -663,6 +791,7 @@ static void rtl8169_realize(PCIDevice *dev, Error **errp)
 
     s->is_8125 = pci_get_word(dev->config + PCI_DEVICE_ID) == 0x8125;
     s->is_8168 = pci_get_word(dev->config + PCI_DEVICE_ID) == 0x8168 || s->is_8125;
+    s->is_new = s->is_8125 || object_dynamic_cast(OBJECT(dev), "rtl8111h") != NULL;
     dev->config[PCI_INTERRUPT_PIN] = 1;
 
     memory_region_init_io(&s->io, OBJECT(s), &rtl8169_ops, s, "rtl8169-io", 0x100);
@@ -746,6 +875,15 @@ static void rtl8168_class_init(ObjectClass *klass, void *data)
     DEVICE_CLASS(klass)->desc = "Realtek RTL8111/8168 Gigabit Ethernet";
 }
 
+static void rtl8111h_class_init(ObjectClass *klass, void *data)
+{
+    PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
+
+    k->device_id = 0x8168;
+    k->revision = 0x15;
+    DEVICE_CLASS(klass)->desc = "Realtek RTL8111H Gigabit Ethernet";
+}
+
 static void rtl8125_class_init(ObjectClass *klass, void *data)
 {
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
@@ -777,6 +915,11 @@ static const TypeInfo rtl8169_types[] = {
         .name = "rtl8168",
         .parent = TYPE_RTL8169_BASE,
         .class_init = rtl8168_class_init,
+    },
+    {
+        .name = "rtl8111h",
+        .parent = TYPE_RTL8169_BASE,
+        .class_init = rtl8111h_class_init,
     },
     {
         .name = "rtl8125",

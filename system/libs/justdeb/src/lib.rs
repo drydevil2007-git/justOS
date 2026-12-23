@@ -23,6 +23,7 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+pub mod auto;
 pub mod control;
 pub mod index;
 pub mod pgp;

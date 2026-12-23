@@ -1,0 +1,20 @@
+[package]
+name = "alc"
+description = "justOS driver: Atheros AR813x-AR817x and Killer E2x00 Ethernet"
+version = "1.0.0"
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "alc"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+justdrv.workspace = true
+justnic.workspace = true
+
+[lints]
+workspace = true

@@ -197,6 +197,18 @@ pub fn save_config(locations: &[u32]) -> Vec<SavedConfig> {
         .collect()
 }
 
+/// Brings a function the firmware left asleep (D3hot: laptops do it to the
+/// I²C controllers of the touchpad and the touch screen) to full power, with
+/// the addresses it had, before its driver looks for it: asleep, its memory
+/// reads as all ones. Whether it was asleep.
+pub fn power_up(loc: u32) -> bool {
+    let asleep = find_capability(loc, 0x01).is_some_and(|pm| read(loc, pm + 4, 2) & 3 != 0);
+    if asleep {
+        restore_config(&save_config(&[loc]));
+    }
+    asleep
+}
+
 /// Puts the saved configuration back (after waking up): bridges first (in
 /// the order saved, which is bus order), then the header of every function,
 /// command register last. Only registers that changed are written. ISA/LPC

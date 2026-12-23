@@ -1,6 +1,7 @@
 //! Intel High Definition Audio driver: plays sound through the analog
-//! outputs of the first codec that has them, and records from its best
-//! analog input (a microphone, else the line in).
+//! outputs of the first codec that has them, records from its best analog
+//! input (a microphone, else the line in), and plays through the monitors on
+//! HDMI and DisplayPort that have loudspeakers (see `hdmi.rs`).
 //!
 //! The controller talks to its codecs through two rings in memory (CORB for
 //! commands, RIRB for answers). The driver walks the codec's widgets, finds
@@ -12,6 +13,10 @@
 //! selectors to an analog-to-digital converter, which feeds the first input
 //! stream, in the same format, into a ring of its own while a program
 //! records.
+//!
+//! The monitors are a second output with a stream of its own, offered while
+//! one that plays sound is plugged in. A graphics card has a controller for
+//! them alone; Intel's graphics put their codec next to the analog one.
 
 #![no_std]
 #![no_main]
@@ -22,13 +27,16 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::vec::Vec;
 use justdrv::pcm::{CaptureRing, Hardware, PcmRing};
-use justdrv::{AudioDesc, CaptureDesc, DeviceInfo, Dma, Mmio, Pci, Status, E_IO, E_NODEV, E_NOMEM, OK, RES_MEMORY};
+use justdrv::{
+    AudioDesc, CaptureDesc, DeviceInfo, Dma, Mmio, Mutex, Pci, Status, AUDIO_SECONDARY, AUDIO_UNPLUGGED, E_IO, E_NODEV, E_NOMEM, OK, RES_MEMORY,
+};
+use hda_hdmi::{Bus, Hdmi};
 use core::ffi::c_void;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
 justdrv::driver! {
     name: "hda",
-    version: "1.2.0",
+    version: "1.4.0",
     probe: probe,
 }
 
@@ -37,6 +45,7 @@ const GCTL: usize = 0x08;
 const STATESTS: usize = 0x0E;
 const INTCTL: usize = 0x20;
 const INTSTS: usize = 0x24;
+const WALCLK: usize = 0x30;
 const CORBLBASE: usize = 0x40;
 const CORBWP: usize = 0x48;
 const CORBRP: usize = 0x4A;
@@ -70,7 +79,6 @@ const STS_BCIS: u8 = 1 << 2;
 // Verbs
 const GET_PARAMETER: u32 = 0xF00;
 const GET_CONNECTION: u32 = 0xF02;
-const GET_PIN_SENSE: u32 = 0xF09;
 const GET_CONFIG_DEFAULT: u32 = 0xF1C;
 const SET_SELECT: u32 = 0x701;
 const SET_POWER: u32 = 0x705;
@@ -107,6 +115,7 @@ const PERIOD_BYTES: usize = 4096 * 4;
 /// in the two directions) and shorter periods, read as they fill: 170 ms
 /// in all.
 const CAPTURE_TAG: u32 = 2;
+const MONITOR_TAG: u32 = 3;
 const CAPTURE_PERIODS: usize = 8;
 const CAPTURE_PERIOD_BYTES: usize = 4096;
 
@@ -116,6 +125,30 @@ struct Controller {
     rirb: Dma,
     rirb_read: core::cell::Cell<u16>,
     immediate: core::cell::Cell<bool>,
+    /// The device does not look in the processor's caches.
+    flush: bool,
+}
+
+/// Writes out, and forgets, what the processor's caches have of `bytes`.
+fn flush_cache(bytes: &[u8]) {
+    let start = bytes.as_ptr() as usize & !63;
+    for line in (start..bytes.as_ptr() as usize + bytes.len()).step_by(64) {
+        // SAFETY: a line of memory that `bytes` covers; its contents stay.
+        unsafe { core::arch::asm!("clflush [{}]", in(reg) line, options(nostack, preserves_flags)) };
+    }
+    core::sync::atomic::fence(Ordering::SeqCst);
+}
+
+impl Bus for Controller {
+    fn command(&self, codec: u32, node: u32, verb: u32) -> u32 {
+        Controller::command(self, codec, node, verb).unwrap_or(0)
+    }
+    fn sleep_ms(&self, ms: u64) {
+        justdrv::sleep_ms(ms);
+    }
+    fn connections(&self, codec: u32, node: u32) -> Vec<u32> {
+        Controller::connections(self, codec, node)
+    }
 }
 
 impl Controller {
@@ -127,6 +160,9 @@ impl Controller {
         }
         let wp = (self.regs.read16(CORBWP) as usize + 1) % 256;
         self.corb.write::<u32>(wp * 4, word);
+        if self.flush {
+            flush_cache(&self.corb.as_slice()[wp * 4..wp * 4 + 4]);
+        }
         self.regs.write16(CORBWP, wp as u16);
         let want = (self.rirb_read.get() + 1) % 256;
         if !justdrv::wait_until(100, || self.regs.read16(RIRBWP) & 0xFF == want) {
@@ -139,6 +175,9 @@ impl Controller {
         self.rirb_read.set(want);
         // Some controllers hold further answers until the status is cleared.
         self.regs.write8(RIRBSTS, 0x05);
+        if self.flush {
+            flush_cache(&self.rirb.as_slice()[want as usize * 8..want as usize * 8 + 8]);
+        }
         Some(self.rirb.read::<u32>(want as usize * 8))
     }
 
@@ -194,7 +233,12 @@ struct Codec<'a> {
     count: u32,
 }
 
-impl Codec<'_> {
+impl<'a> Codec<'a> {
+    fn new(hda: &'a Controller, addr: u32, afg: u32) -> Codec<'a> {
+        let widgets = hda.param(addr, afg, P_NODE_COUNT);
+        Codec { hda, addr, afg, first: (widgets >> 16) & 0xFF, count: widgets & 0xFF }
+    }
+
     fn caps(&self, node: u32) -> u32 {
         self.hda.param(self.addr, node, P_WIDGET_CAPS)
     }
@@ -397,18 +441,14 @@ impl Codec<'_> {
         None
     }
 
-    /// Is something plugged into a jack? (Not used to route: every output
-    /// plays; logged for information.)
-    #[allow(dead_code)]
-    fn sensed(&self, pin: u32) -> bool {
-        self.hda.command(self.addr, pin, GET_PIN_SENSE << 8).is_some_and(|v| v & (1 << 31) != 0)
-    }
 }
 
-/// The output stream, for the PCM ring.
+/// A stream, for its PCM ring.
 struct Stream {
     regs: Mmio,
     base: usize,
+    /// As the controller's.
+    flush: bool,
 }
 
 impl Stream {
@@ -437,32 +477,206 @@ impl Hardware for Stream {
         self.set_ctl(self.ctl() & !CTL_RUN);
         justdrv::wait_until(10, || self.ctl() & CTL_RUN == 0);
     }
+
+    fn wrote(&self, bytes: &[u8]) {
+        if self.flush {
+            flush_cache(bytes);
+        }
+    }
 }
 
 // SAFETY: MMIO registers; the ring serialises use.
 unsafe impl Sync for Stream {}
 
-struct Device {
+/// A sound output: the ring its stream plays and what sets the stream up.
+struct Card {
     ring: PcmRing<Stream>,
+    bdl: u64,
+    tag: u32,
+    /// The stream's bit in INTCTL.
+    bit: u32,
+}
+
+impl Card {
+    /// Output stream `n` of the controller, which has `inputs` input ones.
+    fn new(regs: Mmio, inputs: u16, n: u32, tag: u32, flush: bool) -> Option<Card> {
+        let index = inputs as u32 + n;
+        let (buf, bdl) = buffers(PERIODS, PERIOD_BYTES)?;
+        let c = Card { ring: PcmRing::new(Stream { regs, base: 0x80 + index as usize * 0x20, flush }, buf), bdl, tag, bit: 1 << index };
+        c.setup();
+        Some(c)
+    }
+
+    fn setup(&self) {
+        setup_stream(&self.ring.hw, self.bdl, self.tag, PERIODS * PERIOD_BYTES, PERIODS);
+    }
+}
+
+/// The codecs of the monitors' connectors.
+struct Monitors {
+    codecs: Vec<Hdmi>,
+    /// The codecs looked at (STATESTS): others may show up once the
+    /// graphics driver has powered them.
+    seen: u16,
+    /// What `audio_register` said, once a monitor with sound came.
+    output: Option<Status>,
+    /// The controller is off, or did not come back: the thread waits.
+    asleep: bool,
+}
+
+struct Device {
+    id: u32,
+    /// The speakers, headphones and line outputs, if the codec has any.
+    analog: Option<Card>,
     /// The input stream, if the codec has an input to record from.
     capture: Option<CaptureRing<Stream>>,
     capture_bdl: u64,
-    /// Used at probe and after sleep only (one thread at a time).
+    /// Used at probe and with `monitors` locked.
     hda: Controller,
     pci: Pci,
-    intel: bool,
+    vendor: u16,
+    /// Broadwell's controller for the monitors, inside the graphics.
+    broadwell: bool,
     /// The codec and audio function group playing.
     codec: (u32, u32),
     inputs: u16,
-    bdl: u64,
+    /// The output stream for the monitors, if one is left.
+    spare: Option<u32>,
+    monitors: Mutex<Monitors>,
+    /// The monitors' output: made when the first one comes, kept for good.
+    monitor_card: AtomicPtr<Card>,
     has_irq: AtomicBool,
+}
+
+impl Device {
+    fn monitor_card(&self) -> Option<&'static Card> {
+        // SAFETY: null, or leaked.
+        unsafe { self.monitor_card.load(Ordering::Acquire).as_ref() }
+    }
+
+    fn cards(&self) -> impl Iterator<Item = &Card> {
+        self.analog.iter().chain(self.monitor_card())
+    }
+
+    /// Turns on the interrupts wanted: the controller's and those of the
+    /// streams in use.
+    fn interrupts(&self) {
+        if self.has_irq.load(Ordering::Relaxed) {
+            let bits = self.cards().fold(1 << 31 | self.capture.is_some() as u32, |b, c| b | c.bit);
+            self.hda.regs.write32(INTCTL, bits);
+        }
+    }
+
+    /// The controller after sleep, which forgot everything, as did the
+    /// codecs: set up again.
+    fn restart(&self, m: &mut Monitors) -> bool {
+        let regs = &self.hda.regs;
+        if regs.read16(GCAP) == 0xFFFF {
+            return false;
+        }
+        quirks(self.pci, self.vendor);
+        if self.broadwell {
+            set_link_clock(regs);
+        }
+        if !reset(regs) {
+            return false;
+        }
+        start_rings(regs, &self.hda.corb, &self.hda.rirb);
+        self.hda.rirb_read.set(0);
+        let mut ok = true;
+        if self.analog.is_some() {
+            let (addr, afg) = self.codec;
+            self.hda.command(addr, afg, SET_POWER << 8);
+            let codec = Codec::new(&self.hda, addr, afg);
+            ok = !codec.setup_outputs().1.is_empty();
+            if let Some(c) = &self.capture {
+                codec.setup_input();
+                setup_stream(&c.hw, self.capture_bdl, CAPTURE_TAG, CAPTURE_PERIODS * CAPTURE_PERIOD_BYTES, CAPTURE_PERIODS);
+            }
+        }
+        self.cards().for_each(Card::setup);
+        // A monitors' codec that is not back yet is found again later.
+        m.seen = regs.read16(STATESTS);
+        m.codecs.retain(|h| m.seen & 1 << h.addr != 0);
+        for h in &mut m.codecs {
+            h.start(&self.hda);
+        }
+        self.interrupts();
+        ok
+    }
+
+    /// Looks for codecs that showed up and monitors that came or left.
+    fn look(&self, m: &mut Monitors) {
+        let present = self.hda.regs.read16(STATESTS);
+        if present == 0xFFFF {
+            return;
+        }
+        for addr in (0..15).filter(|a| present & !m.seen & 1 << a != 0) {
+            m.codecs.extend(function_groups(&self.hda, addr).into_iter().filter_map(|fg| find_monitors(&self.hda, addr, fg)));
+        }
+        m.seen |= present;
+        let mut changed = false;
+        for h in &mut m.codecs {
+            changed |= h.poll(&self.hda);
+        }
+        if !changed {
+            return;
+        }
+        let playing: Vec<&str> = m.codecs.iter().flat_map(|h| h.playing()).map(|e| if e.name.is_empty() { "a monitor" } else { e.name.as_str() }).collect();
+        let plugged = !playing.is_empty();
+        justdrv::info!("sound through {}", if plugged { playing.join(", ") } else { "no monitor".into() });
+        if plugged && m.output.is_none() {
+            m.output = self.add_output();
+        }
+        if let Some(n) = m.output {
+            justdrv::audio_state(n, AUDIO_SECONDARY | if plugged { 0 } else { AUDIO_UNPLUGGED });
+        }
+    }
+
+    /// The monitors' output, when the first of them comes.
+    fn add_output(&self) -> Option<Status> {
+        let regs = self.hda.regs;
+        let card: &'static Card = Box::leak(Box::new(Card::new(regs, self.inputs, self.spare?, MONITOR_TAG, self.hda.flush)?));
+        self.monitor_card.store(card as *const Card as *mut Card, Ordering::Release);
+        self.interrupts();
+        let n = add_card(self.id, card, "Monitor (HDMI, DisplayPort)");
+        if n < 0 {
+            justdrv::warn!("the monitors' sound output was refused ({n})");
+        }
+        Some(n)
+    }
+}
+
+/// Registers a card with the kernel.
+fn add_card(device: u32, card: &'static Card, name: &str) -> Status {
+    let ctx = card as *const Card as *mut c_void;
+    let desc: &'static AudioDesc = Box::leak(Box::new(AudioDesc { ctx, rate: RATE, channels: 2, write, drain, name: justdrv::model_name(name) }));
+    let n = justdrv::audio_register(device, desc);
+    justdrv::audio_queued(n, queued);
+    n
+}
+
+/// Watches the monitors' connectors.
+unsafe extern "C" fn watch(ctx: *mut c_void) {
+    // SAFETY: ctx is the leaked Device.
+    let d = unsafe { &*(ctx as *const Device) };
+    loop {
+        {
+            let mut m = d.monitors.lock();
+            if !m.asleep {
+                d.look(&mut m);
+            }
+        }
+        justdrv::sleep_ms(1000);
+    }
 }
 
 /// Before sleep: playing stops, so do the controller's interrupts and rings.
 unsafe extern "C" fn suspend(ctx: *mut c_void) -> Status {
     // SAFETY: ctx is the leaked Device.
     let d = unsafe { &*(ctx as *const Device) };
-    d.ring.pause();
+    d.monitors.lock().asleep = true;
+    d.cards().for_each(|c| c.ring.pause());
     if let Some(c) = &d.capture {
         c.pause();
     }
@@ -473,56 +687,79 @@ unsafe extern "C" fn suspend(ctx: *mut c_void) -> Status {
     OK
 }
 
-/// After sleep the codec forgot everything: the controller, the codec's
-/// paths and the stream are set up again.
+/// After sleep.
 unsafe extern "C" fn resume(ctx: *mut c_void) -> Status {
     // SAFETY: ctx is the leaked Device.
     let d = unsafe { &*(ctx as *const Device) };
-    let regs = &d.hda.regs;
-    if d.intel {
-        set_tcsel(d.pci);
+    let mut m = d.monitors.lock();
+    // Broadwell's own controller has no power until the graphics is back.
+    if d.broadwell {
+        justdrv::wait_until(3000, || d.hda.regs.read16(GCAP) != 0xFFFF);
     }
-    let st = if reset(regs) {
-        start_rings(regs, &d.hda.corb, &d.hda.rirb);
-        d.hda.rirb_read.set(0);
-        let (addr, afg) = d.codec;
-        d.hda.command(addr, afg, SET_POWER << 8);
-        let widgets = d.hda.param(addr, afg, P_NODE_COUNT);
-        let codec = Codec { hda: &d.hda, addr, afg, first: (widgets >> 16) & 0xFF, count: widgets & 0xFF };
-        let (_, dacs) = codec.setup_outputs();
-        setup_stream(&d.ring.hw, d.bdl, STREAM_TAG, PERIODS * PERIOD_BYTES, PERIODS);
-        if let Some(c) = &d.capture {
-            codec.setup_input();
-            setup_stream(&c.hw, d.capture_bdl, CAPTURE_TAG, CAPTURE_PERIODS * CAPTURE_PERIOD_BYTES, CAPTURE_PERIODS);
-        }
-        if d.has_irq.load(Ordering::Relaxed) {
-            regs.write32(INTCTL, interrupts(d.inputs, d.capture.is_some()));
-        }
-        if dacs.is_empty() {
-            E_IO
-        } else {
-            OK
-        }
-    } else {
-        E_IO
-    };
-    d.ring.unpause();
+    let ok = d.restart(&mut m);
+    m.asleep = !ok;
+    drop(m);
+    d.cards().for_each(|c| c.ring.unpause());
     if let Some(c) = &d.capture {
         c.unpause();
     }
-    st
+    if ok {
+        OK
+    } else {
+        E_IO
+    }
 }
 
-/// The interrupts wanted: the controller's, the output stream's and, when
-/// recording, the first input stream's.
-fn interrupts(inputs: u16, capture: bool) -> u32 {
-    1 << 31 | 1 << inputs as u32 | capture as u32
+/// What a maker's controllers want in configuration space.
+fn quirks(pci: Pci, vendor: u16) {
+    match vendor {
+        // Traffic class 0 for the stream DMA (TCSEL).
+        0x8086 => pci.write32(0x44, pci.read32(0x44) & !7),
+        // NVIDIA: every access looks in the processor's caches.
+        0x10DE => pci.write32(0x4C, pci.read32(0x4C) & !(0xF << 16) | 0xF << 16 | 1 << 8 | 1),
+        _ => {}
+    }
 }
 
-/// Intel: traffic class 0 for the stream DMA (TCSEL).
-fn set_tcsel(pci: Pci) {
-    let v = pci.read32(0x44);
-    pci.write32(0x44, v & !7);
+/// Broadwell's controller for the monitors makes the link's 24 MHz from the
+/// graphics' core clock with a ratio that depends on that clock: the one
+/// with which the link's own counter runs at the right speed.
+fn set_link_clock(regs: &Mmio) {
+    let set = |m: u16, n: u16| {
+        regs.write16(0x100C, m);
+        regs.write16(0x1010, n);
+    };
+    // For 337.5, 450, 540 and 675 MHz.
+    let ratios = [(16, 225, 337_500), (4, 75, 450_000), (4, 90, 540_000), (8, 225, 675_000)];
+    set(4, 75);
+    regs.write32(GCTL, regs.read32(GCTL) | 1);
+    justdrv::wait_until(100, || regs.read32(GCTL) & 1 != 0);
+    let (from, start) = (regs.read32(WALCLK), justdrv::time_ms());
+    justdrv::sleep_ms(100);
+    let ticks = regs.read32(WALCLK).wrapping_sub(from) as u64;
+    let core = ticks * 75 / 4 / (justdrv::time_ms() - start).max(1);
+    let best = ratios.iter().min_by_key(|r| core.abs_diff(r.2)).unwrap_or(&ratios[1]);
+    justdrv::info!("core clock about {} MHz", core / 1000);
+    set(best.0, best.1);
+}
+
+/// A codec's audio function groups, powered.
+fn function_groups(hda: &Controller, addr: u32) -> Vec<u32> {
+    let nodes = hda.param(addr, 0, P_NODE_COUNT);
+    let first = (nodes >> 16) & 0xFF;
+    let groups: Vec<u32> = (first..first + (nodes & 0xFF)).filter(|&fg| hda.param(addr, fg, P_FUNCTION_TYPE) & 0xFF == 1).collect();
+    for &fg in &groups {
+        hda.command(addr, fg, SET_POWER << 8);
+    }
+    groups
+}
+
+/// The monitors' pins of a function group.
+fn find_monitors(hda: &Controller, addr: u32, afg: u32) -> Option<Hdmi> {
+    let c = Codec::new(hda, addr, afg);
+    let h = Hdmi::find(hda, addr, afg, c.first..c.first + c.count, MONITOR_TAG, FORMAT)?;
+    justdrv::info!("codec {:04x}:{:04x}: monitors", h.vendor >> 16, h.vendor & 0xFFFF);
+    Some(h)
 }
 
 /// A stream reset and pointed at its buffer list (`periods` entries,
@@ -551,28 +788,29 @@ fn buffers(periods: usize, bytes: usize) -> Option<(Dma, u64)> {
         bdl.write::<u32>(i * 16 + 8, bytes as u32);
         bdl.write::<u32>(i * 16 + 12, 1); // interrupt on completion
     }
+    flush_cache(bdl.as_slice());
     let phys = bdl.phys();
     core::mem::forget(bdl);
     Some((buf, phys))
 }
 
 unsafe extern "C" fn write(ctx: *mut c_void, samples: *const i16, frames: usize) -> Status {
-    // SAFETY: ctx is the leaked Device; samples hold frames * 2 values.
-    let d = unsafe { &*(ctx as *const Device) };
+    // SAFETY: ctx is the leaked Card; samples hold frames * 2 values.
+    let d = unsafe { &*(ctx as *const Card) };
     let bytes = unsafe { core::slice::from_raw_parts(samples as *const u8, frames * 4) };
     d.ring.write(bytes);
     OK
 }
 
 unsafe extern "C" fn drain(ctx: *mut c_void) -> Status {
-    // SAFETY: ctx is the leaked Device.
-    unsafe { &*(ctx as *const Device) }.ring.drain();
+    // SAFETY: ctx is the leaked Card.
+    unsafe { &*(ctx as *const Card) }.ring.drain();
     OK
 }
 
 unsafe extern "C" fn queued(ctx: *mut c_void) -> usize {
-    // SAFETY: ctx is the leaked Device; a frame is four bytes.
-    unsafe { &*(ctx as *const Device) }.ring.queued() / 4
+    // SAFETY: ctx is the leaked Card; a frame is four bytes.
+    unsafe { &*(ctx as *const Card) }.ring.queued() / 4
 }
 
 /// Starts (`on` 1) or stops recording.
@@ -611,16 +849,16 @@ fn completed(s: &Stream) -> bool {
 unsafe extern "C" fn irq(ctx: *mut c_void) {
     // SAFETY: ctx is the leaked Device.
     let d = unsafe { &*(ctx as *const Device) };
-    let s = &d.ring.hw;
-    if completed(s) {
-        d.ring.progress.signal();
+    for c in d.cards().filter(|c| completed(&c.ring.hw)) {
+        c.ring.progress.signal();
     }
     if let Some(c) = d.capture.as_ref().filter(|c| completed(&c.hw)) {
         c.progress.signal();
     }
-    let int = s.regs.read32(INTSTS);
+    let regs = &d.hda.regs;
+    let int = regs.read32(INTSTS);
     if int & (1 << 30) != 0 {
-        s.regs.write8(RIRBSTS, 0x05); // the answers are polled
+        regs.write8(RIRBSTS, 0x05); // the answers are polled
     }
 }
 
@@ -660,18 +898,43 @@ fn start_rings(regs: &Mmio, corb: &Dma, rirb: &Dma) {
     regs.write8(RIRBCTL, 2);
 }
 
+/// Broadwell's controller for the monitors: it has no power until the
+/// graphics driver turns it on.
+unsafe extern "C" fn wait_for_power(ctx: *mut c_void) {
+    // SAFETY: ctx is the leaked DeviceInfo.
+    let dev = unsafe { &*(ctx as *const DeviceInfo) };
+    let Some(regs) = Mmio::map(dev.resources[0].base, 0x4000) else { return };
+    while regs.read16(GCAP) == 0xFFFF {
+        justdrv::sleep_ms(1000);
+    }
+    start(dev, regs);
+}
+
 fn probe(dev: &DeviceInfo) -> Status {
     let bar = dev.resources[0];
     if bar.kind != RES_MEMORY || bar.base == 0 {
         return E_NODEV;
     }
-    let pci = Pci(dev.id);
-    pci.enable(false, true, true);
-    let intel = dev.vendor == 0x8086;
-    if intel {
-        set_tcsel(pci);
-    }
+    Pci(dev.id).enable(false, true, true);
     let Some(regs) = Mmio::map(bar.base, 0x4000) else { return E_NOMEM };
+    if is_broadwell(dev) && regs.read16(GCAP) == 0xFFFF {
+        let dev: &'static DeviceInfo = Box::leak(Box::new(*dev));
+        return justdrv::spawn("hda", wait_for_power, dev as *const DeviceInfo as *mut c_void);
+    }
+    start(dev, regs)
+}
+
+fn is_broadwell(dev: &DeviceInfo) -> bool {
+    (dev.vendor, dev.device) == (0x8086, 0x160C)
+}
+
+fn start(dev: &DeviceInfo, regs: Mmio) -> Status {
+    let pci = Pci(dev.id);
+    quirks(pci, dev.vendor);
+    let broadwell = is_broadwell(dev);
+    if broadwell {
+        set_link_clock(&regs);
+    }
     if !reset(&regs) {
         justdrv::warn!("the controller does not come out of reset");
         return E_IO;
@@ -684,56 +947,49 @@ fn probe(dev: &DeviceInfo) -> Status {
     }
     let (Some(corb), Some(rirb)) = (Dma::new(1024), Dma::new(2048)) else { return E_NOMEM };
     start_rings(&regs, &corb, &rirb);
-    let hda = Controller { regs, corb, rirb, rirb_read: core::cell::Cell::new(0), immediate: core::cell::Cell::new(false) };
+    // AMD's graphics cards read memory without asking the processor's caches.
+    let flush = dev.vendor == 0x1002;
+    let hda = Controller { regs, corb, rirb, rirb_read: core::cell::Cell::new(0), immediate: core::cell::Cell::new(false), flush };
 
     let present = regs.read16(STATESTS);
     let mut chosen = None;
-    for addr in 0..15u32 {
-        if present & (1 << addr) == 0 {
-            continue;
-        }
-        let vendor = hda.param(addr, 0, P_VENDOR);
-        let nodes = hda.param(addr, 0, P_NODE_COUNT);
-        for fg in (nodes >> 16) & 0xFF..((nodes >> 16) & 0xFF) + (nodes & 0xFF) {
-            if hda.param(addr, fg, P_FUNCTION_TYPE) & 0xFF != 1 {
-                continue; // not an audio function group
+    let mut codecs = Vec::new();
+    for addr in (0..15u32).filter(|a| present & (1 << a) != 0) {
+        for fg in function_groups(&hda, addr) {
+            if chosen.is_none() {
+                let (kinds, dacs) = Codec::new(&hda, addr, fg).setup_outputs();
+                if !dacs.is_empty() {
+                    let vendor = hda.param(addr, 0, P_VENDOR);
+                    justdrv::info!("codec {:04x}:{:04x}: {}", vendor >> 16, vendor & 0xFFFF, kinds.join(", "));
+                    chosen = Some((kinds, (addr, fg)));
+                }
             }
-            hda.command(addr, fg, SET_POWER << 8);
-            let widgets = hda.param(addr, fg, P_NODE_COUNT);
-            let codec = Codec { hda: &hda, addr, afg: fg, first: (widgets >> 16) & 0xFF, count: widgets & 0xFF };
-            let (kinds, dacs) = codec.setup_outputs();
-            if !dacs.is_empty() {
-                chosen = Some((vendor, kinds, (addr, fg)));
-                break;
-            }
-        }
-        if chosen.is_some() {
-            break;
+            codecs.extend(find_monitors(&hda, addr, fg));
         }
     }
-    let Some((vendor, kinds, codec)) = chosen else {
-        justdrv::info!("no analog output on the codecs (only HDMI or digital?)");
+    // The codec of Intel's graphics may have no power yet.
+    if chosen.is_none() && codecs.is_empty() && dev.vendor != 0x8086 {
+        justdrv::info!("nothing to play through on the codecs");
         return E_NODEV;
-    };
+    }
 
-    // The first output stream.
-    let base = 0x80 + inputs as usize * 0x20;
-    let stream = Stream { regs, base };
-    let Some((buf, bdl_phys)) = buffers(PERIODS, PERIOD_BYTES) else { return E_NOMEM };
-    setup_stream(&stream, bdl_phys, STREAM_TAG, PERIODS * PERIOD_BYTES, PERIODS);
+    // The first output stream for the speakers, the next for the monitors.
+    let mut analog = None;
+    if chosen.is_some() {
+        analog = Card::new(regs, inputs, 0, STREAM_TAG, flush);
+        if analog.is_none() {
+            return E_NOMEM;
+        }
+    }
+    let spare = Some(analog.is_some() as u32).filter(|&n| n < outputs as u32);
 
     // The first input stream, if there is one and an input to record from.
-    let (addr, afg) = codec;
-    let widgets = hda.param(addr, afg, P_NODE_COUNT);
-    let input = if inputs > 0 {
-        Codec { hda: &hda, addr, afg, first: (widgets >> 16) & 0xFF, count: widgets & 0xFF }.setup_input()
-    } else {
-        None
-    };
+    let codec = chosen.as_ref().map_or((0, 0), |c| c.1);
+    let input = if inputs > 0 && analog.is_some() { Codec::new(&hda, codec.0, codec.1).setup_input() } else { None };
     let mut capture_bdl = 0;
     let capture = match input.and_then(|_| buffers(CAPTURE_PERIODS, CAPTURE_PERIOD_BYTES)) {
         Some((buf, bdl)) => {
-            let stream = Stream { regs, base: 0x80 };
+            let stream = Stream { regs, base: 0x80, flush };
             setup_stream(&stream, bdl, CAPTURE_TAG, CAPTURE_PERIODS * CAPTURE_PERIOD_BYTES, CAPTURE_PERIODS);
             capture_bdl = bdl;
             Some(CaptureRing::new(stream, buf))
@@ -741,38 +997,44 @@ fn probe(dev: &DeviceInfo) -> Status {
         None => None,
     };
 
+    let watched = spare.is_some() && (dev.vendor == 0x8086 || !codecs.is_empty());
     let d: &'static Device = Box::leak(Box::new(Device {
-        ring: PcmRing::new(stream, buf),
+        id: dev.id,
+        analog,
         capture,
         capture_bdl,
         hda,
         pci,
-        intel,
+        vendor: dev.vendor,
+        broadwell,
         codec,
         inputs,
-        bdl: bdl_phys,
+        spare,
+        monitors: Mutex::new(Monitors { codecs, seen: present, output: None, asleep: false }),
+        monitor_card: AtomicPtr::new(core::ptr::null_mut()),
         has_irq: AtomicBool::new(false),
     }));
     let ctx = d as *const Device as *mut c_void;
-    if justdrv::irq_attach_any(dev, irq, ctx) {
+    // Many of NVIDIA's cards lose message interrupts: there the rings are
+    // looked at by the clock.
+    if dev.vendor != 0x10DE && justdrv::irq_attach_any(dev, irq, ctx) {
         d.has_irq.store(true, Ordering::Relaxed);
-        regs.write32(INTCTL, interrupts(inputs, d.capture.is_some()));
+        d.interrupts();
     }
-    let what = kinds.join(", ");
-    let name = format!("HD Audio, {what}");
-    let desc: &'static AudioDesc =
-        Box::leak(Box::new(AudioDesc { ctx, rate: RATE, channels: 2, write, drain, name: justdrv::model_name(&name) }));
-    justdrv::info!("codec {:04x}:{:04x}: {what}", vendor >> 16, vendor & 0xFFFF);
-    let n = justdrv::audio_register(dev.id, desc);
-    if n < 0 {
-        return n;
+    if let (Some(card), Some((kinds, _))) = (&d.analog, &chosen) {
+        let n = add_card(dev.id, card, &format!("HD Audio, {}", kinds.join(", ")));
+        if n < 0 {
+            return n;
+        }
     }
-    justdrv::audio_queued(n, queued);
     if let Some(kind) = input.filter(|_| d.capture.is_some()) {
         let name = justdrv::model_name(&format!("HD Audio, {kind}"));
         let desc: &'static CaptureDesc = Box::leak(Box::new(CaptureDesc { ctx, rate: RATE, channels: 2, capture: self::capture, read, name }));
         justdrv::info!("recording from the {kind}");
         justdrv::capture_register(dev.id, desc);
+    }
+    if watched {
+        justdrv::spawn("hda", watch, ctx);
     }
     justdrv::power_hooks(dev.id, ctx, Some(suspend), resume);
     OK

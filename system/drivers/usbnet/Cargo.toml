@@ -1,0 +1,26 @@
+[package]
+name = "usbnet"
+description = "justOS driver: USB network adapters (CDC-ECM, CDC-NCM, RNDIS)"
+version = "1.0.0"
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+
+# The framing of the three protocols (src/proto.rs): a library, so that it
+# is tested on the build machine.
+[lib]
+name = "usbnet_proto"
+path = "src/proto.rs"
+test = true
+
+[[bin]]
+name = "usbnet"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+justdrv.workspace = true
+
+[lints]
+workspace = true

@@ -27,6 +27,12 @@
 //! justtool lays it out); the system volume is formatted anew at the full
 //! size of the disk and filled file by file, not copied block by block.
 //!
+//! On a disk with sectors of 4096 bytes the layout is the same in bytes;
+//! the partition table and the boot partition count in the disk's sectors,
+//! justOS's own structures (the boot table, BOOT.CTL, the slots) in units
+//! of 512 bytes as everywhere. The BIOS cannot start such a disk, so it is
+//! a target only when justOS was started through UEFI.
+//!
 //! Order: the start of the disk is wiped first, so a disk whose
 //! installation stopped half way never starts; then the system volume is
 //! written, read back from the disk and compared; then the boot partition,
@@ -39,6 +45,7 @@
 //! is never a target.
 
 mod alongside;
+mod extra;
 mod fat;
 mod fat32;
 
@@ -54,8 +61,9 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use justfs::{Block, BlockDevice, Fs, Kind, BLOCK_SIZE};
 use justtls::sha2::Sha256;
 
+/// The unit the installer counts in, whatever the disk's sectors are.
 const SECTOR: usize = 512;
-/// The sector size the installer writes, in bytes.
+/// The same, for free space as [`alongside_check`] gives it.
 pub const SECTOR_BYTES: u64 = SECTOR as u64;
 /// The boot partition starts at 1 MiB, as on a disk image.
 const ESP_LBA: u64 = 2048;
@@ -69,6 +77,9 @@ const MBR_MAX: u64 = 0xFFFF_FFFF;
 const STAGE2_MAX: usize = 63;
 /// Bytes read and written at a time.
 const CHUNK: usize = 1 << 20;
+/// The end of the disk that is wiped, in units: the GPT's copy (33 sectors
+/// of 512 bytes, or 5 of 4096).
+const TAIL: u64 = 40;
 /// Bytes copied between two write-backs of the new volume's cache.
 const WRITE_BACK: u64 = 8 << 20;
 /// Where the installed system says when it was installed (and from what).
@@ -107,18 +118,25 @@ fn sum(sector: &[u8]) -> u32 {
     (0..SECTOR / 4).fold(0u32, |s, i| s.wrapping_add(get32(sector, i * 4)))
 }
 
+/// Reads at a unit of 512 bytes.
 fn rd(disk: &Disk, lba: u64, buf: &mut [u8]) -> Result<(), String> {
-    match disk.read(lba, buf) {
+    match disk.read_units(lba, buf) {
         justdk::OK => Ok(()),
         st => Err(format!("{}: non riesco a leggere il settore {lba} (errore {st})", disk.name)),
     }
 }
 
 fn wr(disk: &Disk, lba: u64, buf: &[u8]) -> Result<(), String> {
-    match disk.write(lba, buf) {
+    match disk.write_units(lba, buf) {
         justdk::OK => Ok(()),
         st => Err(format!("{}: non riesco a scrivere il settore {lba} (errore {st})", disk.name)),
     }
+}
+
+/// `count` units of a whole disk from `lba` as a disk (see [`block::view`]).
+fn view(disk: &Arc<Disk>, lba: u64, count: u64) -> Option<Arc<Disk>> {
+    let per = disk.units_per_sector();
+    block::view(disk, lba / per, count / per)
 }
 
 fn flush(disk: &Disk) -> Result<(), String> {
@@ -207,8 +225,8 @@ pub struct Target {
     pub problem: Option<String>,
     /// Something to know before going on (a disk bigger than 2 TB).
     pub note: Option<String>,
-    /// A GPT disk's largest free space, 1 MiB aligned (first sector,
-    /// sectors): where justOS can go next to what is there.
+    /// A GPT disk's largest free space, 1 MiB aligned (first unit,
+    /// units, of 512 bytes): where justOS can go next to what is there.
     pub free: Option<(u64, u64)>,
 }
 
@@ -426,7 +444,7 @@ fn used() -> u64 {
 /// with a tenth more, [`ROOM`] and JustFS's node table.
 pub fn needed() -> u64 {
     let esp = 2 * SLOT_SIZE + (8 << 20);
-    let volume = (used() * 11 / 10 + ROOM) * 129 / 128;
+    let volume = ((used() + extra::size()) * 11 / 10 + ROOM) * 129 / 128;
     ESP_LBA * SECTOR as u64 + esp + volume
 }
 
@@ -458,14 +476,16 @@ pub fn targets() -> Vec<Target> {
             .collect();
         let problem = if d.readonly {
             Some(String::from("protetto da scrittura"))
-        } else if d.sector_size as usize != SECTOR {
-            Some(format!("settori da {} byte: per ora justOS va solo su dischi con settori da 512 byte", d.sector_size))
+        } else if d.sector_size as usize != SECTOR && d.sector_size != 4096 {
+            Some(format!("settori da {} byte: justOS va su dischi con settori da 512 o 4096 byte", d.sector_size))
+        } else if d.sector_size as usize != SECTOR && !crate::efi::available() {
+            Some(String::from("settori da 4096 byte: il computer può avviarlo solo in modalità UEFI, e ora justOS è partito dal BIOS"))
         } else if d.size_bytes() < need {
             Some(format!("troppo piccolo: servono almeno {}", size_text(need)))
         } else {
             None
         };
-        let note = (d.sectors > MBR_MAX).then(|| format!("justOS userà i primi 2,2 TB dei {} del disco", size_text(d.size_bytes())));
+        let note = (d.sectors > MBR_MAX).then(|| format!("justOS userà i primi {} dei {} del disco", size_text(MBR_MAX * d.sector_size as u64), size_text(d.size_bytes())));
         out.push(Target {
             code: code(d),
             name: if d.model.is_empty() { String::from("Disco senza nome") } else { d.model.clone() },
@@ -475,7 +495,7 @@ pub fn targets() -> Vec<Target> {
             parts,
             problem,
             note,
-            free: block::gpt_free(d),
+            free: block::gpt_free(d).map(|(first, n)| (first * d.units_per_sector(), n * d.units_per_sector())),
             disk: d.clone(),
         });
     }
@@ -596,7 +616,7 @@ fn boot_files() -> Result<BootFiles, String> {
             let esp = (0..4)
                 .map(|i| &mbr[0x1BE + i * 16..0x1CE + i * 16])
                 .find(|e| e[4] == 0xEF)
-                .map(|e| (get32(e, 8) as u64, get32(e, 12) as u64))
+                .map(|e| (get32(e, 8) as u64 * disk.units_per_sector(), get32(e, 12) as u64 * disk.units_per_sector()))
                 .ok_or("il disco di avvio non ha la partizione EFI")?;
             let mut esp_read = |lba, buf: &mut [u8]| {
                 if lba + (buf.len() / SECTOR) as u64 > esp.1 {
@@ -629,6 +649,8 @@ fn boot_files() -> Result<BootFiles, String> {
     stage2.resize(stage2.len().next_multiple_of(SECTOR), 0);
     let info = Slot::check(&slot)?;
     slot.truncate(info.total as usize * SECTOR);
+    // Whole sectors on any disk.
+    let slot_sectors = slot_sectors.next_multiple_of(8);
     Ok(BootFiles { stage1, stage2, efi, slot, info, slot_sectors, shim })
 }
 
@@ -645,6 +667,8 @@ struct Item {
     apps: bool,
     /// SHA-256 of what was copied (files).
     sha: [u8; 32],
+    /// From the live CD's second volume ([`extra`]), not from `sys:`.
+    extra: bool,
 }
 
 fn sys(inner: &str) -> Path {
@@ -669,7 +693,35 @@ fn walk() -> Result<Vec<Item>, String> {
                 dirs.push(path.clone());
             }
             let apps = APPS.iter().any(|a| under(&path, a));
-            out.push(Item { path, kind: n.kind, size: n.size, flags: n.flags, mode: n.mode, link, apps, sha: [0; 32] });
+            out.push(Item { path, kind: n.kind, size: n.size, flags: n.flags, mode: n.mode, link, apps, sha: [0; 32], extra: false });
+        }
+    }
+    // A live CD's Linux programs: they go where the running system has
+    // nothing, and over what it has outside the user's folders (the disk
+    // image's tree is the CD's files, Debian's and what `make root` adds).
+    if extra::open()? {
+        let enter = |p: &str| !listed(SKIP, p) && !listed(EMPTY, p);
+        let mut at = alloc::collections::BTreeMap::new();
+        for (i, item) in out.iter().enumerate() {
+            at.insert(item.path.clone(), i);
+        }
+        for e in extra::walk(&enter)? {
+            if listed(SKIP, &e.path) {
+                continue;
+            }
+            let apps = APPS.iter().any(|a| under(&e.path, a));
+            let item = Item { path: e.path, kind: e.kind, size: e.size, flags: e.flags, mode: e.mode, link: e.link, apps, sha: [0; 32], extra: true };
+            match at.get(&item.path) {
+                None => out.push(item),
+                Some(&i) => {
+                    let mine = &out[i];
+                    let user = under(&item.path, "/home") || under(&item.path, "/inbox");
+                    // A folder stays a folder: what is in it is already listed.
+                    if !user && (mine.kind == Kind::Dir) == (item.kind == Kind::Dir) && item.kind != Kind::Dir {
+                        out[i] = item;
+                    }
+                }
+            }
         }
     }
     // Stable: folders stay before what is in them.
@@ -860,7 +912,7 @@ pub fn install_alongside(disk: &str, code: &str, report: &mut dyn FnMut(&Progres
 }
 
 /// Whether justOS can go next to what is on the disk: the free space
-/// (first sector, sectors), or why not.
+/// (first unit, units, of 512 bytes), or why not.
 pub fn alongside_check(t: &Target) -> Result<(u64, u64), String> {
     alongside::check(t)
 }
@@ -883,6 +935,7 @@ fn run(name: &str, code: &str, report: &mut dyn FnMut(&Progress)) -> Result<Stri
     let items = walk().map_err(early)?;
     let mut m = Meter { report, p: Progress::default(), totals: [0; 5], last: 0 };
     let result = write(&t.disk, &boot, items, &mut m);
+    extra::close();
     let touched = m.p.touched;
     match result {
         Ok(()) => {
@@ -907,7 +960,8 @@ fn write(disk: &Arc<Disk>, boot: &BootFiles, mut items: Vec<Item>, m: &mut Meter
     let esp_bytes = 2 * slot_bytes + (8 << 20);
     let esp_sectors = esp_bytes / SECTOR as u64;
     let part_lba = ESP_LBA + esp_sectors;
-    let end = disk.sectors.min(MBR_MAX);
+    let per = disk.units_per_sector();
+    let end = disk.sectors.min(MBR_MAX) * per;
     let part_sectors = (end - part_lba.min(end)) / 8 * 8;
     let blocks = part_sectors * SECTOR as u64 / BLOCK_SIZE as u64;
     let (nodes_from, nodes_to) = node_table(blocks);
@@ -921,14 +975,14 @@ fn write(disk: &Arc<Disk>, boot: &BootFiles, mut items: Vec<Item>, m: &mut Meter
     for (path, data) in shim_paths.iter().zip(&boot.shim) {
         esp_files.push((path.as_str(), data.len() as u64));
     }
-    let lay = fat::build(esp_bytes, ESP_LBA, &esp_files)?;
+    let lay = fat::build(esp_bytes, disk.sector_size as usize, ESP_LBA / per, &esp_files)?;
     let at = |name: &str| lay.files.iter().find(|(n, _)| n == name).map(|(_, o)| *o / SECTOR as u64).ok_or("la partizione di avvio non ha posto");
     let (efi_at, ctl_at, a_at, b_at) = (at("EFI/BOOT/BOOTX64.EFI")?, at("JUSTOS/BOOT.CTL")?, at("JUSTOS/SLOTA.BIN")?, at("JUSTOS/SLOTB.BIN")?);
     let mut efi = boot.efi.clone();
     efi.resize(efi.len().next_multiple_of(SECTOR), 0);
     let table_sectors = (nodes_to - nodes_from) * (BLOCK_SIZE / SECTOR) as u64;
     let boot_bytes = lay.head.len() as u64 + lay.dirs.iter().map(|d| d.1.len() as u64).sum::<u64>() + efi.len() as u64 + 2 * boot.slot.len() as u64;
-    m.totals = [(ESP_LBA + 34 + table_sectors) * SECTOR as u64, sys_bytes, app_bytes, sys_bytes + app_bytes, 2 * boot_bytes];
+    m.totals = [(ESP_LBA + TAIL + table_sectors) * SECTOR as u64, sys_bytes, app_bytes, sys_bytes + app_bytes, 2 * boot_bytes];
 
     // A signature of its own: the kernel tells the disk it started from by
     // it (in the MBR, repeated in BOOT.CTL for the UEFI loader).
@@ -952,20 +1006,20 @@ fn write(disk: &Arc<Disk>, boot: &BootFiles, mut items: Vec<Item>, m: &mut Meter
     m.p.touched = true;
     m.item("inizio del disco");
     zero(disk, 0, ESP_LBA, &mut |_| {})?;
-    if disk.sectors > part_lba + 64 {
-        zero(disk, disk.sectors - 34, 34, &mut |_| {})?;
+    if disk.units() > part_lba + 64 {
+        zero(disk, disk.units() - TAIL, TAIL, &mut |_| {})?;
     }
     flush(disk)?;
-    let base = (ESP_LBA + 34) * SECTOR as u64;
+    let base = (ESP_LBA + TAIL) * SECTOR as u64;
     m.update(base, true);
-    let part = block::view(disk, part_lba, part_sectors).ok_or("il disco è troppo piccolo")?;
+    let part = view(disk, part_lba, part_sectors).ok_or("il disco è troppo piccolo")?;
     fill_volume(disk, &part, &mut items, boot, m, base)?;
 
     // 4. The boot partition, stage 2, and the MBR last.
     m.phase(4);
     let mut written = 0u64;
     m.item("partizione di avvio");
-    let esp = block::view(disk, ESP_LBA, esp_sectors).ok_or("il disco è troppo piccolo")?;
+    let esp = view(disk, ESP_LBA, esp_sectors).ok_or("il disco è troppo piccolo")?;
     wr(&esp, 0, &lay.head)?;
     for (off, table) in &lay.dirs {
         wr(&esp, off / SECTOR as u64, table)?;
@@ -1062,8 +1116,8 @@ fn write(disk: &Arc<Disk>, boot: &BootFiles, mut items: Vec<Item>, m: &mut Meter
             e[1..4].copy_from_slice(&[0xFE, 0xFF, 0xFF]);
             e[4] = kind;
             e[5..8].copy_from_slice(&[0xFE, 0xFF, 0xFF]);
-            e[8..12].copy_from_slice(&(lba as u32).to_le_bytes());
-            e[12..16].copy_from_slice(&(sectors as u32).to_le_bytes());
+            e[8..12].copy_from_slice(&((lba / per) as u32).to_le_bytes());
+            e[12..16].copy_from_slice(&((sectors / per) as u32).to_le_bytes());
         }
     };
     entry(0, true, 0xAC, part_lba, part_sectors);
@@ -1105,7 +1159,7 @@ fn write(disk: &Arc<Disk>, boot: &BootFiles, mut items: Vec<Item>, m: &mut Meter
 /// of `disk`) formatted, filled with `items`, read back and checked.
 /// `base`: the bytes of phase 0 already counted.
 fn fill_volume(disk: &Arc<Disk>, part: &Arc<Disk>, items: &mut [Item], boot: &BootFiles, m: &mut Meter<'_>, base: u64) -> Result<(), String> {
-    let blocks = part.sectors * SECTOR as u64 / BLOCK_SIZE as u64;
+    let blocks = part.size_bytes() / BLOCK_SIZE as u64;
     let (nodes_from, nodes_to) = node_table(blocks);
     let table_sectors = (nodes_to - nodes_from) * (BLOCK_SIZE / SECTOR) as u64;
     m.item("volume di sistema");
@@ -1139,7 +1193,7 @@ fn fill_volume(disk: &Arc<Disk>, part: &Arc<Disk>, items: &mut [Item], boot: &Bo
                 let mut sha = Sha256::new();
                 let mut off = 0u64;
                 loop {
-                    let n = fs::read_at(&src, off, &mut buf).map_err(&err)?;
+                    let n = if item.extra { extra::read_at(&item.path, off, &mut buf)? } else { fs::read_at(&src, off, &mut buf).map_err(&err)? };
                     if n == 0 {
                         break;
                     }

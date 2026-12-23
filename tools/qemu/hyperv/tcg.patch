@@ -1,0 +1,170 @@
+diff --git a/hw/hyperv/hyperv.c b/hw/hyperv/hyperv.c
+index 57b402b..cd33137 100644
+--- a/hw/hyperv/hyperv.c
++++ b/hw/hyperv/hyperv.c
+@@ -21,6 +21,9 @@
+ #include "qemu/rcu_queue.h"
+ #include "hw/hyperv/hyperv.h"
+ #include "qom/object.h"
++#include "cpu.h"
++#include "hw/i386/apic_internal.h"
++#include "hv-tcg.h"
+ 
+ struct SynICState {
+     DeviceState parent_obj;
+@@ -126,7 +129,7 @@ static void synic_reset(DeviceState *dev)
+     memset(synic->msg_page, 0, sizeof(*synic->msg_page));
+     memset(synic->event_page, 0, sizeof(*synic->event_page));
+     synic_update(synic, false, 0, 0);
+-    assert(QLIST_EMPTY(&synic->sint_routes));
++    assert(!kvm_enabled() || QLIST_EMPTY(&synic->sint_routes));
+ }
+ 
+ static void synic_class_init(ObjectClass *klass, void *data)
+@@ -426,6 +429,11 @@ HvSintRoute *hyperv_sint_route_new(uint32_t vp_index, uint32_t sint,
+         goto cleanup_err_sint;
+     }
+ 
++    if (!kvm_enabled()) {
++        sint_route->gsi = 1;
++        goto cleanup;
++    }
++
+     gsi = kvm_irqchip_add_hv_sint_route(kvm_state, vp_index, sint);
+     if (gsi < 0) {
+         goto cleanup_err_sint_notifier;
+@@ -488,7 +496,9 @@ void hyperv_sint_route_unref(HvSintRoute *sint_route)
+     QLIST_REMOVE(sint_route, link);
+     qemu_mutex_unlock(&synic->sint_routes_mutex);
+ 
+-    if (sint_route->gsi) {
++    if (sint_route->gsi && !kvm_enabled()) {
++        event_notifier_cleanup(&sint_route->sint_set_notifier);
++    } else if (sint_route->gsi) {
+         kvm_irqchip_remove_irqfd_notifier_gsi(kvm_state,
+                                               &sint_route->sint_set_notifier,
+                                               sint_route->gsi);
+@@ -510,9 +520,33 @@ int hyperv_sint_route_set_sint(HvSintRoute *sint_route)
+         return 0;
+     }
+ 
++    if (!kvm_enabled()) {
++        CPUState *cs = sint_route->synic->cs;
++        uint8_t vector;
++
++        if (hv_tcg_sint(cs, sint_route->sint, &vector)) {
++            apic_deliver_irq(hv_tcg_apic_id(cs), 0, APIC_DM_FIXED, vector,
++                             APIC_TRIGGER_EDGE);
++        }
++        return 0;
++    }
++
+     return event_notifier_set(&sint_route->sint_set_notifier);
+ }
+ 
++void hyperv_tcg_eom(CPUState *cs)
++{
++    SynICState *synic = get_synic(cs);
++    HvSintRoute *route;
++
++    QEMU_LOCK_GUARD(&synic->sint_routes_mutex);
++    QLIST_FOREACH(route, &synic->sint_routes, link) {
++        if (route->staged_msg) {
++            event_notifier_set(&route->sint_ack_notifier);
++        }
++    }
++}
++
+ typedef struct MsgHandler {
+     struct rcu_head rcu;
+     QLIST_ENTRY(MsgHandler) link;
+@@ -648,6 +682,9 @@ static bool process_event_flags_userspace;
+ 
+ int hyperv_set_event_flag_handler(uint32_t conn_id, EventNotifier *notifier)
+ {
++    if (!kvm_enabled()) {
++        process_event_flags_userspace = true;
++    }
+     if (!process_event_flags_userspace &&
+         !kvm_check_extension(kvm_state, KVM_CAP_HYPERV_EVENTFD)) {
+         process_event_flags_userspace = true;
+diff --git a/hw/hyperv/vmbus.c b/hw/hyperv/vmbus.c
+index c64eaa5..c96045e 100644
+--- a/hw/hyperv/vmbus.c
++++ b/hw/hyperv/vmbus.c
+@@ -20,6 +20,8 @@
+ #include "hw/sysbus.h"
+ #include "cpu.h"
+ #include "trace.h"
++#include "cpu.h"
++#include "hv-tcg.h"
+ 
+ enum {
+     VMGPADL_INIT,
+@@ -2625,6 +2627,7 @@ static void vmbus_bridge_realize(DeviceState *dev, Error **errp)
+         return;
+     }
+ 
++    hv_tcg_enable();
+     if (!hyperv_is_synic_enabled()) {
+         error_report("VMBus requires usable Hyper-V SynIC and VP_INDEX");
+         return;
+diff --git a/target/i386/cpu.c b/target/i386/cpu.c
+index a66e5a3..e9bc5fa 100644
+--- a/target/i386/cpu.c
++++ b/target/i386/cpu.c
+@@ -23,6 +23,9 @@
+ #include "qemu/qemu-print.h"
+ #include "qemu/hw-version.h"
+ #include "cpu.h"
++#ifndef CONFIG_USER_ONLY
++#include "hw/hyperv/hv-tcg.h"
++#endif
+ #include "tcg/helper-tcg.h"
+ #include "sysemu/reset.h"
+ #include "sysemu/hvf.h"
+@@ -6023,6 +6026,12 @@ void cpu_x86_cpuid(CPUX86State *env, uint32_t index, uint32_t count,
+     topo_info.cores_per_die = cs->nr_cores / env->nr_dies;
+     topo_info.threads_per_core = cs->nr_threads;
+ 
++#ifndef CONFIG_USER_ONLY
++    if (hv_tcg_cpuid(index, eax, ebx, ecx, edx)) {
++        return;
++    }
++#endif
++
+     /* Calculate & apply limits for different index ranges */
+     if (index >= 0xC0000000) {
+         limit = env->cpuid_xlevel2;
+diff --git a/target/i386/tcg/sysemu/misc_helper.c b/target/i386/tcg/sysemu/misc_helper.c
+index 1901712..21739db 100644
+--- a/target/i386/tcg/sysemu/misc_helper.c
++++ b/target/i386/tcg/sysemu/misc_helper.c
+@@ -20,6 +20,7 @@
+ #include "qemu/osdep.h"
+ #include "qemu/main-loop.h"
+ #include "cpu.h"
++#include "hw/hyperv/hv-tcg.h"
+ #include "exec/helper-proto.h"
+ #include "exec/cpu_ldst.h"
+ #include "exec/address-spaces.h"
+@@ -293,6 +294,9 @@ void helper_wrmsr(CPUX86State *env)
+         cpu_sync_bndcs_hflags(env);
+         break;
+     default:
++        if (hv_tcg_wrmsr(env, env->regs[R_ECX], val)) {
++            break;
++        }
+         if ((uint32_t)env->regs[R_ECX] >= MSR_MC0_CTL
+             && (uint32_t)env->regs[R_ECX] < MSR_MC0_CTL +
+             (4 * env->mcg_cap & 0xff)) {
+@@ -459,6 +463,9 @@ void helper_rdmsr(CPUX86State *env)
+         break;
+     }
+     default:
++        if (hv_tcg_rdmsr(env, env->regs[R_ECX], &val)) {
++            break;
++        }
+         if ((uint32_t)env->regs[R_ECX] >= MSR_MC0_CTL
+             && (uint32_t)env->regs[R_ECX] < MSR_MC0_CTL +
+             (4 * env->mcg_cap & 0xff)) {

@@ -358,6 +358,7 @@ impl TextArea {
 
     /// Breaks the text into lines that fit `w` pixels.
     fn layout(&mut self, w: i32) {
+        let _raw = justlang::Raw::begin();
         if w == self.layout_w {
             return;
         }
@@ -537,6 +538,8 @@ impl TextArea {
         if self.text.is_empty() && !self.placeholder.is_empty() {
             text::draw(c, self.font, inner.x, inner.y, self.placeholder, ui::text_faint());
         }
+        // What was written is drawn as it is, never translated.
+        let _raw = justlang::Raw::begin();
         let sel = self.selection();
         let first = (self.scroll / lh) as usize;
         let font = self.font;

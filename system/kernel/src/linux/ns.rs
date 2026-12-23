@@ -842,7 +842,7 @@ fn cap_header(hdr: u64) -> Result<(usize, i32), i64> {
         V1 => Ok((1, pid)),
         V2 | V3 => Ok((2, pid)),
         _ => {
-            h[0..4].copy_from_slice(&V3.to_le_bytes());
+            super::user_bytes_mut(hdr, 4)?.copy_from_slice(&V3.to_le_bytes());
             Err(-err::EINVAL)
         }
     }
@@ -870,7 +870,7 @@ pub fn sys_capget(hdr: u64, data: u64) -> i64 {
         }
     };
     let c = of(target).caps;
-    let out = match super::user_bytes(data, 12 * blocks as u64) {
+    let out = match super::user_bytes_mut(data, 12 * blocks as u64) {
         Ok(b) => b,
         Err(e) => return e,
     };

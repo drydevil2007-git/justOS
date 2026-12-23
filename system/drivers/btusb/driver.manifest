@@ -1,7 +1,8 @@
 # USB Bluetooth controllers: the HCI transport of the Bluetooth core
 # specification (events on the interrupt endpoint, ACL data on the bulk
 # endpoints, commands as control requests). The Bluetooth stack itself is
-# in the kernel. Realtek controllers get their firmware patch first.
+# in the kernel. Realtek, Intel, MediaTek and Qualcomm controllers get their
+# firmware first.
 name        = btusb
 version     = 1.0.0
 class       = other
@@ -18,3 +19,60 @@ match       = usb 0bda:887b
 match       = usb 0bda:b85b
 match       = usb 0cb5:c547
 match       = usb 0489:e123
+# Qualcomm Atheros QCA6174/QCA9377 (ROME), WCN6855 and WCN785x: rampatch and
+# settings from qca/ first
+match       = usb 0cf3:535b
+match       = usb 0cf3:e007
+match       = usb 0cf3:e009
+match       = usb 0cf3:e010
+match       = usb 0cf3:e300
+match       = usb 0cf3:e301
+match       = usb 0cf3:e360
+match       = usb 0cf3:e500
+match       = usb 0489:e092
+match       = usb 0489:e09f
+match       = usb 0489:e0a2
+match       = usb 04ca:3011
+match       = usb 04ca:3015
+match       = usb 04ca:3016
+match       = usb 04ca:301a
+match       = usb 04ca:3021
+match       = usb 13d3:3491
+match       = usb 13d3:3496
+match       = usb 13d3:3501
+match       = usb 0cf3:e600
+match       = usb 0489:e0cc
+match       = usb 0489:e0d6
+match       = usb 0489:e0e3
+match       = usb 10ab:9309
+match       = usb 10ab:9409
+match       = usb 0489:e0d0
+match       = usb 10ab:9108
+match       = usb 10ab:9109
+match       = usb 10ab:9208
+match       = usb 10ab:9209
+match       = usb 10ab:9308
+match       = usb 10ab:9408
+match       = usb 10ab:9508
+match       = usb 10ab:9509
+match       = usb 10ab:9608
+match       = usb 10ab:9609
+match       = usb 10ab:9f09
+match       = usb 04ca:3022
+match       = usb 0489:e0c7
+match       = usb 0489:e0c9
+match       = usb 0489:e0ca
+match       = usb 0489:e0cb
+match       = usb 0489:e0ce
+match       = usb 0489:e0de
+match       = usb 0489:e0df
+match       = usb 0489:e0e1
+match       = usb 0489:e0ea
+match       = usb 0489:e0ec
+match       = usb 04ca:3023
+match       = usb 04ca:3024
+match       = usb 04ca:3a22
+match       = usb 04ca:3a24
+match       = usb 04ca:3a26
+match       = usb 04ca:3a27
+match       = usb 0cf3:e700

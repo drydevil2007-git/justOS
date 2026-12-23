@@ -14,6 +14,8 @@ pub const PAGE_KEYBOARD: u16 = 0x07;
 pub const PAGE_BUTTON: u16 = 0x09;
 pub const PAGE_CONSUMER: u16 = 0x0C;
 pub const PAGE_DIGITIZER: u16 = 0x0D;
+/// The consumer page's horizontal wheel ("AC Pan").
+pub const USAGE_AC_PAN: u16 = 0x238;
 
 /// Digitizer usages (page 0x0D).
 pub const USAGE_TOUCH_SCREEN: u16 = 0x04;
@@ -332,6 +334,8 @@ pub struct Report {
     pub dx: i32,
     pub dy: i32,
     pub wheel: i32,
+    /// The horizontal wheel (AC Pan): positive is right.
+    pub hwheel: i32,
     /// Absolute position scaled to 0..=`scale`, if the device reports one.
     pub abs_x: Option<i32>,
     pub abs_y: Option<i32>,
@@ -398,6 +402,10 @@ pub fn decode(fields: &[Field], report: &[u8], scale: i32) -> Report {
                     (PAGE_DESKTOP, USAGE_X | USAGE_Y) if !f.relative && out.touch.is_some() && (if usage == USAGE_X { out.abs_x.is_some() } else { out.abs_y.is_some() }) => {
                         // Another finger's position: the first one's stays.
                     }
+                    (PAGE_CONSUMER, USAGE_AC_PAN) => {
+                        out.has_pointer = true;
+                        out.hwheel += v;
+                    }
                     (PAGE_DESKTOP, USAGE_X | USAGE_Y | USAGE_WHEEL) => {
                         out.has_pointer = true;
                         if f.relative {
@@ -435,6 +443,48 @@ pub fn decode(fields: &[Field], report: &[u8], scale: i32) -> Report {
         }
     }
     out
+}
+
+/// Scan code set 1 (make codes 0x00..0x58) to HID usage.
+const SCANCODES: [u8; 0x59] = [
+    0x00, 0x29, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2D, 0x2E, 0x2A, 0x2B, // 00
+    0x14, 0x1A, 0x08, 0x15, 0x17, 0x1C, 0x18, 0x0C, 0x12, 0x13, 0x2F, 0x30, 0x28, 0xE0, 0x04, 0x16, // 10
+    0x07, 0x09, 0x0A, 0x0B, 0x0D, 0x0E, 0x0F, 0x33, 0x34, 0x35, 0xE1, 0x31, 0x1D, 0x1B, 0x06, 0x19, // 20
+    0x05, 0x11, 0x10, 0x36, 0x37, 0x38, 0xE5, 0x55, 0xE2, 0x2C, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, // 30
+    0x3F, 0x40, 0x41, 0x42, 0x43, 0x53, 0x47, 0x5F, 0x60, 0x61, 0x56, 0x5C, 0x5D, 0x5E, 0x57, 0x59, // 40
+    0x5A, 0x5B, 0x62, 0x63, 0x00, 0x00, 0x64, 0x44, 0x45, // 50
+];
+
+/// The usage of a key given by its make code in scan code set 1, or 0.
+/// `extended`: the code came after the 0xE0 prefix.
+pub fn from_scancode(code: u8, extended: bool) -> u8 {
+    if !extended {
+        return SCANCODES.get(code as usize).copied().unwrap_or(0);
+    }
+    match code {
+        0x1C => 0x58, // keypad Enter
+        0x1D => 0xE4, // right Ctrl
+        0x20 => 0x7F, // mute
+        0x2E => 0x81, // volume down
+        0x30 => 0x80, // volume up
+        0x35 => 0x54, // keypad /
+        0x37 => 0x46, // Print Screen (after the fake shift E0 2A)
+        0x38 => 0xE6, // right Alt (AltGr)
+        0x47 => 0x4A, // Home
+        0x48 => 0x52, // Up
+        0x49 => 0x4B, // Page Up
+        0x4B => 0x50, // Left
+        0x4D => 0x4F, // Right
+        0x4F => 0x4D, // End
+        0x50 => 0x51, // Down
+        0x51 => 0x4E, // Page Down
+        0x52 => 0x49, // Insert
+        0x53 => 0x4C, // Delete
+        0x5B => 0xE3, // left GUI
+        0x5C => 0xE7, // right GUI
+        0x5D => 0x65, // menu
+        _ => 0,
+    }
 }
 
 #[cfg(test)]
@@ -479,6 +529,26 @@ mod tests {
         let r = decode(&f, &[0x05, 0xFE, 0x03, 0x01], 0x7FFF);
         assert!(r.has_pointer && !r.has_keys);
         assert_eq!((r.buttons, r.dx, r.dy, r.wheel), (0x05, -2, 3, 1));
+    }
+
+    #[test]
+    fn horizontal_wheel() {
+        // A mouse with a tilting wheel: AC Pan on the consumer page after
+        // X, Y and the wheel (as QEMU's USB mouse and tablet have it).
+        let d = [
+            0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x09, 0x01, 0xA1, 0x00, // mouse, pointer
+            0x05, 0x09, 0x19, 0x01, 0x29, 0x03, 0x15, 0x00, 0x25, 0x01, 0x95, 0x03, 0x75, 0x01, 0x81, 0x02, // buttons
+            0x95, 0x01, 0x75, 0x05, 0x81, 0x01, // padding
+            0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x09, 0x38, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x03, 0x81, 0x06, // x, y, wheel
+            0x05, 0x0C, 0x0A, 0x38, 0x02, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06, // AC Pan
+            0xC0, 0xC0,
+        ];
+        let f = parse(&d);
+        let r = decode(&f, &[0x00, 0x00, 0x00, 0x00, 0xFF], 0x7FFF);
+        assert!(r.has_pointer);
+        assert_eq!((r.wheel, r.hwheel), (0, -1));
+        let r = decode(&f, &[0x00, 0x01, 0x00, 0xFF, 0x02], 0x7FFF);
+        assert_eq!((r.dx, r.wheel, r.hwheel), (1, -1, 2));
     }
 
     /// A touch screen reporting two fingers at a time, and a count.

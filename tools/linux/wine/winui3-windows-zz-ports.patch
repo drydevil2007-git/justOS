@@ -1,0 +1,72 @@
+The context a program sends with an ALPC request comes back with the reply, as
+on Windows, where the reply is the same message: the Windows App SDK finds by it
+what the reply is for. And what goes through the ports is written in the log
+(WINEDEBUG=+alpc): the messages sent and the replies, with their first bytes.
+
+diff --git a/dlls/ntdll/alpc.c b/dlls/ntdll/alpc.c
+--- a/dlls/ntdll/alpc.c
++++ b/dlls/ntdll/alpc.c
+@@ -139,6 +139,8 @@
+     struct port   *sender;     /* who gets the reply */
+     struct port   *owner;      /* the server's end, for the context */
+     struct waiter *waiter;     /* who waits for the reply */
++    void          *context;    /* the sender's own, which comes back with the reply */
++    void          *returned;   /* in a reply: the context of its request */
+     HANDLE         handle;     /* passed in the message */
+     ALPC_HANDLE_ATTR handle_attr;
+     BOOL           wants_reply;
+@@ -392,7 +394,7 @@
+     if ((context = AlpcGetMessageAttribute( attr, ALPC_MESSAGE_CONTEXT_ATTRIBUTE )))
+     {
+         context->PortContext = msg->owner ? msg->owner->context : port->context;
+-        context->MessageContext = NULL;
++        context->MessageContext = msg->returned;
+         context->Sequence = msg->sequence;
+         context->MessageId = msg->header.MessageId;
+         context->CallbackId = msg->header.CallbackId;
+@@ -424,9 +426,13 @@
+ {
+     ULONG known = ALPC_MESSAGE_HANDLE_ATTRIBUTE | ALPC_MESSAGE_CONTEXT_ATTRIBUTE | ALPC_MESSAGE_SECURITY_ATTRIBUTE
+                   | ALPC_MESSAGE_TOKEN_ATTRIBUTE | ALPC_MESSAGE_WORK_ON_BEHALF_ATTRIBUTE;
++    ALPC_CONTEXT_ATTR *context;
+     ALPC_HANDLE_ATTR *handle;
+ 
+     if (!attr) return STATUS_SUCCESS;
++    if ((attr->ValidAttributes & ALPC_MESSAGE_CONTEXT_ATTRIBUTE)
++        && (context = AlpcGetMessageAttribute( attr, ALPC_MESSAGE_CONTEXT_ATTRIBUTE )))
++        msg->context = context->MessageContext;
+     if (attr->ValidAttributes & ALPC_MESSAGE_ATTRIBUTE_ALL & ~known)
+         FIXME( "attributes %#lx are not carried\n", attr->ValidAttributes & ~known );
+     if (!(attr->ValidAttributes & ALPC_MESSAGE_HANDLE_ATTRIBUTE)) return STATUS_SUCCESS;
+@@ -791,7 +797,10 @@
+             free_message( msg );
+             return status;
+         }
++        /* On Windows it is the same message that goes back. */
+         msg->header.MessageId = request->header.MessageId;
++        msg->header.CallbackId = request->header.CallbackId;
++        msg->returned = request->context;
+         list_remove( &request->entry );
+         if (request->waiter) finish_waiter( request->waiter, STATUS_SUCCESS, msg );
+         else if (request->sender->state == OPEN) queue_message( request->sender, msg );
+@@ -918,8 +927,9 @@
+     RtlLeaveCriticalSection( &alpc_section );
+     if (send_msg)
+     {
+-        TRACE( "%p: sent message %#lx, status %#lx.\n", port_handle, send_msg->MessageId, status );
+-        if (status) dump_message( send_msg, send_msg_attr );
++        if (status) WARN( "%p: message %#lx refused, status %#lx.\n", port_handle, send_msg->MessageId, status );
++        else TRACE( "%p: sent message %#lx.\n", port_handle, send_msg->MessageId );
++        if (status || TRACE_ON(alpc)) dump_message( send_msg, send_msg_attr );
+     }
+ 
+     if (sync)
+@@ -932,6 +942,8 @@
+             status = copy_message( port, waiter.reply, recv_msg, recv_buffer_size, recv_msg_attr );
+             free_message( waiter.reply );
+             RtlLeaveCriticalSection( &alpc_section );
++            TRACE( "%p: reply, status %#lx.\n", port_handle, status );
++            if (!status && TRACE_ON(alpc)) dump_message( recv_msg, recv_msg_attr );
+         }
+     }
+     else if (!status && recv_msg)

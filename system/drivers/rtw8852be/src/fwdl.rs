@@ -11,7 +11,9 @@
 
 use crate::pci::Rings;
 use crate::{bit, Chip, Fail};
-use rtw8852b_fw::quota::{Dle, DLFW, DLFW_EXT_WDE_WCPU, HFC_PREC};
+use rtw8852b_fw::quota::{
+    Dle, DLFW, DLFW_A, DLFW_A_EXT_WDE_WCPU, DLFW_C, DLFW_C_EXT_WDE_WCPU, DLFW_EXT_WDE_WCPU, HFC_PREC,
+};
 use rtw8852b_fw::{self as fw, desc};
 
 // Registers (reg.h).
@@ -32,6 +34,13 @@ const UDM2: usize = 0x01F8;
 const SEC_CTRL: usize = 0x0C00;
 const BOOT_DBG: usize = 0x83F0;
 const HCI_FUNC_EN: usize = 0x8380;
+const HCI_FUNC_EN_C: usize = 0x7880;
+const HCI_FC_CTRL_C: usize = 0x1700;
+const FILTER_MODEL_ADDR: usize = 0x0C04;
+const INDIR_ACCESS_ENTRY: usize = 0x40000;
+/// The WCPU watchdog (CPU_LOCAL 0x18003000: WDT_CTRL 0x40, WDT_STATUS 0x44).
+const WDT_CTRL: u32 = 0x1800_3040;
+const WDT_STATUS: u32 = 0x1800_3044;
 const DMAC_FUNC_EN: usize = 0x8400;
 const DMAC_CLK_EN: usize = 0x8404;
 const HCI_FC_CTRL: usize = 0x8A00;
@@ -116,7 +125,7 @@ impl Chip {
     /// the scoreboard says the driver is up, and the host DMA is enabled.
     pub(crate) fn hci_dma_on(&self) {
         self.r.write8(SCOREBOARD + 3, NOTIFY_TP_MAJOR);
-        self.set32(HCI_FUNC_EN, HCI_TXDMA_EN | HCI_RXDMA_EN);
+        self.set32(if self.c { HCI_FUNC_EN_C } else { HCI_FUNC_EN }, HCI_TXDMA_EN | HCI_RXDMA_EN);
     }
 
     /// Before the power-off: the scoreboard says the driver is gone.
@@ -149,7 +158,7 @@ impl Chip {
         for (reg, v) in WDE_QTA_CFG.into_iter().zip(wde) {
             self.w32(reg, v);
         }
-        for (i, v) in ple.into_iter().enumerate() {
+        for (i, v) in ple.into_iter().enumerate().take(if self.c { 12 } else { 11 }) {
             self.w32(PLE_QTA0_CFG + 4 * i, v);
         }
         self.set32(DMAC_FUNC_EN, DLE_WDE_EN | DLE_PLE_EN);
@@ -162,15 +171,25 @@ impl Chip {
     /// download mode, and the host flow control with only the command
     /// channel on (rtw89_mac_hfc_init(reset, !en, h2c_en)).
     pub(crate) fn dmac_pre_init(&self) -> Result<(), Fail> {
-        self.w32(DMAC_FUNC_EN, MAC_FUNC_EN | DMAC_FUNC_EN_BIT | DISPATCHER_EN | PKT_BUF_EN);
+        // The 8852C also turns on its DMAC's bit 14 (B_AX_DMAC_CRPRT).
+        let crprt = if self.c { bit(14) } else { 0 };
+        self.w32(DMAC_FUNC_EN, MAC_FUNC_EN | DMAC_FUNC_EN_BIT | DISPATCHER_EN | PKT_BUF_EN | crprt);
         self.w32(DMAC_CLK_EN, DISPATCHER_EN);
-        self.dle_init(&DLFW, Some(DLFW_EXT_WDE_WCPU))?;
+        if self.a {
+            self.dle_init(&DLFW_A, Some(DLFW_A_EXT_WDE_WCPU))?;
+        } else if self.c {
+            self.dle_init(&DLFW_C, Some(DLFW_C_EXT_WDE_WCPU))?;
+        } else {
+            self.dle_init(&DLFW, Some(DLFW_EXT_WDE_WCPU))?;
+        }
         self.check_mac_en()?;
-        self.clr32(HCI_FC_CTRL, HCI_FC_EN | HCI_FC_CH12_EN);
-        self.w32(CH_PAGE_CTRL, (HFC_PREC.h2c & 0x1FF) << 16);
-        self.mask32(HCI_FC_CTRL, HCI_FC_CH12_FULL_COND, HFC_PREC.h2c_full);
-        let v = self.r32(HCI_FC_CTRL) & !HCI_FC_EN | HCI_FC_CH12_EN;
-        self.w32(HCI_FC_CTRL, v);
+        // The 8852C's flow control registers are at 0x1700 (page_regs).
+        let (fc, page) = if self.c { (HCI_FC_CTRL_C, HCI_FC_CTRL_C + 4) } else { (HCI_FC_CTRL, CH_PAGE_CTRL) };
+        self.clr32(fc, HCI_FC_EN | HCI_FC_CH12_EN);
+        self.w32(page, (HFC_PREC.h2c & 0x1FF) << 16);
+        self.mask32(fc, HCI_FC_CH12_FULL_COND, HFC_PREC.h2c_full);
+        let v = self.r32(fc) & !HCI_FC_EN | HCI_FC_CH12_EN;
+        self.w32(fc, v);
         Ok(())
     }
 
@@ -180,8 +199,19 @@ impl Chip {
         self.clr32(PLATFORM_ENABLE, WCPU_EN);
         self.clr32(WCPU_FW_CTRL, FWDL_EN | (H2C_PATH_RDY | FWDL_PATH_RDY) as u32);
         self.clr32(SYS_CLK_CTRL, CPU_CLK_EN);
-        self.clr32(PLATFORM_ENABLE, APB_WRAP_EN);
-        self.set32(PLATFORM_ENABLE, APB_WRAP_EN);
+        if self.c || self.a {
+            // rtw89_disable_fw_watchdog: the watchdog off, its status
+            // cleared, through the indirect window.
+            self.w32(FILTER_MODEL_ADDR, WDT_CTRL);
+            self.w32(INDIR_ACCESS_ENTRY, 0);
+            self.w32(FILTER_MODEL_ADDR, WDT_STATUS);
+            let v = (self.r32(INDIR_ACCESS_ENTRY) | bit(8)) & !bit(0);
+            self.w32(FILTER_MODEL_ADDR, WDT_STATUS);
+            self.w32(INDIR_ACCESS_ENTRY, v);
+        } else {
+            self.clr32(PLATFORM_ENABLE, APB_WRAP_EN);
+            self.set32(PLATFORM_ENABLE, APB_WRAP_EN);
+        }
         self.clr32(PLATFORM_ENABLE, PLATFORM_EN);
         self.set32(PLATFORM_ENABLE, PLATFORM_EN);
     }
@@ -199,7 +229,9 @@ impl Chip {
         let v = self.r32(WCPU_FW_CTRL) & !(FWDL_EN | (H2C_PATH_RDY | FWDL_PATH_RDY) as u32 | FWDL_STS);
         self.w32(WCPU_FW_CTRL, v | FWDL_EN);
         // The 8852B's instruction and data memories (SEC_IDMEM_SIZE_CONFIG).
-        self.mask32(SEC_CTRL, 0x3 << 16, 0x2);
+        if !self.c && !self.a {
+            self.mask32(SEC_CTRL, 0x3 << 16, 0x2);
+        }
         let b = self.r.read16(BOOT_REASON) & !0x7;
         self.r.write16(BOOT_REASON, b);
         self.set32(PLATFORM_ENABLE, WCPU_EN);

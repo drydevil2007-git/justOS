@@ -10,6 +10,11 @@
 //! pictures and handed to the kernel as they are, which converts the ones
 //! it shows. Stopping goes back to alternate setting 0, which frees the
 //! bus bandwidth.
+//!
+//! A few cameras stream over a bulk endpoint on alternate setting 0
+//! instead: they start sending once the format is committed, a thread
+//! reads one payload per transfer, and clearing the endpoint's halt stops
+//! them.
 
 #![no_std]
 #![no_main]
@@ -22,7 +27,7 @@ use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use justdrv::usb::*;
 use justdrv::uvc::{self, Assembler, Kind, ProbeResult, Stream};
-use justdrv::{CameraDesc, DeviceInfo, IrqLock, Mutex, Status, CAMERA_MJPEG, CAMERA_NV12, CAMERA_YUY2, E_GONE, E_IO, E_NODEV, OK};
+use justdrv::{CameraDesc, DeviceInfo, IrqLock, Mutex, Status, CAMERA_MJPEG, CAMERA_NV12, CAMERA_YUY2, E_GONE, E_IO, E_NODEV, E_STALL, E_TIMEOUT, OK};
 
 justdrv::driver! {
     name: "uvc",
@@ -35,6 +40,10 @@ justdrv::driver! {
 #[derive(Clone, Copy)]
 struct Running {
     endpoint: u8,
+    /// A bulk endpoint, read by the `uvc-bulk` thread.
+    bulk: bool,
+    /// Bytes of one bulk payload.
+    payload: u32,
     format: u32,
     width: u32,
     height: u32,
@@ -49,6 +58,10 @@ struct Uvc {
     picture: IrqLock<Option<Running>>,
     assembler: Mutex<Assembler>,
     dead: AtomicBool,
+    /// The bulk reader runs while this is set.
+    reading: AtomicBool,
+    /// The bulk reader is still in a transfer.
+    reader: AtomicBool,
 }
 
 static DEVICES: IrqLock<Vec<(u32, usize)>> = IrqLock::new(Vec::new());
@@ -90,6 +103,30 @@ impl Uvc {
         // The camera may have picked another format or size.
         let fmt = self.stream.formats.iter().find(|f| f.index == got.format).unwrap_or(format);
         let fr = fmt.frames.iter().find(|f| f.index == got.frame).copied().unwrap_or(frame);
+        let kind = match fmt.kind {
+            Kind::Yuy2 => CAMERA_YUY2,
+            Kind::Nv12 => CAMERA_NV12,
+            Kind::Mjpeg => CAMERA_MJPEG,
+        };
+        if let (true, Some(ep)) = (self.stream.alternates.is_empty(), self.stream.bulk) {
+            let payload = got.max_payload.clamp(512, 512 << 10);
+            let r = Running { endpoint: ep, bulk: true, payload, format: kind, width: fr.width as u32, height: fr.height as u32 };
+            let limit = (got.max_frame as usize).max(r.width as usize * r.height as usize * 2) + 4096;
+            *self.assembler.lock() = Assembler::new(limit);
+            *self.picture.lock() = Some(r);
+            self.reading.store(true, Ordering::Release);
+            self.reader.store(true, Ordering::Release);
+            let st = justdrv::spawn("uvc-bulk", bulk_reader, self as *const Uvc as *mut c_void);
+            if st < 0 {
+                self.reading.store(false, Ordering::Release);
+                self.reader.store(false, Ordering::Release);
+                *self.picture.lock() = None;
+                return st;
+            }
+            justdrv::info!("streaming {}x{} ({:?}) over bulk endpoint {ep:#04x}, {payload} bytes per payload", r.width, r.height, fmt.kind);
+            *running = Some(r);
+            return OK;
+        }
         let Some(alt) = uvc::pick_alternate(&self.stream.alternates, got.max_payload) else { return E_NODEV };
         let st = self.set_alternate(alt.alt);
         if st != OK {
@@ -98,11 +135,9 @@ impl Uvc {
         }
         let r = Running {
             endpoint: alt.endpoint,
-            format: match fmt.kind {
-                Kind::Yuy2 => CAMERA_YUY2,
-                Kind::Nv12 => CAMERA_NV12,
-                Kind::Mjpeg => CAMERA_MJPEG,
-            },
+            bulk: false,
+            payload: alt.bytes,
+            format: kind,
             width: fr.width as u32,
             height: fr.height as u32,
         };
@@ -125,6 +160,20 @@ impl Uvc {
     fn stop(&self) -> Status {
         let Some(r) = self.running.lock().take() else { return OK };
         *self.picture.lock() = None;
+        if r.bulk {
+            // The reader ends at its next transfer (they time out after a
+            // second); clearing the halt tells the camera to stop.
+            self.reading.store(false, Ordering::Release);
+            let start = justdrv::time_ms();
+            while self.reader.load(Ordering::Acquire) && justdrv::time_ms().saturating_sub(start) < 3000 {
+                justdrv::sleep_ms(10);
+            }
+            if !self.dead.load(Ordering::Acquire) {
+                // SAFETY: the interface's own function.
+                unsafe { (self.iface.clear_halt)(self.iface.ctx, r.endpoint) };
+            }
+            return OK;
+        }
         // SAFETY: the interface's own function; it waits for a callback
         // that runs.
         unsafe { (self.iface.poll_stop)(self.iface.ctx, r.endpoint) };
@@ -162,6 +211,33 @@ unsafe extern "C" fn packet(ctx: *mut c_void, data: *const u8, len: u32) {
         unsafe { core::slice::from_raw_parts(data, len as usize) }
     };
     u.packet(data);
+}
+
+/// Reads a bulk camera's payloads while it streams.
+unsafe extern "C" fn bulk_reader(ctx: *mut c_void) {
+    // SAFETY: the Uvc this driver passed to spawn; never freed.
+    let u = unsafe { &*(ctx as *const Uvc) };
+    let Some(r) = *u.picture.lock() else {
+        u.reader.store(false, Ordering::Release);
+        return;
+    };
+    let mut buf = alloc::vec![0u8; r.payload as usize];
+    while u.reading.load(Ordering::Acquire) && !u.dead.load(Ordering::Acquire) {
+        // SAFETY: the interface's own function, with a buffer of its length.
+        let n = unsafe { (u.iface.transfer)(u.iface.ctx, r.endpoint, buf.as_mut_ptr(), buf.len() as u32, 1000) };
+        match n {
+            n if n > 0 => u.packet(&buf[..n as usize]),
+            E_GONE => break,
+            E_STALL => {
+                // SAFETY: as above.
+                unsafe { (u.iface.clear_halt)(u.iface.ctx, r.endpoint) };
+            }
+            0 | E_TIMEOUT => {}
+            // An error that comes back at once must not keep a processor busy.
+            _ => justdrv::sleep_ms(20),
+        }
+    }
+    u.reader.store(false, Ordering::Release);
 }
 
 unsafe extern "C" fn cam_start(ctx: *mut c_void) -> Status {
@@ -210,8 +286,8 @@ fn probe(dev: &DeviceInfo) -> Status {
     // SAFETY: as above.
     let config = unsafe { iface.config() };
     let stream = uvc::parse(config, iface.number, iface.speed);
-    if stream.alternates.is_empty() || uvc::choose(&stream).is_none() {
-        justdrv::info!("video interface {} has no format or isochronous endpoint this driver takes", iface.number);
+    if (stream.alternates.is_empty() && stream.bulk.is_none()) || uvc::choose(&stream).is_none() {
+        justdrv::info!("video interface {} has no format or streaming endpoint this driver takes", iface.number);
         return E_NODEV;
     }
     let mut name = [0u8; 40];
@@ -226,6 +302,8 @@ fn probe(dev: &DeviceInfo) -> Status {
         picture: IrqLock::new(None),
         assembler: Mutex::new(Assembler::new(0)),
         dead: AtomicBool::new(false),
+        reading: AtomicBool::new(false),
+        reader: AtomicBool::new(false),
     }));
     let desc: &'static CameraDesc =
         Box::leak(Box::new(CameraDesc { ctx: u as *const Uvc as *mut c_void, start: cam_start, stop: cam_stop, name }));
@@ -236,7 +314,11 @@ fn probe(dev: &DeviceInfo) -> Status {
     u.camera.store(id as u32, Ordering::Relaxed);
     DEVICES.lock().push((dev.id, u as *const Uvc as usize));
     let formats: Vec<Kind> = u.stream.formats.iter().map(|f| f.kind).collect();
-    justdrv::info!("camera {id}: UVC {:x}.{:02x}, formats {:?}, {} alternates", u.stream.uvc >> 8, u.stream.uvc & 0xFF, formats, u.stream.alternates.len());
+    let how = match u.stream.bulk {
+        Some(ep) if u.stream.alternates.is_empty() => alloc::format!("bulk endpoint {ep:#04x}"),
+        _ => alloc::format!("{} alternates", u.stream.alternates.len()),
+    };
+    justdrv::info!("camera {id}: UVC {:x}.{:02x}, formats {:?}, {how}", u.stream.uvc >> 8, u.stream.uvc & 0xFF, formats);
     OK
 }
 

@@ -1,0 +1,19 @@
+[package]
+name = "rtsx"
+description = "justOS driver: Realtek PCIe card readers"
+version = "1.1.0"
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "rtsx"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+justdrv.workspace = true
+
+[lints]
+workspace = true

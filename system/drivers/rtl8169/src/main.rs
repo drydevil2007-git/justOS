@@ -7,10 +7,17 @@
 //! its own state.
 //!
 //! The chips come in dozens of revisions that Linux tunes one by one; this
-//! driver uses only the settings they share and leaves the PHY as the
-//! firmware set it up. The RTL8125 keeps the descriptors and most registers
-//! but moves the interrupt registers (32 bits wide, at 0x38 and 0x3C) and
-//! the transmit poll (0x90).
+//! driver tells the families apart by the version in TxConfig and uses the
+//! settings each family shares. From the RTL8168G on (the RTL8111H of most
+//! AM4 and Intel boards, the RTL8168EP, the RTL8125) the chip can be left
+//! by the firmware or by another system (Windows, before a restart) in
+//! out-of-band mode, its receive path gated and its PLL and PHY powered
+//! down: the driver takes it back, and reaches the PHY through the OCP
+//! window, as those chips have no PHYAR. On every chip a PHY left powered
+//! down, or without a link, gets autonegotiation started again.
+//! The RTL8125 keeps the descriptors and most registers but moves the
+//! interrupt registers (32 bits wide, at 0x38 and 0x3C) and the transmit
+//! poll (0x90).
 
 #![no_std]
 #![no_main]
@@ -24,7 +31,7 @@ use core::sync::atomic::{fence, AtomicBool, AtomicI32, Ordering};
 
 justdrv::driver! {
     name: "rtl8169",
-    version: "1.1.0",
+    version: "1.2.0",
     probe: probe,
 }
 
@@ -38,12 +45,33 @@ const INTR_STATUS: u16 = 0x3E;
 const TX_CONFIG: u16 = 0x40;
 const RX_CONFIG: u16 = 0x44;
 const CFG9346: u16 = 0x50;
+const CONFIG2: u16 = 0x53;
+const CONFIG5: u16 = 0x56;
+const PHYAR: u16 = 0x60;
 const PHY_STATUS: u16 = 0x6C;
+const PMCH: u16 = 0x6F;
+const MAC_OCP: u16 = 0xB0;
+const GPHY_OCP: u16 = 0xB8;
+const MCU: u16 = 0xD3;
+const MISC: u16 = 0xF0;
 const RX_MAX_SIZE: u16 = 0xDA;
 const CPLUS_CMD: u16 = 0xE0;
 const INTR_MITIGATE: u16 = 0xE2;
 const RX_DESC: u16 = 0xE4;
 const MAX_TX_SIZE: u16 = 0xEC;
+
+/// MCU: the MAC is the out-of-band firmware's; the FIFOs' state.
+const NOW_IS_OOB: u8 = 1 << 7;
+const RXTX_EMPTY: u8 = (1 << 5) | (1 << 4);
+const LINK_LIST_RDY: u8 = 1 << 1;
+/// MISC: the receive path is gated.
+const RXDV_GATED_EN: u32 = 1 << 19;
+/// TxConfig: the transmit FIFO is empty.
+const TXCFG_EMPTY: u32 = 1 << 11;
+/// The busy flag of PHYAR and the OCP windows.
+const OCP_FLAG: u32 = 1 << 31;
+/// The MII registers in the PHY's OCP space.
+const OCP_STD_PHY: u32 = 0xA400;
 
 const CMD_RESET: u8 = 1 << 4;
 const CMD_RX: u8 = 1 << 3;
@@ -71,6 +99,60 @@ const TX_COUNT: usize = 64;
 const BUF: usize = 2048;
 const MAX_FRAME: usize = 1518;
 
+/// What a chip is, from the version in TxConfig.
+#[derive(Clone, Copy)]
+struct Chip {
+    /// RTL8168G and later: OCP, out-of-band mode, gated receive.
+    new: bool,
+    is_8125: bool,
+    /// Transmit FIFO sized by the chip (TxConfig bit 7).
+    auto_fifo: bool,
+    /// PMCH bits that keep the PLL on (0: the chip has none to set).
+    pll: u8,
+    /// Gigabit (the RTL810x are Fast Ethernet).
+    gigabit: bool,
+    name: &'static str,
+    xid: u16,
+}
+
+impl Chip {
+    fn identify(regs: &Regs, device: u16) -> Chip {
+        let xid = ((regs.read32(TX_CONFIG) >> 20) & 0x7CF) as u16;
+        let is_8125 = matches!(device, 0x8125 | 0x3000) || matches!(xid, 0x608 | 0x609 | 0x640 | 0x641 | 0x688 | 0x689);
+        let (name, new) = match xid {
+            _ if is_8125 => ("RTL8125", true),
+            0x4C0 | 0x4C1 => ("RTL8168G", true),
+            0x509 => ("RTL8168GU", true),
+            0x5C8 => ("RTL8411B", true),
+            0x540 | 0x541 => ("RTL8111H/8168H", true),
+            0x500..=0x502 => ("RTL8168EP", true),
+            0x54A | 0x54B => ("RTL8168FP/8117", true),
+            0x445 | 0x446 => ("RTL8107E", true),
+            0x2C8 | 0x2C9 => ("RTL8168E-VL", false),
+            0x480 | 0x481 => ("RTL8168F", false),
+            0x488 => ("RTL8411", false),
+            0x2C1 | 0x2C2 => ("RTL8168E", false),
+            0x280..=0x28B => ("RTL8168D", false),
+            0x3C0..=0x3CB => ("RTL8168C", false),
+            0x340..=0x349 | 0x240..=0x249 | 0x440..=0x44F => ("RTL810x", false),
+            0x300..=0x38F => ("RTL8168B", false),
+            0x000..=0x0FF => ("RTL8169", false),
+            _ => ("RTL8168", false),
+        };
+        Chip {
+            new,
+            is_8125,
+            auto_fifo: new || matches!(xid, 0x2C8 | 0x2C9 | 0x480 | 0x481 | 0x488),
+            // Linux sets both bits from the RTL8411B on, but none on the
+            // RTL8168G/GU.
+            pll: if new && !matches!(xid, 0x4C0 | 0x4C1 | 0x509) { 0xC0 } else { 0 },
+            gigabit: device != 0x8136 && !matches!(name, "RTL810x" | "RTL8107E"),
+            name,
+            xid,
+        }
+    }
+}
+
 struct Rings {
     rx_next: usize,
     tx_next: usize,
@@ -86,6 +168,7 @@ struct Nic {
     iface: AtomicI32,
     has_irq: AtomicBool,
     is_8125: bool,
+    chip: Chip,
     mac: [u8; 6],
     /// Asleep: the card is left alone.
     paused: AtomicBool,
@@ -105,6 +188,12 @@ impl Nic {
         *r = Rings { rx_next: 0, tx_next: 0 };
 
         regs.write8(CFG9346, 0xC0); // unlock the configuration registers
+        if self.chip.new {
+            // No ASPM nor clock requests: the new chips hang in L1 on some
+            // boards (Linux turns both off as well).
+            regs.write8(CONFIG2, regs.read8(CONFIG2) & !(1 << 7));
+            regs.write8(CONFIG5, regs.read8(CONFIG5) & !1);
+        }
         // The address again: some firmware leaves another one after sleep.
         let m = self.mac;
         regs.write32(IDR + 4, m[4] as u32 | (m[5] as u32) << 8);
@@ -135,11 +224,21 @@ impl Nic {
             // 13-15 are "no FIFO threshold" on the RTL8169 and "multiple and
             // 128-byte interrupt" on the RTL8168, both wanted. Revision bits
             // above stay as the chip has them.
-            regs.write32(RX_CONFIG, (regs.read32(RX_CONFIG) & 0xFFFF_1800) | (7 << 13) | (7 << 8) | 0b1110);
+            if self.chip.new {
+                // 128-byte and multiple interrupts, no early receive.
+                regs.write32(RX_CONFIG, (1 << 15) | (1 << 14) | (1 << 11) | (7 << 8) | 0b1110);
+            } else {
+                regs.write32(RX_CONFIG, (regs.read32(RX_CONFIG) & 0xFFFF_1800) | (7 << 13) | (7 << 8) | 0b1110);
+            }
             // Standard inter-frame gap, unlimited DMA bursts.
-            regs.write32(TX_CONFIG, (3 << 24) | (7 << 8));
+            let fifo = if self.chip.auto_fifo { 1 << 7 } else { 0 };
+            regs.write32(TX_CONFIG, (3 << 24) | (7 << 8) | fifo);
         };
         configure();
+        if self.chip.new {
+            // The receive path open again (a system on its way out gates it).
+            regs.write32(MISC, regs.read32(MISC) & !RXDV_GATED_EN);
+        }
         regs.write8(CHIP_CMD, CMD_RX | CMD_TX);
         configure();
         for i in 0..2 {
@@ -258,6 +357,89 @@ impl Nic {
     fn link_up(&self) -> bool {
         self.regs.read8(PHY_STATUS) & (1 << 1) != 0
     }
+
+    /// Reads MII register `reg` of the PHY.
+    fn mdio_read(&self, reg: u32) -> Option<u16> {
+        let regs = &self.regs;
+        if self.chip.new {
+            regs.write32(GPHY_OCP, (OCP_STD_PHY + reg * 2) << 15);
+            justdrv::wait_until(10, || regs.read32(GPHY_OCP) & OCP_FLAG != 0).then(|| regs.read32(GPHY_OCP) as u16)
+        } else {
+            regs.write32(PHYAR, (reg & 0x1F) << 16);
+            justdrv::wait_until(10, || regs.read32(PHYAR) & OCP_FLAG != 0).then(|| regs.read32(PHYAR) as u16)
+        }
+    }
+
+    /// Writes MII register `reg` of the PHY.
+    fn mdio_write(&self, reg: u32, value: u16) -> bool {
+        let regs = &self.regs;
+        if self.chip.new {
+            regs.write32(GPHY_OCP, OCP_FLAG | (OCP_STD_PHY + reg * 2) << 15 | value as u32);
+            justdrv::wait_until(10, || regs.read32(GPHY_OCP) & OCP_FLAG == 0)
+        } else {
+            regs.write32(PHYAR, OCP_FLAG | (reg & 0x1F) << 16 | value as u32);
+            justdrv::wait_until(10, || regs.read32(PHYAR) & OCP_FLAG == 0)
+        }
+    }
+
+    /// The PLL and the PHY on; without a link, autonegotiation (every
+    /// speed the chip has, with pause) starts over.
+    fn phy_up(&self) {
+        let regs = &self.regs;
+        if self.chip.pll != 0 {
+            regs.write8(PMCH, regs.read8(PMCH) | self.chip.pll);
+        }
+        let Some(bmcr) = self.mdio_read(0) else {
+            justdrv::warn!("the PHY does not answer");
+            return;
+        };
+        const PDOWN: u16 = 1 << 11;
+        const ISOLATE: u16 = 1 << 10;
+        if bmcr & (PDOWN | ISOLATE) == 0 && justdrv::wait_until(50, || self.link_up()) {
+            return; // the firmware's link stands
+        }
+        self.mdio_write(4, 0x0DE1); // 10/100, half and full, pause
+        if self.chip.gigabit {
+            let ctrl = self.mdio_read(9).unwrap_or(0);
+            self.mdio_write(9, ctrl | 0x0200); // 1000 full
+        }
+        self.mdio_write(0, 0x1000 | 0x0200); // autonegotiation, restart
+    }
+}
+
+/// Takes a chip of the new families back from out-of-band mode (the
+/// firmware's or another system's): the receive path gated meanwhile, the
+/// FIFOs drained, the units stopped, the MAC the driver's.
+fn take_from_oob(regs: &Regs, chip: &Chip) {
+    let mac_ocp_modify = |addr: u32, clear: u16, set: u16| {
+        regs.write32(MAC_OCP, addr << 15);
+        let v = (regs.read32(MAC_OCP) as u16 & !clear) | set;
+        regs.write32(MAC_OCP, OCP_FLAG | addr << 15 | v as u32);
+    };
+    let fifo_ready = || justdrv::wait_until(50, || regs.read8(MCU) & LINK_LIST_RDY != 0);
+    regs.write32(MISC, regs.read32(MISC) | RXDV_GATED_EN);
+    if !chip.is_8125 {
+        justdrv::wait_until(50, || regs.read32(TX_CONFIG) & TXCFG_EMPTY != 0);
+    }
+    justdrv::wait_until(50, || regs.read8(MCU) & RXTX_EMPTY == RXTX_EMPTY);
+    regs.write8(CHIP_CMD, regs.read8(CHIP_CMD) & !(CMD_RX | CMD_TX));
+    justdrv::sleep_ms(1);
+    if regs.read8(MCU) & NOW_IS_OOB != 0 {
+        justdrv::info!("the card was out-of-band (left so by the firmware or another system): taken back");
+    }
+    regs.write8(MCU, regs.read8(MCU) & !NOW_IS_OOB);
+    mac_ocp_modify(0xE8DE, 1 << 14, 0);
+    if !fifo_ready() {
+        justdrv::warn!("the link list FIFO is not ready");
+    }
+    if chip.is_8125 {
+        for (addr, v) in [(0xC0AA, 0x07D0), (0xC0A6, 0x0150), (0xC01E, 0x5555)] {
+            regs.write32(MAC_OCP, OCP_FLAG | addr << 15 | v);
+        }
+    } else {
+        mac_ocp_modify(0xE8DE, 0, 1 << 15);
+    }
+    fifo_ready();
 }
 
 unsafe extern "C" fn send(ctx: *mut c_void, frame: *const u8, len: usize) -> Status {
@@ -301,9 +483,13 @@ unsafe extern "C" fn suspend(ctx: *mut c_void) -> Status {
 unsafe extern "C" fn resume(ctx: *mut c_void) -> Status {
     // SAFETY: the leaked Nic.
     let nic = unsafe { &*(ctx as *const Nic) };
+    if nic.chip.new {
+        take_from_oob(&nic.regs, &nic.chip);
+    }
     let st = reset(&nic.regs, nic.is_8125);
     if st == OK {
         nic.configure(&mut nic.rings.lock());
+        nic.phy_up();
         nic.paused.store(false, Ordering::Release);
         nic.unmask();
     }
@@ -328,7 +514,11 @@ fn probe(dev: &DeviceInfo) -> Status {
     let Some(regs) = Regs::find(dev, true, 256) else {
         return E_NODEV;
     };
-    let is_8125 = matches!(dev.device, 0x8125 | 0x3000);
+    let chip = Chip::identify(&regs, dev.device);
+    let is_8125 = chip.is_8125;
+    if chip.new {
+        take_from_oob(&regs, &chip);
+    }
     let st = reset(&regs, is_8125);
     if st != OK {
         return st;
@@ -353,10 +543,12 @@ fn probe(dev: &DeviceInfo) -> Status {
         iface: AtomicI32::new(-1),
         has_irq: AtomicBool::new(false),
         is_8125,
+        chip,
         mac,
         paused: AtomicBool::new(false),
     }));
     nic.configure(&mut nic.rings.lock());
+    nic.phy_up();
 
     let ctx = nic as *const Nic as *mut c_void;
     let desc: &'static NetDesc = Box::leak(Box::new(NetDesc { ctx, mac, _pad: [0; 2], mtu: 1500, send }));
@@ -374,7 +566,9 @@ fn probe(dev: &DeviceInfo) -> Status {
     justdrv::spawn("rtl8169-rx", poller, ctx);
     justdrv::power_hooks(dev.id, ctx, Some(suspend), resume);
     justdrv::info!(
-        "link {}, {}",
+        "{} (version {:#05x}), link {}, {}",
+        chip.name,
+        chip.xid,
         if nic.link_up() { "up" } else { "down" },
         if nic.has_irq.load(Ordering::Relaxed) { "interrupts" } else { "polling" }
     );

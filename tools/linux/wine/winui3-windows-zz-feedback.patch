@@ -1,0 +1,51 @@
+Paint.NET turns off the marks of touches on its windows, for which user32 had
+no functions.
+
+diff --git a/dlls/user32/misc.c b/dlls/user32/misc.c
+--- a/dlls/user32/misc.c
++++ b/dlls/user32/misc.c
+@@ -649,3 +649,23 @@
+     FIXME( "%p, %p, %p, %p: stub\n", p1, p2, p3, p4 );
+     return 0;
+ }
++
++/* The circles that Windows draws under a finger or a pen: there are none here,
++ * so what a window wants of them changes nothing. */
++BOOL WINAPI SetWindowFeedbackSetting( HWND hwnd, FEEDBACK_TYPE type, DWORD flags, UINT32 size, const void *setting )
++{
++    TRACE( "hwnd %p, type %u, flags %#lx, size %u, setting %p\n", hwnd, type, flags, size, setting );
++
++    if (flags || (setting && size != sizeof(BOOL)) || (!setting && size))
++    {
++        SetLastError( ERROR_INVALID_PARAMETER );
++        return FALSE;
++    }
++    return IsWindow( hwnd );
++}
++
++BOOL WINAPI GetWindowFeedbackSetting( HWND hwnd, FEEDBACK_TYPE type, DWORD flags, UINT32 *size, void *setting )
++{
++    TRACE( "hwnd %p, type %u, flags %#lx, size %p, setting %p\n", hwnd, type, flags, size, setting );
++    return FALSE; /* never set */
++}
+diff --git a/dlls/user32/user32.spec b/dlls/user32/user32.spec
+--- a/dlls/user32/user32.spec
++++ b/dlls/user32/user32.spec
+@@ -704,7 +704,7 @@
+ @ stdcall GetWindowDisplayAffinity(long ptr)
+ @ stdcall GetWindowDpiAwarenessContext(long)
+ @ stdcall GetWindowDpiHostingBehavior(long)
+-# @ stub GetWindowFeedbackSetting
++@ stdcall GetWindowFeedbackSetting(long long long ptr ptr)
+ @ stdcall GetWindowInfo(long ptr)
+ @ stdcall GetWindowLongA(long long)
+ @ stdcall -arch=win64 GetWindowLongPtrA(long long)
+@@ -1108,7 +1108,7 @@
+ # @ stub SetWindowCompositionTransition
+ @ stdcall SetWindowContextHelpId(long long)
+ @ stdcall SetWindowDisplayAffinity(long long)
+-# @ stub SetWindowFeedbackSetting
++@ stdcall SetWindowFeedbackSetting(long long long long ptr)
+ @ stdcall SetWindowLongA(long long long)
+ @ stdcall -arch=win64 SetWindowLongPtrA(long long long)
+ @ stdcall -arch=win64 SetWindowLongPtrW(long long long)

@@ -455,8 +455,16 @@ impl Ohci {
             let halted = match self.wait_queue(&pipe, timeout_ms) {
                 Ok(h) => h,
                 Err(e) => {
-                    self.abort(&pipe, dev);
-                    return Err(e);
+                    // The last packet may come until the queue is skipped:
+                    // its data is not sent again.
+                    pipe.write_ed0(dev.address.load(Ordering::Relaxed), dev.low_speed, true);
+                    justdrv::sleep_ms(2);
+                    if e != E_TIMEOUT || pipe.halted() || !pipe.idle() {
+                        self.abort(&pipe, dev);
+                        return Err(e);
+                    }
+                    pipe.write_ed0(dev.address.load(Ordering::Relaxed), dev.low_speed, false);
+                    false
                 }
             };
             let mut got = 0;

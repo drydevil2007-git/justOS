@@ -6,7 +6,6 @@
 use std::ffi::c_void;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::sync::Mutex;
 use std::time::Instant;
 
 #[repr(C)]
@@ -63,8 +62,6 @@ extern "C" {
     fn recvmsg(fd: i32, msg: *mut MsgHdr, flags: i32) -> isize;
     fn sendmsg(fd: i32, msg: *const MsgHdr, flags: i32) -> isize;
     fn getsockopt(fd: i32, level: i32, name: i32, val: *mut c_void, len: *mut u32) -> i32;
-    fn mmap(addr: *mut c_void, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut c_void;
-    fn munmap(addr: *mut c_void, len: usize) -> i32;
     fn memfd_create(name: *const u8, flags: u32) -> i32;
     fn poll(fds: *mut PollFd, n: u64, timeout: i32) -> i32;
     fn pipe2(fds: *mut i32, flags: i32) -> i32;
@@ -72,7 +69,9 @@ extern "C" {
     fn fstat(fd: i32, st: *mut Stat) -> i32;
     fn write(fd: i32, buf: *const c_void, n: usize) -> isize;
     fn read(fd: i32, buf: *mut c_void, n: usize) -> isize;
+    fn pread(fd: i32, buf: *mut c_void, n: usize, off: i64) -> isize;
     fn fcntl(fd: i32, cmd: i32, ...) -> i32;
+    fn kill(pid: i32, sig: i32) -> i32;
 }
 
 const SOL_SOCKET: i32 = 1;
@@ -81,15 +80,19 @@ const SO_PEERCRED: i32 = 17;
 const MSG_DONTWAIT: i32 = 0x40;
 const MSG_NOSIGNAL: i32 = 0x4000;
 const MSG_CMSG_CLOEXEC: i32 = 0x4000_0000;
-const PROT_READ: i32 = 1;
-const MAP_SHARED: i32 = 1;
 const MFD_CLOEXEC: u32 = 1;
 const O_CLOEXEC: i32 = 0o2000000;
 const O_NONBLOCK: i32 = 0o4000;
 pub const POLLIN: i16 = 1;
 const POLLOUT: i16 = 4;
+const POLLERR: i16 = 8;
+const POLLHUP: i16 = 16;
+const POLLNVAL: i16 = 32;
 const F_SETFL: i32 = 4;
 const EAGAIN: i32 = 11;
+
+/// Largest shared memory pool size read from a client (256 MiB).
+const MAX_SHM: u64 = 256 << 20;
 
 /// Most descriptors one message carries.
 const MAX_FDS: usize = 28;
@@ -97,7 +100,7 @@ const MAX_FDS: usize = 28;
 /// Reads what a socket has: the bytes go to `buf`, the descriptors to
 /// `fds`. Ok(false) when the other end closed it; nothing waiting is
 /// Ok(true) with nothing read.
-pub fn receive(fd: RawFd, buf: &mut Vec<u8>, fds: &mut Vec<OwnedFd>) -> io::Result<bool> {
+pub fn receive(fd: RawFd, buf: &mut Vec<u8>, fds: &mut Vec<OwnedFd>, max_buf: usize, max_fds: usize) -> io::Result<bool> {
     let mut data = [0u8; 4096];
     let mut control = [0u64; (16 + MAX_FDS * 4).div_ceil(8)];
     loop {
@@ -142,6 +145,9 @@ pub fn receive(fd: RawFd, buf: &mut Vec<u8>, fds: &mut Vec<OwnedFd>) -> io::Resu
             return Ok(false);
         }
         buf.extend_from_slice(&data[..n as usize]);
+        if buf.len() > max_buf || fds.len() > max_fds {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "input limit exceeded"));
+        }
         if (n as usize) < data.len() {
             return Ok(true);
         }
@@ -273,22 +279,41 @@ pub fn write_all(fd: RawFd, data: &[u8], ms: u64) -> bool {
     let end = uptime_ms() + ms;
     let mut at = 0;
     while at < data.len() {
-        let n = unsafe { write(fd, data[at..].as_ptr().cast(), data.len() - at) };
-        if n > 0 {
-            at += n as usize;
-            continue;
-        }
-        if n < 0 && io::Error::last_os_error().raw_os_error() != Some(EAGAIN) {
-            return false;
-        }
         let now = uptime_ms();
         if now >= end {
             return false;
         }
         let mut p = [PollFd { fd, events: POLLOUT, revents: 0 }];
         wait(&mut p, (end - now).min(1000) as i32);
+        if p[0].revents & (POLLERR | POLLHUP | POLLNVAL) != 0 {
+            return false;
+        }
+        if p[0].revents & POLLOUT == 0 {
+            continue;
+        }
+        let chunk = (data.len() - at).min(4096);
+        let n = unsafe { write(fd, data[at..].as_ptr().cast(), chunk) };
+        if n > 0 {
+            at += n as usize;
+            continue;
+        }
+        if n < 0 {
+            let err = io::Error::last_os_error().raw_os_error();
+            if err != Some(EAGAIN) && err != Some(4) {
+                return false;
+            }
+        }
     }
     true
+}
+
+/// Whether process `pid` still runs (0: not known, taken as running).
+pub fn alive(pid: u32) -> bool {
+    const ESRCH: i32 = 3;
+    if pid == 0 || unsafe { kill(pid as i32, 0) } == 0 {
+        return true;
+    }
+    io::Error::last_os_error().raw_os_error() != Some(ESRCH)
 }
 
 pub fn poke(fd: RawFd) {
@@ -316,63 +341,45 @@ fn size_of_fd(fd: RawFd) -> Option<u64> {
     (unsafe { fstat(fd, &mut st) } == 0).then_some(st.size.max(0) as u64)
 }
 
-/// A pool of shared memory a client draws into: its memfd, mapped (read
-/// only) as far as the file goes, again when it grows.
+/// A pool of shared memory a client draws into: read via `pread` on its
+/// memfd so a client that shrinks or truncates the file cannot raise
+/// `SIGBUS`.
 pub struct Shm {
     fd: OwnedFd,
-    map: Mutex<(usize, usize)>,
 }
 
 impl Shm {
     pub fn new(fd: OwnedFd) -> Shm {
-        let s = Shm { fd, map: Mutex::new((0, 0)) };
-        let _ = s.remap();
-        s
+        Shm { fd }
     }
 
-    /// Maps the file again if its size changed (it grew:
-    /// `wl_shm_pool.resize`): its size now.
+    /// Returns the file's current size, capped at [`MAX_SHM`].
     pub fn remap(&self) -> u64 {
-        let size = size_of_fd(self.fd.as_raw_fd()).unwrap_or(0) as usize;
-        let mut m = self.map.lock().unwrap_or_else(|e| e.into_inner());
-        if size == m.1 {
-            return size as u64;
-        }
-        if m.1 > 0 {
-            unsafe { munmap(m.0 as *mut c_void, m.1) };
-            *m = (0, 0);
-        }
-        if size == 0 {
-            return 0;
-        }
-        let p = unsafe { mmap(core::ptr::null_mut(), size, PROT_READ, MAP_SHARED, self.fd.as_raw_fd(), 0) };
-        if p as isize != -1 && !p.is_null() {
-            *m = (p as usize, size);
-        }
-        m.1 as u64
+        size_of_fd(self.fd.as_raw_fd()).unwrap_or(0).min(MAX_SHM)
     }
 
     /// Copies from offset `at` into `buf`, as far as the pool goes: the
     /// bytes copied. What is past the file's end now is left out, so a
     /// client that shrinks its file under us is no harm.
     pub fn read_at(&self, at: u64, buf: &mut [u8], limit: u64) -> usize {
-        let m = self.map.lock().unwrap_or_else(|e| e.into_inner());
-        let end = (m.1 as u64).min(limit);
-        if at >= end {
+        let end = limit.min(MAX_SHM);
+        if at >= end || buf.is_empty() {
             return 0;
         }
-        let n = buf.len().min((end - at) as usize);
-        unsafe { core::ptr::copy_nonoverlapping((m.0 as *const u8).add(at as usize), buf.as_mut_ptr(), n) };
-        n
-    }
-}
-
-impl Drop for Shm {
-    fn drop(&mut self) {
-        let m = self.map.get_mut().unwrap_or_else(|e| e.into_inner());
-        if m.1 > 0 {
-            unsafe { munmap(m.0 as *mut c_void, m.1) };
+        let want = buf.len().min((end - at) as usize);
+        let mut done = 0;
+        while done < want {
+            let Ok(off) = i64::try_from(at + done as u64) else { break };
+            let n = unsafe { pread(self.fd.as_raw_fd(), buf[done..].as_mut_ptr().cast(), want - done, off) };
+            if n > 0 {
+                done += n as usize;
+            } else if n < 0 && io::Error::last_os_error().raw_os_error() == Some(4) {
+                continue; // EINTR
+            } else {
+                break;
+            }
         }
+        done
     }
 }
 

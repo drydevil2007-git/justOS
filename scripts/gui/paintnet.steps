@@ -1,0 +1,32 @@
+# Paint.NET 5 (portable: .NET with it), which draws everything with
+# Direct2D's effects. What Direct2D and .NET say is kept in /home/pdn.log.
+# download pdn/ gh:paintdotnet/release:paint\.net\.[0-9.]+\.portable\.x64\.zip
+# download nethook.dll cc:scripts/gui/src/nethook.cs
+serial export WAYLAND_DISPLAY=
+serial export XDG_RUNTIME_DIR=
+serial export WINEDEBUG=-all
+serial cd sys:/usr/lib/wine
+serial ./wine64 wineboot --init
+wait 150
+serial export WAYLAND_DISPLAY=wayland-0
+serial export XDG_RUNTIME_DIR=/home/tmp
+serial export WINEDEBUG=err+all,fixme+all,warn+d2d,warn+dxgi,warn+d3d11,warn+d3d
+# What it throws, and what the control that draws calls (scripts/gui/src/nethook.cs).
+serial cd sys:/usr/bin
+serial ./sh -c "cd /usr/lib/wine && export DOTNET_STARTUP_HOOKS='Z:\home\nethook.dll' NETHOOK_OUT='Z:\home\nethook.txt'; ./wine64 'Z:\home\pdn\paintdotnet.exe' 2>/home/pdn.log; echo pdn-ended=$?" &
+wait 150
+shot paintnet
+serial ./sh -c "echo hooked; grep -v -E '^(method|type|  try|  [0-9a-f]+) ' /home/nethook.txt | cut -c1-600 | tail -n 700"
+wait 30
+serial ./sh -c "echo effects; grep -a -E '(warn|fixme|err):d2d' /home/pdn.log | sed 's/^[0-9a-f]*://; s/fixme/fxm/; s/hr 0x/hr :/g; s/0x[0-9A-Fa-f]*/P/g; s/00000[0-9A-Fa-f]*/P/g' | sort | uniq -c | sort -rn | head -n 120"
+wait 10
+serial ./sh -c "echo others; grep -a -v -E 'd2d|winediag|init_peb|:ver:' /home/pdn.log | sed 's/fixme/fxm/' | cut -c1-280 | tail -n 150"
+wait 10
+# What of DirectComposition and Direct2D its libraries name, and its own report.
+serial ./sh -c "echo names; cat /home/pdn/PaintDotNet.*.dll | grep -a -o -E 'DComposition[A-Za-z0-9]*|ID2D1[A-Za-z0-9]*|IDXGI[A-Za-z0-9]*|DwmExtend[A-Za-z]*|CreateSwapChainFor[A-Za-z]*' | sort | uniq -c | sort -rn | head -n 150"
+wait 20
+serial ./sh -c "echo reports; find /home -path '*paint.net*' -name '*.txt' -o -path '*paint.net*' -name '*.log' | head; find /home -name 'pdncrash*' -exec head -c 6000 {} \;"
+wait 20
+shot paintnet2
+serial shutdown
+wait 30

@@ -22,7 +22,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 justdrv::driver! {
     name: "usbhid",
-    version: "1.0.0",
+    version: "1.1.0",
     probe: probe,
     remove: remove,
 }
@@ -112,6 +112,9 @@ impl Hid {
             if r.wheel != 0 {
                 // HID wheels count up away from the user; screens scroll down.
                 justdrv::input_event(dev, INPUT_REL, AXIS_WHEEL, -r.wheel);
+            }
+            if r.hwheel != 0 {
+                justdrv::input_event(dev, INPUT_REL, justdrv::AXIS_HWHEEL, r.hwheel);
             }
             if let Some(x) = r.abs_x {
                 justdrv::input_event(dev, INPUT_ABS, AXIS_X, x);
@@ -242,9 +245,12 @@ fn probe(dev: &DeviceInfo) -> Status {
         h.stopped.store(true, Ordering::Release);
     }
     DEVICES.lock().push((dev.id, ctx as usize));
+    // A tip switch on the digitizer page: a finger or a pen on a screen.
+    let touch = h.fields.iter().any(|f| f.page == hid::PAGE_DIGITIZER && f.usages.iter().any(|&u| u & 0xFFFF == hid::USAGE_TIP_SWITCH as u32));
     let what = match (h.keyboard, pointer, absolute) {
         (true, true, _) => "keyboard and pointer",
         (true, false, _) => "keyboard",
+        (false, _, true) if touch => "touch screen",
         (false, _, true) => "tablet",
         (false, _, false) => "mouse",
     };

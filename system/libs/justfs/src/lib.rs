@@ -27,6 +27,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+mod recover;
 mod volume;
 pub use volume::*;
 
@@ -38,6 +39,12 @@ pub const NODES_PER_BLOCK: usize = BLOCK_SIZE / NODE_SIZE;
 pub const DIRECT_EXTENTS: usize = 11;
 pub const INDIRECT_EXTENTS: usize = BLOCK_SIZE / 8;
 pub const MAX_EXTENTS: usize = DIRECT_EXTENTS + INDIRECT_EXTENTS;
+/// Where the superblock keeps whether the volume was closed cleanly: 0 for
+/// a volume made before the mark existed, [`OPEN`], or [`CLEAN`]. An older
+/// system writes 0 there, so it is never taken for clean.
+const STATE_AT: usize = 104;
+const OPEN: u8 = 2;
+const CLEAN: u8 = 1;
 pub const DIRENT_SIZE: usize = 64;
 /// The longest name, in bytes (as Linux's NAME_MAX; Windows programs, run
 /// through Wine, use long ones).
@@ -382,6 +389,12 @@ pub struct Fs<D: BlockDevice> {
     alloc_hint: u64,
     /// No free node below this one (so a search for one starts here).
     node_hint: NodeId,
+    /// The superblock on the disk says the volume was closed cleanly: the
+    /// bitmap can be trusted, and nothing was changed since.
+    clean: bool,
+    /// The in-memory bitmap was rebuilt after an unclean mount and has not
+    /// been written back to the disk yet.
+    bitmap_dirty: bool,
     clock: &'static dyn Clock,
 }
 
@@ -431,7 +444,7 @@ impl<D: BlockDevice> Fs<D> {
         for b in block_count..(bitmap.len() as u64 * 8) {
             bitmap[(b / 8) as usize] |= 1 << (b % 8);
         }
-        let mut fs = Fs { dev, sb, bitmap, alloc_hint: data_start as u64, node_hint: 2, clock };
+        let mut fs = Fs { dev, sb, bitmap, alloc_hint: data_start as u64, node_hint: 2, clean: true, bitmap_dirty: false, clock };
         for i in 0..bitmap_blocks as u64 {
             fs.write_bitmap_block(i)?;
         }
@@ -448,7 +461,15 @@ impl<D: BlockDevice> Fs<D> {
         let mut b = [0u8; BLOCK_SIZE];
         dev.read_block(0, &mut b)?;
         let sb = Superblock::decode(&b)?;
-        if sb.block_count > dev.block_count() || sb.data_start as u64 >= sb.block_count {
+        let state = b[STATE_AT];
+        if sb.block_count > dev.block_count()
+            || sb.data_start as u64 >= sb.block_count
+            || (sb.bitmap_blocks as u64) < sb.block_count.div_ceil(BLOCK_SIZE as u64 * 8)
+            || !sb.bitmap_start.checked_add(sb.bitmap_blocks).is_some_and(|e| e <= sb.data_start)
+            || !sb.nodes_start.checked_add(sb.nodes_blocks).is_some_and(|e| e <= sb.data_start)
+            || sb.node_count < 2
+            || sb.node_count.div_ceil(NODES_PER_BLOCK as u32) > sb.nodes_blocks
+        {
             return Err(Error::Corrupt);
         }
         let mut bitmap = vec![0u8; sb.bitmap_blocks as usize * BLOCK_SIZE];
@@ -461,7 +482,13 @@ impl<D: BlockDevice> Fs<D> {
         // The bitmap is the truth; the counter may be stale after a crash.
         let used: u64 = bitmap.iter().map(|b| b.count_ones() as u64).sum();
         sb.free_blocks = (bitmap.len() as u64 * 8).saturating_sub(used);
-        Ok(Fs { dev, sb, bitmap, alloc_hint, node_hint: 2, clock })
+        let clean = state == CLEAN;
+        let mut fs = Fs { dev, sb, bitmap, alloc_hint, node_hint: 2, clean, bitmap_dirty: false, clock };
+        if !clean {
+            // Not closed cleanly: the bitmap may not agree with the nodes.
+            fs.rebuild_bitmap()?;
+        }
+        Ok(fs)
     }
 
     /// Does the block hold a JustFS superblock?
@@ -498,9 +525,22 @@ impl<D: BlockDevice> Fs<D> {
     }
 
     pub fn sync(&mut self) -> Result<()> {
-        if !self.read_only() {
-            self.write_superblock()?;
+        if self.read_only() {
+            return self.dev.flush();
         }
+        self.flush_bitmap()?;
+        if !self.clean {
+            // The volume is closed cleanly only once everything written is
+            // on the disk: the mark goes after a flush, not with the rest.
+            self.dev.flush()?;
+            self.clean = true;
+            let done = self.write_superblock().and_then(|_| self.dev.flush());
+            if done.is_err() {
+                self.clean = false;
+            }
+            return done;
+        }
+        self.write_superblock()?;
         self.dev.flush()
     }
 
@@ -509,17 +549,17 @@ impl<D: BlockDevice> Fs<D> {
     /// durable, without holding the file system meanwhile.
     pub fn write_back(&mut self) -> Result<()> {
         if !self.read_only() {
+            self.flush_bitmap()?;
             self.write_superblock()?;
         }
         self.dev.write_back()
     }
 
-    fn check_writable(&self) -> Result<()> {
+    fn check_writable(&mut self) -> Result<()> {
         if self.read_only() {
-            Err(Error::ReadOnly)
-        } else {
-            Ok(())
+            return Err(Error::ReadOnly);
         }
+        self.mark_open()
     }
 
     // ------------------------------------------------------------------
@@ -528,6 +568,7 @@ impl<D: BlockDevice> Fs<D> {
     fn write_superblock(&mut self) -> Result<()> {
         let mut b = [0u8; BLOCK_SIZE];
         self.sb.encode(&mut b);
+        b[STATE_AT] = if self.clean { CLEAN } else { OPEN };
         self.dev.write_block(0, &b)
     }
 
@@ -721,6 +762,9 @@ impl<D: BlockDevice> Fs<D> {
 
     fn load_extents(&mut self, node: &Node) -> Result<Vec<Extent>> {
         let n = node.extent_count as usize;
+        if n > MAX_EXTENTS {
+            return Err(Error::Corrupt);
+        }
         let mut out = Vec::with_capacity(n);
         out.extend_from_slice(&node.extents[..n.min(DIRECT_EXTENTS)]);
         if n > DIRECT_EXTENTS {
@@ -806,7 +850,7 @@ impl<D: BlockDevice> Fs<D> {
                         // ones, if the free space allows, and goes on.
                         self.set_used(run.start as u64, run.len as u64, false)?;
                         have -= run.len as u64;
-                        if self.compact(extents)? {
+                        if self.compact(id, node, extents)? {
                             continue;
                         }
                         failed = Some(Error::TooFragmented);
@@ -841,7 +885,7 @@ impl<D: BlockDevice> Fs<D> {
     /// Copies the blocks of a file that has run out of extents into new
     /// ones, half as many at most, and frees the old ones. False (nothing
     /// changed) if the free space is too scattered or too small for that.
-    fn compact(&mut self, extents: &mut Vec<Extent>) -> Result<bool> {
+    fn compact(&mut self, id: NodeId, node: &mut Node, extents: &mut Vec<Extent>) -> Result<bool> {
         let blocks = Self::blocks_of(extents);
         let mut runs: Vec<Extent> = Vec::new();
         let mut got = 0;
@@ -888,10 +932,16 @@ impl<D: BlockDevice> Fs<D> {
             self.dev.read_block(from, &mut b)?;
             self.dev.write_block(to, &b)?;
         }
-        for e in extents.iter() {
+        let old = core::mem::replace(extents, runs);
+        let old_indirect = if extents.len() <= DIRECT_EXTENTS { core::mem::take(&mut node.indirect) } else { 0 };
+        self.store_extents(node, extents)?;
+        self.write_node(id, node)?;
+        if old_indirect != 0 {
+            self.set_used(old_indirect as u64, 1, false)?;
+        }
+        for e in &old {
             self.set_used(e.start as u64, e.len as u64, false)?;
         }
-        *extents = runs;
         Ok(true)
     }
 
@@ -947,7 +997,7 @@ impl<D: BlockDevice> Fs<D> {
     }
 
     fn write_node_data(&mut self, id: NodeId, node: &mut Node, offset: u64, data: &[u8]) -> Result<()> {
-        let end = offset + data.len() as u64;
+        let end = offset.checked_add(data.len() as u64).ok_or(Error::NoSpace)?;
         let mut extents = self.load_extents(node)?;
         let need = end.div_ceil(BLOCK_SIZE as u64);
         if need > Self::blocks_of(&extents) {
@@ -1016,7 +1066,7 @@ impl<D: BlockDevice> Fs<D> {
             self.resize_blocks(id, &mut node, &mut extents, blocks)?;
             // Clear the tail of the last block so a later grow reads zeros.
             if !size.is_multiple_of(BLOCK_SIZE as u64) {
-                let end = blocks * BLOCK_SIZE as u64;
+                let end = blocks.checked_mul(BLOCK_SIZE as u64).ok_or(Error::NoSpace)?;
                 self.zero_range(&extents, size, end)?;
             }
         }
@@ -1224,8 +1274,7 @@ impl<D: BlockDevice> Fs<D> {
         Ok((self.lookup(dir)?, name))
     }
 
-    fn dir_insert(&mut self, dir: NodeId, name: &str, id: NodeId, kind: Kind) -> Result<()> {
-        let mut node = self.node(dir)?;
+    fn dir_entry_bytes(name: &str, id: NodeId, kind: Kind) -> Result<Vec<u8>> {
         let name = name.as_bytes();
         if name.len() > MAX_NAME {
             return Err(Error::NameTooLong);
@@ -1242,6 +1291,13 @@ impl<D: BlockDevice> Fs<D> {
             put32(&mut entry, at, CONT);
             entry[at + 4..at + 4 + part.len()].copy_from_slice(part);
         }
+        Ok(entry)
+    }
+
+    fn dir_insert(&mut self, dir: NodeId, name: &str, id: NodeId, kind: Kind) -> Result<usize> {
+        let mut node = self.node(dir)?;
+        let entry = Self::dir_entry_bytes(name, id, kind)?;
+        let need = entry.len() / DIRENT_SIZE;
         // The first run of free slots long enough, else the end (with the
         // free slots there).
         let mut run = 0;
@@ -1253,11 +1309,12 @@ impl<D: BlockDevice> Fs<D> {
             Some(last) => last + 1 - need,
             None => node.size as usize / DIRENT_SIZE - run,
         };
-        self.write_node_data(dir, &mut node, (slot * DIRENT_SIZE) as u64, &entry)
+        self.write_node_data(dir, &mut node, (slot * DIRENT_SIZE) as u64, &entry)?;
+        Ok(slot)
     }
 
-    fn dir_remove(&mut self, dir: NodeId, id: NodeId) -> Result<()> {
-        let mut node = self.node(dir)?;
+    fn dir_slot(&mut self, dir: NodeId, id: NodeId) -> Result<(usize, usize)> {
+        let node = self.node(dir)?;
         let mut len = 0;
         let slot = self
             .scan_dir(&node, |e| {
@@ -1268,8 +1325,18 @@ impl<D: BlockDevice> Fs<D> {
                 hit
             })?
             .ok_or(Error::NotFound)?;
+        Ok((slot, len))
+    }
+
+    fn dir_clear(&mut self, dir: NodeId, slot: usize, len: usize) -> Result<()> {
+        let mut node = self.node(dir)?;
         let zero = vec![0u8; slots_for(len) * DIRENT_SIZE];
         self.write_node_data(dir, &mut node, (slot * DIRENT_SIZE) as u64, &zero)
+    }
+
+    fn dir_remove(&mut self, dir: NodeId, id: NodeId) -> Result<()> {
+        let (slot, len) = self.dir_slot(dir, id)?;
+        self.dir_clear(dir, slot, len)
     }
 
     /// Creates an empty file or directory in `dir`.
@@ -1337,12 +1404,21 @@ impl<D: BlockDevice> Fs<D> {
         if node.is_dir() && !self.dir_empty(id)? {
             return Err(Error::NotEmpty);
         }
-        let mut extents = self.load_extents(&node)?;
-        self.resize_blocks(id, &mut node, &mut extents, 0)?;
+        let extents = self.load_extents(&node)?;
+        let indirect = node.indirect;
         self.dir_remove(dir, id)?;
         node.kind = Kind::Free;
         node.size = 0;
+        node.extent_count = 0;
+        node.indirect = 0;
+        node.extents = [Extent::default(); DIRECT_EXTENTS];
         self.write_node(id, &node)?;
+        if indirect != 0 {
+            self.set_used(indirect as u64, 1, false)?;
+        }
+        for e in &extents {
+            self.set_used(e.start as u64, e.len as u64, false)?;
+        }
         self.freed_node(id);
         Ok(())
     }
@@ -1369,10 +1445,22 @@ impl<D: BlockDevice> Fs<D> {
             up = self.node(up)?.parent;
         }
         let mut node = self.node(id)?;
-        self.dir_remove(dir, id)?;
-        self.dir_insert(new_dir, new_name, id, node.kind)?;
+        let (old_slot, old_len) = self.dir_slot(dir, id)?;
+        if dir == new_dir && same_name(name, new_name) {
+            if name == new_name {
+                return Ok(());
+            }
+            let entry = Self::dir_entry_bytes(new_name, id, node.kind)?;
+            let mut dnode = self.node(dir)?;
+            return self.write_node_data(dir, &mut dnode, (old_slot * DIRENT_SIZE) as u64, &entry);
+        }
+        let new_slot = self.dir_insert(new_dir, new_name, id, node.kind)?;
         node.parent = new_dir;
-        self.write_node(id, &node)
+        if let Err(e) = self.write_node(id, &node) {
+            let _ = self.dir_clear(new_dir, new_slot, new_name.len());
+            return Err(e);
+        }
+        self.dir_clear(dir, old_slot, old_len)
     }
 
     pub fn set_flags(&mut self, id: NodeId, flags: u8) -> Result<()> {
@@ -1855,5 +1943,29 @@ mod tests {
         assert_eq!(fs.read_file("x/y/g").unwrap(), b"data");
         assert_eq!(fs.lookup("x/f"), Err(Error::NotFound));
         assert_eq!(fs.superblock().label, "Test");
+    }
+
+    #[test]
+    fn failed_rename_preserves_source_and_case_only_rename() {
+        let mut fs = fs(64);
+        fs.create_dirs("a/b").unwrap();
+        fs.write_file("a/keep", b"precious").unwrap();
+        let a = fs.lookup("a").unwrap();
+        let b = fs.lookup("a/b").unwrap();
+        // Same-directory case-only rename does not duplicate or fail.
+        fs.rename(a, "keep", a, "KEEP").unwrap();
+        let entries: Vec<String> = fs.read_dir(a).unwrap().into_iter().map(|e| e.name).collect();
+        assert_eq!(entries.iter().filter(|n| n.eq_ignore_ascii_case("keep")).count(), 1);
+        assert!(entries.contains(&String::from("KEEP")));
+        // Fill all remaining free blocks so moving into an empty directory `b`
+        // (which has 0 allocated blocks) fails with NoSpace.
+        let free_blocks = fs.superblock().free_blocks as usize;
+        fs.write_file("filler", &vec![1u8; free_blocks * BLOCK_SIZE]).unwrap();
+        assert_eq!(fs.superblock().free_blocks, 0);
+        assert_eq!(fs.rename(a, "KEEP", b, "moved"), Err(Error::NoSpace));
+        // Source entry and its data are still intact.
+        assert_eq!(fs.read_file("a/KEEP").unwrap(), b"precious");
+        assert_eq!(fs.lookup("a/b/moved"), Err(Error::NotFound));
+        assert_eq!(fs.check().unwrap(), 0);
     }
 }

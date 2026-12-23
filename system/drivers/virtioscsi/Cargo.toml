@@ -1,0 +1,21 @@
+[package]
+name = "virtioscsi"
+description = "justOS driver: virtio SCSI controllers"
+version = "1.0.0"
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "virtioscsi"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+justdrv.workspace = true
+justvirtio.workspace = true
+justscsi.workspace = true
+
+[lints]
+workspace = true

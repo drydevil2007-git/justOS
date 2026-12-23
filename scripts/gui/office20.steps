@@ -1,0 +1,31 @@
+# Office's windows on the desktop: Word, Excel and PowerPoint, on a disk
+# where Office is installed with shared computer activation
+# (office19.steps, KEEP=<disk>). Their edges and corners: in front,
+# behind another window, maximised.
+wait 40
+serial export WAYLAND_DISPLAY=wayland-0
+serial export XDG_RUNTIME_DIR=/home/tmp
+serial export WINEDEBUG=-all
+serial cd sys:/usr/lib/wine
+serial ./wine64 "C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE" &
+wait 150
+shot word1
+key esc
+wait 30
+shot word2
+serial ./wine64 "C:\Program Files\Microsoft Office\root\Office16\EXCEL.EXE" &
+wait 150
+shot excel1
+key esc
+wait 30
+shot excel2
+serial ./wine64 "C:\Program Files\Microsoft Office\root\Office16\POWERPNT.EXE" &
+wait 150
+shot ppt1
+key esc
+wait 30
+shot ppt2
+serial ./wine64 tasklist
+wait 20
+serial shutdown
+wait 30

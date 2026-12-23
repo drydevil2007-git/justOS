@@ -447,6 +447,81 @@ fn two_fingers_scroll() {
 }
 
 #[test]
+fn two_fingers_scroll_sideways() {
+    let mut g = Gestures::new((100_000, 60_000));
+    let mut frames = Vec::new();
+    for k in 0..=10 {
+        let x = 50_000 - k * 1000;
+        frames.push((k as u64 * 10, touch(&[(0, x, 20_000), (1, x, 35_000)])));
+    }
+    frames.push((200, touch(&[])));
+    let ev = run(&mut g, &frames);
+    // Fingers 10 mm to the left: the page follows them, four notches right.
+    let cols: i32 = ev.iter().map(|e| if let Event::HWheel(w) = e { *w } else { 0 }).sum();
+    assert_eq!(cols, 4);
+    assert!(ev.iter().all(|e| matches!(e, Event::HWheel(_))), "no vertical scroll, no clicks: {ev:?}");
+}
+
+#[test]
+fn a_slanted_scroll_stays_on_its_axis() {
+    // 20 mm down, drifting 8 mm sideways: no sideways columns.
+    let slant = |dx: i32, dy: i32| {
+        let mut g = Gestures::new((100_000, 60_000));
+        let mut frames = Vec::new();
+        for k in 0..=20 {
+            let (x, y) = (40_000 + k * dx, 20_000 + k * dy);
+            frames.push((k as u64 * 10, touch(&[(0, x, y), (1, x + 15_000, y)])));
+        }
+        frames.push((300, touch(&[])));
+        let ev = run(&mut g, &frames);
+        (ev.iter().any(|e| matches!(e, Event::Wheel(_))), ev.iter().any(|e| matches!(e, Event::HWheel(_))))
+    };
+    assert_eq!(slant(400, 1000), (true, false));
+    assert_eq!(slant(1000, -400), (false, true));
+    // A real diagonal goes both ways.
+    assert_eq!(slant(800, 1000), (true, true));
+}
+
+#[test]
+fn a_tap_then_a_scroll_is_no_drag() {
+    let mut g = Gestures::new((100_000, 60_000));
+    let mut frames = vec![
+        (0, touch(&[(0, 50_000, 30_000)])),
+        (50, touch(&[])),
+        // Within the time of a drag; the second finger comes a frame later.
+        (120, touch(&[(1, 40_000, 20_000)])),
+    ];
+    for k in 0..=10 {
+        let y = 20_000 + k * 1000;
+        frames.push((130 + k as u64 * 10, touch(&[(1, 40_000, y), (2, 55_000, y)])));
+    }
+    frames.push((400, touch(&[])));
+    let ev = run(&mut g, &frames);
+    assert_eq!(&ev[..2], [Event::Button(0, true), Event::Button(0, false)]);
+    assert!(ev[2..].iter().all(|e| matches!(e, Event::Wheel(_))), "{ev:?}");
+    assert_eq!(ev[2..].len(), 4);
+}
+
+#[test]
+fn the_last_finger_of_a_scroll_moves_nothing() {
+    let mut g = Gestures::new((100_000, 60_000));
+    let mut frames = Vec::new();
+    for k in 0..=10 {
+        let y = 20_000 + k * 1000;
+        frames.push((k as u64 * 10, touch(&[(0, 40_000, y), (1, 55_000, y)])));
+    }
+    // One finger lifts first, the other still slides a little.
+    for k in 0..3 {
+        frames.push((110 + k * 10, touch(&[(0, 40_000, 30_500 + k as i32 * 500)])));
+    }
+    let ev = run(&mut g, &frames);
+    assert!(!ev.iter().any(|e| matches!(e, Event::Move(..))), "{ev:?}");
+    // It takes the pointer when it goes on.
+    let ev = run(&mut g, &[(300, touch(&[(0, 42_000, 32_000)])), (310, touch(&[(0, 46_000, 32_000)]))]);
+    assert!(ev.iter().any(|e| matches!(e, Event::Move(x, _) if *x > 0)), "{ev:?}");
+}
+
+#[test]
 fn three_fingers_swipe() {
     let mut g = Gestures::new((100_000, 60_000));
     let mut frames = Vec::new();

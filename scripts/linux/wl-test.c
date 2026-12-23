@@ -220,7 +220,7 @@ static void p_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t t,
     if (button == 0x111 && !popup) open_popup(200, 150);
 }
 static void p_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis, wl_fixed_t v) {
-    printf("wl: scroll %d\n", wl_fixed_to_int(v));
+    printf("wl: %s %d\n", axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL ? "hscroll" : "scroll", wl_fixed_to_int(v));
 }
 static const struct wl_pointer_listener pointer_listener = {p_enter, p_leave, p_motion, p_button, p_axis, noop, noop, noop, noop};
 

@@ -115,6 +115,11 @@ pub trait Host: Send + Sync + 'static {
     fn iso_start(&self, _dev: Handle, _endpoint: u8, _report: UsbReport, _ctx: *mut c_void) -> Status {
         justdrv::E_UNSUPPORTED
     }
+    /// Starts streaming an isochronous OUT endpoint (see `UsbInterface`);
+    /// `poll_stop` stops it.
+    fn iso_out_start(&self, _dev: Handle, _endpoint: u8, _fill: UsbIsoFill, _ctx: *mut c_void) -> Status {
+        justdrv::E_UNSUPPORTED
+    }
     /// The device is gone: free everything the controller holds for it.
     fn remove_device(&self, dev: Handle);
     /// The controller can follow the machine into sleep: [`Host::stop`] and
@@ -218,6 +223,7 @@ trait BusOps: Sync {
     fn clear_halt(&self, dev: Handle, endpoint: u8) -> Status;
     fn set_alternate(&self, dev: Handle, config: &[u8], iface: u8, alt: u8) -> Status;
     fn iso_start(&self, dev: Handle, endpoint: u8, report: UsbReport, ctx: *mut c_void) -> Status;
+    fn iso_out_start(&self, dev: Handle, endpoint: u8, fill: UsbIsoFill, ctx: *mut c_void) -> Status;
 }
 
 impl<H: Host> BusOps for Bus<H> {
@@ -263,6 +269,10 @@ impl<H: Host> BusOps for Bus<H> {
 
     fn iso_start(&self, dev: Handle, endpoint: u8, report: UsbReport, ctx: *mut c_void) -> Status {
         self.host.iso_start(dev, endpoint, report, ctx)
+    }
+
+    fn iso_out_start(&self, dev: Handle, endpoint: u8, fill: UsbIsoFill, ctx: *mut c_void) -> Status {
+        self.host.iso_out_start(dev, endpoint, fill, ctx)
     }
 }
 
@@ -732,6 +742,7 @@ impl<H: Host> Bus<H> {
                 clear_halt: tramp_clear_halt,
                 set_alternate: tramp_set_alternate,
                 iso_start: tramp_iso_start,
+                iso_out_start: tramp_iso_out_start,
             }));
             let mut di = self.device_info(&desc, Some(&i), &location, parent_kernel, iface as *const UsbInterface as u64);
             di.location = (h << 8) | i.number as u32;
@@ -898,6 +909,11 @@ unsafe extern "C" fn tramp_set_alternate(c: *mut c_void, iface: u8, alt: u8) -> 
 unsafe extern "C" fn tramp_iso_start(c: *mut c_void, endpoint: u8, report: UsbReport, cb: *mut c_void) -> Status {
     let Some(c) = ctx(c) else { return E_GONE };
     c.bus.iso_start(c.dev, endpoint, report, cb)
+}
+
+unsafe extern "C" fn tramp_iso_out_start(c: *mut c_void, endpoint: u8, fill: UsbIsoFill, cb: *mut c_void) -> Status {
+    let Some(c) = ctx(c) else { return E_GONE };
+    c.bus.iso_out_start(c.dev, endpoint, fill, cb)
 }
 
 // ----------------------------------------------------------------------------

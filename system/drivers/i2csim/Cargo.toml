@@ -1,0 +1,19 @@
+[package]
+name = "i2csim"
+description = "justOS test driver: a simulated I2C touchpad behind QEMU's edu device"
+version = "1.0.0"
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "i2csim"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+justdrv.workspace = true
+
+[lints]
+workspace = true

@@ -141,6 +141,10 @@ pub fn event(code: u8, p: &[u8]) {
             if known && p[9] == 1 {
                 c.push(0x00); // become the central
                 let _ = command(0x0409, &c);
+            } else if known && (p[9] == 0 || p[9] == 2) {
+                // The headset's SCO link (HFP): CVSD.
+                c.extend_from_slice(&super::hfp::accept_params());
+                let _ = command(0x0429, &c);
             } else {
                 c.push(0x0F); // unacceptable address
                 let _ = command(0x040A, &c);
@@ -394,7 +398,10 @@ fn pair_audio(d: &Device, handle: u16) -> Result<(), String> {
             dev.kind = Kind::Audio;
         }
         super::save();
-        a2dp::connect(handle)
+        a2dp::connect(handle).inspect(|_| {
+            super::avrcp::connect(handle);
+            super::hfp::connect(handle);
+        })
     });
     if r.is_err() {
         drop_link(handle);
@@ -406,7 +413,10 @@ fn pair_audio(d: &Device, handle: u16) -> Result<(), String> {
 pub fn connect(d: &Device) -> Result<(), String> {
     let handle = link(d)?;
     let r = if d.audio {
-        secure(handle, false).and_then(|_| a2dp::connect(handle))
+        secure(handle, false).and_then(|_| a2dp::connect(handle)).inspect(|_| {
+            super::avrcp::connect(handle);
+            super::hfp::connect(handle);
+        })
     } else {
         secure(handle, false).and_then(|_| start_hid(handle, &d.report_map, d.kind))
     };

@@ -101,34 +101,59 @@ impl<D: BlockDevice> NtfsFs<D> {
 
     /// Whether the journal is empty or says the volume is clean.
     fn log_clean(&mut self, log: &Data) -> bool {
-        let mut page = vec![0u8; 4096];
-        if self.read_data(u64::MAX, log, 0, &mut page).is_err() {
+        let mut head = vec![0u8; 4096];
+        if self.read_data(u64::MAX, log, 0, &mut head).ok() != Some(head.len()) {
             return false;
         }
-        if page.iter().all(|&b| b == 0xFF) {
+        let size = if &head[..4] == b"RSTR" {
+            let s = le32(&head, 0x10) as usize;
+            if (512..=65536).contains(&s) && s.is_power_of_two() {
+                s
+            } else {
+                4096
+            }
+        } else {
+            4096
+        };
+        let mut p0 = if size == head.len() {
+            head
+        } else {
+            let mut b = vec![0u8; size];
+            if self.read_data(u64::MAX, log, 0, &mut b).ok() != Some(size) {
+                return false;
+            }
+            b
+        };
+        let mut p1 = vec![0u8; size];
+        if self.read_data(u64::MAX, log, size as u64, &mut p1).ok() != Some(size) {
+            return false;
+        }
+        if p0.iter().all(|&b| b == 0xFF) && p1.iter().all(|&b| b == 0xFF) {
             return true;
         }
-        if &page[..4] != b"RSTR" {
-            return false;
-        }
-        let size = le32(&page, 0x10) as usize;
-        if size != page.len() {
-            if !(512..=65536).contains(&size) || !size.is_power_of_two() {
-                return false;
+        let parse = |page: &mut [u8]| -> Option<(u64, bool)> {
+            fixup(page, b"RSTR").ok()?;
+            let ra = le16(page, 0x18) as usize;
+            if ra + 0x10 > page.len() {
+                return None;
             }
-            page = vec![0u8; size];
-            if self.read_data(u64::MAX, log, 0, &mut page).is_err() {
-                return false;
+            let lsn = le64(page, ra);
+            let clean = le16(page, ra + 0x0C) == 0xFFFF || le16(page, ra + 0x0E) & 2 != 0;
+            Some((lsn, clean))
+        };
+        match (parse(&mut p0), parse(&mut p1)) {
+            (Some((l0, c0)), Some((l1, c1))) => {
+                if l1 > l0 {
+                    c1
+                } else if l0 > l1 {
+                    c0
+                } else {
+                    c0 && c1
+                }
             }
+            (Some((_, c)), None) | (None, Some((_, c))) => c,
+            (None, None) => false,
         }
-        if fixup(&mut page, b"RSTR").is_err() {
-            return false;
-        }
-        let ra = le16(&page, 0x18) as usize;
-        if ra + 0x10 > page.len() {
-            return false;
-        }
-        le16(&page, ra + 0x0C) == 0xFFFF || le16(&page, ra + 0x0E) & 2 != 0
     }
 
     fn rw(&mut self) -> Result<&mut Rw> {
@@ -678,6 +703,7 @@ impl<D: BlockDevice> NtfsFs<D> {
         }
         let end = off.checked_add(buf.len() as u64).ok_or(Error::NoSpace)?;
         let size = truncate.unwrap_or(a.size.max(end));
+        let mut gone_clusters: Vec<Run> = Vec::new();
         if let Some(mut v) = a.resident.clone() {
             if size > usize::MAX as u64 / 2 {
                 return Err(Error::NoSpace);
@@ -723,13 +749,16 @@ impl<D: BlockDevice> NtfsFs<D> {
                 self.free_clusters(&taken)?;
                 return Err(e);
             }
-            self.free_clusters(&gone)?;
+            gone_clusters = gone;
         } else {
             let mut runs = a.runs.clone();
             let have = runs.last().map_or(0, |r| r.vcn + r.len);
             let need = size.div_ceil(cs);
-            if need > have || truncate.is_some() {
+            if need > have {
                 self.resize_runs(&mut runs, need)?;
+            } else if need < have && truncate.is_some() {
+                gone_clusters = stored_in(&runs, need, have - need);
+                cut_runs(&mut runs, need);
             }
             let clusters = runs.last().map_or(0, |r| r.vcn + r.len);
             let d = Data { runs: runs.clone(), size, init: a.init, ..Data::default() };
@@ -743,12 +772,17 @@ impl<D: BlockDevice> NtfsFs<D> {
             }
             let mut na = nonresident(AT_DATA, &[], &runs, clusters, cs, size, init);
             if let Err(e) = self.fit_data(n, holder, &mut rec, at, &mut na) {
-                self.resize_runs(&mut runs, have)?;
+                if need > have {
+                    self.resize_runs(&mut runs, have)?;
+                }
                 return Err(e);
             }
         }
         touch(&mut rec, now);
         self.put_record(holder, &rec)?;
+        if !gone_clusters.is_empty() {
+            self.free_clusters(&gone_clusters)?;
+        }
         if holder != n {
             let mut base = self.base_record(n)?;
             touch(&mut base, now);
@@ -1060,12 +1094,14 @@ impl<D: BlockDevice> NtfsFs<D> {
                     if len == 0 {
                         break;
                     }
-                    if le32(&rec, at) == AT_FILE_NAME {
+                    if le32(&rec, at) == AT_FILE_NAME && at + 0x16 <= rec.len() && rec[at + 8] == 0 {
                         let v = at + le16(&rec, at + 0x14) as usize;
-                        put64(&mut rec, v + 0x28, alloc);
-                        put64(&mut rec, v + 0x30, size);
-                        by_dir.entry(le64(&rec, v) & REF_MASK).or_default().push((n, alloc, size));
-                        changed = true;
+                        if v + 0x38 <= rec.len() {
+                            put64(&mut rec, v + 0x28, alloc);
+                            put64(&mut rec, v + 0x30, size);
+                            by_dir.entry(le64(&rec, v) & REF_MASK).or_default().push((n, alloc, size));
+                            changed = true;
+                        }
                     }
                     at += len;
                 }
@@ -1178,10 +1214,10 @@ impl<D: BlockDevice> NtfsFs<D> {
         if others + small_attr.len() <= rs {
             // All in the record: no blocks.
             let mut a = small_attr;
-            if let Some((at, len)) = alloc_at {
-                let old = parse_attr(&rec[at..at + len])?;
-                self.free_clusters(&old.runs)?;
-            }
+            let old_runs = match alloc_at {
+                Some((at, len)) => parse_attr(&rec[at..at + len])?.runs,
+                None => Vec::new(),
+            };
             for t in [AT_BITMAP, AT_INDEX_ALLOC] {
                 if let Some((at, _)) = find_attr(&rec, t, &I30) {
                     remove_attr(&mut rec, at);
@@ -1192,7 +1228,11 @@ impl<D: BlockDevice> NtfsFs<D> {
             if touched {
                 touch(&mut rec, now);
             }
-            return self.put_record(dir, &rec);
+            self.put_record(dir, &rec)?;
+            if !old_runs.is_empty() {
+                self.free_clusters(&old_runs)?;
+            }
+            return Ok(());
         }
         // Blocks, level by level from the leaves up, until one holds the
         // top; the record keeps only a pointer to it.
@@ -1779,6 +1819,9 @@ fn insert_attr(rec: &mut [u8], a: &mut [u8]) -> Result<()> {
 fn replace_attr(rec: &mut [u8], at: usize, a: &mut [u8]) -> Result<()> {
     let old = le32(rec, at + 4) as usize;
     let used = le32(rec, 0x18) as usize;
+    if used > rec.len() || at.checked_add(old).is_none_or(|e| e > used) {
+        return Err(Error::Corrupt);
+    }
     let new_used = used - old + a.len();
     if new_used > rec.len() {
         return Err(Error::NoSpace);

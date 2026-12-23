@@ -15,7 +15,12 @@
 //! - **Linux and Windows programs** from GitHub: their latest release,
 //!   downloaded over HTTPS as the store installs them.
 //!
-//! The service `just.updates` looks once a day while the desktop runs.
+//! - **Debian packages** installed after the image (store programs such as
+//!   GIMP, the profiles' compilers, `deb get`): those the archive has in a
+//!   newer version, with what they need ([`crate::gui::debinst::prepare_upgrade`],
+//!   also `deb upgrade` in the terminal).
+//!
+//! The service `just.updates` looks every six hours while the desktop runs.
 //! Updates download into `sys:/system/updates/<id>/` and replace the app
 //! once it is not running (at once if it is closed, else when it closes, or
 //! at the next start). An update that asks for a permission the installed
@@ -44,7 +49,9 @@ pub const INDEX_URL: &str = "https://raw.githubusercontent.com/justapps-it/justO
 
 const DIR: &str = "sys:/system/updates";
 const APPS: &str = "sys:/apps";
-const DAY: u64 = 24 * 3600;
+/// How often the index, GitHub and Debian's archive are asked: a new
+/// release arrives within hours, not the next day.
+const EVERY: u64 = 6 * 3600;
 
 /// Where updates come from and where they wait.
 pub struct Source {
@@ -336,7 +343,13 @@ fn check_index(src: &Source, github: bool) -> (Vec<Update>, Option<SystemOffer>,
 /// the app updates it has wait for the daily check).
 pub fn system_offer() -> Result<Option<SystemOffer>, String> {
     let src = Source::system();
-    read_index(&src, load_settings(&src).serial).map(|i| i.system)
+    let mut s = load_settings(&src);
+    let index = read_index(&src, s.serial)?;
+    if index.serial > s.serial {
+        s.serial = index.serial;
+        save_settings(&src, &s);
+    }
+    Ok(index.system)
 }
 
 /// Downloads an offered system image, checked against the signed index.
@@ -560,9 +573,54 @@ pub fn check() -> Result<usize, String> {
         let what = if fresh.len() == 1 { format!("È disponibile una nuova versione di {}.", fresh[0]) } else { format!("{} app hanno una nuova versione.", fresh.len()) };
         notify("Aggiornamenti disponibili", &format!("{what} Aprile dal Negozio."));
     }
+    // Debian's packages, in a thread of their own: the archive's index is
+    // big, and dpkg takes its time.
+    if crate::net::online() && !DEB_BUSY.swap(true, Ordering::AcqRel) {
+        let auto = load_settings(&src).auto;
+        crate::task::spawn("deb-upgrade", move || {
+            deb_upgrade(auto);
+            DEB_BUSY.store(false, Ordering::Release);
+        });
+    }
     match (n, error) {
         (0, Some(e)) => Err(e),
         _ => Ok(n),
+    }
+}
+
+/// A look at Debian's archive running.
+static DEB_BUSY: AtomicBool = AtomicBool::new(false);
+
+/// The Debian packages installed after the image, brought up to date when
+/// the archive has newer versions (with automatic updates; else it only
+/// tells, and `deb upgrade` does it).
+fn deb_upgrade(auto: bool) {
+    use crate::gui::debinst;
+    if debinst::user_packages().is_empty() {
+        return;
+    }
+    let (p, list) = match debinst::prepare_upgrade(&mut |_| {}) {
+        Ok(Some(found)) => found,
+        Ok(None) => return,
+        Err(e) => {
+            crate::warn!("updates", "debian: {e}");
+            return;
+        }
+    };
+    let names = list.iter().map(|(n, _, _)| n.as_str()).take(4).collect::<Vec<&str>>().join(", ");
+    // Each sentence whole, so that it is translated whole.
+    let what = match list.len() {
+        0..=4 => format!("Pacchetti Debian: {names}."),
+        n => format!("Pacchetti Debian: {names} e altri {}.", n - 4),
+    };
+    if !auto {
+        notify("Aggiornamenti disponibili", &format!("Pacchetti Debian con una nuova versione: {}. Nel terminale: deb upgrade.", list.len()));
+        return;
+    }
+    crate::info!("updates", "debian: updating {} packages", list.len());
+    match debinst::install_prepared(&p, &mut |_, _| {}) {
+        Ok(_) => notify("Pacchetti aggiornati", &what),
+        Err((why, detail)) => crate::warn!("updates", "debian: {why} {detail}"),
     }
 }
 
@@ -695,8 +753,8 @@ fn service() {
         if list().iter().any(|u| u.state == State::Ready) {
             install_ready(&src, false);
         }
-        // Once a day, a minute after the desktop came up.
-        let due = crate::time::now() >= load_settings(&src).last_check + DAY;
+        // Every few hours, a minute after the desktop came up.
+        let due = crate::time::now() >= load_settings(&src).last_check + EVERY;
         if due && crate::gui::active() && crate::net::online() && crate::time::uptime_ms() > started + 60_000 {
             let _ = check();
         }

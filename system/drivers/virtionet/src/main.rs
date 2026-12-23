@@ -68,6 +68,9 @@ impl Net {
         }
         let iface = self.iface.load(Ordering::Relaxed);
         let mut rx = self.rx.lock();
+        if self.paused.load(Ordering::Acquire) {
+            return;
+        }
         let mut returned = false;
         while let Some((id, len)) = rx.take_used() {
             if id >= self.rx_count {
@@ -104,6 +107,9 @@ impl Net {
         let start = justdrv::time_ms();
         let mut tx = loop {
             let mut tx = self.tx.lock();
+            if self.paused.load(Ordering::Acquire) {
+                return E_IO;
+            }
             Self::reclaim(&mut tx);
             if !tx.busy[tx.next as usize] {
                 break tx;

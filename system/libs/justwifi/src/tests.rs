@@ -6,6 +6,7 @@ use crate::crypto::*;
 use crate::eapol::{self, Akm, Key};
 use crate::frame;
 use crate::sae::{self, Sae};
+use alloc::vec;
 use alloc::vec::Vec;
 use justtls::bigint;
 
@@ -252,4 +253,257 @@ fn four_way_keys() {
         bad[20] ^= 1;
         assert!(!Key::check_mic(&bad, akm, &s.kck));
     }
+}
+
+/// Anyone nearby can send anything: damaged frames, in every state the
+/// station goes through, must never make it panic (it runs in the kernel),
+/// nor grow its list of networks for ever.
+#[test]
+fn damaged_frames() {
+    use crate::frame::*;
+    use crate::sta::{Out, RxInfo, Station};
+
+    const ME: Mac = [0x52, 0x54, 0, 1, 2, 3];
+    const AP: Mac = [0x02, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE];
+    let mut x = 0x9E37_79B9_7F4A_7C15u64;
+    let mut rnd = move |n: usize| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x >> 11) as usize % n.max(1)
+    };
+    let info = RxInfo { channel: 6, rssi: -50 };
+    let beacon = |akm: u8| {
+        let mut f = mgmt_header(BEACON, &BROADCAST, &AP, &AP, 1);
+        f.extend_from_slice(&[0; 8]);
+        f.extend_from_slice(&[100, 0, if akm == 0 { 1 } else { 0x11 }, 0]);
+        push_element(&mut f, 0, b"rete");
+        push_element(&mut f, 1, &[0x82, 0x84, 0x8B, 0x96]);
+        push_element(&mut f, 3, &[6]);
+        if akm != 0 {
+            let caps = if akm == 8 { 0xC0 } else { 0 };
+            push_element(&mut f, 48, &[1, 0, 0, 0x0F, 0xAC, 4, 1, 0, 0, 0x0F, 0xAC, 4, 1, 0, 0, 0x0F, 0xAC, akm, caps, 0]);
+        }
+        f
+    };
+    let data = |payload: &[u8]| {
+        let mut f = vec![0x08, 0x02, 0, 0];
+        f.extend_from_slice(&ME);
+        f.extend_from_slice(&AP);
+        f.extend_from_slice(&AP);
+        f.extend_from_slice(&[0x10, 0]);
+        f.extend_from_slice(&llc(0x888E, payload));
+        f
+    };
+    let key = Key { eapol_version: 2, info: 0x008A, key_len: 16, replay: 1, nonce: [9; 32], rsc: [0; 8], mic: [0; 16], data: Vec::new() }.build();
+    // Open, WPA2 (PSK), WPA3 (SAE), Enterprise.
+    for akm in [0u8, 2, 8, 1] {
+        let mut asked = 0;
+        for round in 0..60 {
+            let mut s = Station::new(ME, &[7; 32], &[1, 6, 11]);
+            let mut now = 1000;
+            s.input(&beacon(akm), info, now);
+            match akm {
+                0 => s.connect(b"rete", None, now),
+                1 => s.connect_enterprise(b"rete", crate::eap::EapConfig { identity: b"io@x".to_vec(), password: b"p".to_vec(), ..Default::default() }, now),
+                _ => s.connect(b"rete", Some(b"password"), now),
+            }
+            let good = [
+                beacon(akm),
+                auth(&ME, &AP, 2, if akm == 8 { 3 } else { 0 }, if akm == 8 { 1 } else { 2 }, 0, &[19; 98]),
+                [mgmt_header(ASSOC_RESP, &ME, &AP, &AP, 3), vec![1, 0, 0, 0, 1, 0xC0, 1, 2, 0x82, 0x84]].concat(),
+                data(&key),
+                data(&[1, 0, 0, 5, 1, 7, 0, 5, 1]),
+                data(&[1, 0, 0, 6, 1, 8, 0, 6, 25, 0x20]),
+                deauth(DEAUTH, &ME, &AP, &AP, 5, 3),
+                [mgmt_header(ACTION, &ME, &AP, &AP, 6), vec![8, 0, 1, 0]].concat(),
+            ];
+            for step in 0..200 {
+                now += 7;
+                // In order at first, so that every state is reached.
+                let at = if step < 10 && round % 2 == 0 { step / 2 } else { rnd(good.len()) };
+                let mut f = good[at.min(good.len() - 1)].clone();
+                if step >= 10 || step % 2 == 1 {
+                    for _ in 0..rnd(4) {
+                        let i = rnd(f.len());
+                        // The addresses mostly stay: others are ignored at once.
+                        if i >= 22 || rnd(8) == 0 {
+                            f[i] = [0, 0xFF, rnd(256) as u8, f[i] ^ 1 << rnd(8)][rnd(4)];
+                        }
+                    }
+                    match rnd(4) {
+                        0 => f.truncate(rnd(f.len() + 1)),
+                        1 => f.resize(f.len() + rnd(40), rnd(256) as u8),
+                        _ => {}
+                    }
+                }
+                s.input(&f, info, now);
+                s.poll(now);
+                s.send(&[&AP[..], &ME[..], &[8, 0, 1, 2, 3]].concat()[..rnd(18)]);
+                for o in s.take() {
+                    if let Out::Tx(f) = o {
+                        assert!(f.len() >= 24);
+                        asked += (f[0] == 0) as u32;
+                    }
+                }
+            }
+        }
+        // Association requests: the frames did get past authentication
+        // (SAE needs a real peer for that).
+        assert!(asked > 0 || akm == 8);
+    }
+    let mut s = Station::new(ME, &[7; 32], &[1, 6, 11]);
+    for i in 0..5000u32 {
+        let mut f = beacon(0);
+        f[12..16].copy_from_slice(&i.to_le_bytes());
+        f[18..22].copy_from_slice(&i.to_le_bytes());
+        s.input(&f, info, 1000 + i as u64);
+    }
+    assert!(s.networks().len() <= crate::sta::MAX_BSS, "{} networks", s.networks().len());
+}
+
+/// A card that associates and encrypts by itself: data frames in clear, the
+/// keys handed over once each, no SAE.
+#[test]
+fn fullmac_station() {
+    use crate::eapol::{self, Akm, Key};
+    use crate::frame::{self, Rsn};
+    use crate::sta::{Failure, Out, RxInfo, State, Station};
+    use alloc::vec::Vec;
+
+    const ME: [u8; 6] = [2, 0, 0, 0, 0, 1];
+    const AP: [u8; 6] = [2, 0, 0, 0, 0, 2];
+    let info = RxInfo { channel: 6, rssi: -40 };
+    let rsn = |akms: &[u8], caps| Rsn { group: 4, pairwise: vec![4], akms: akms.to_vec(), caps, group_mgmt: None }.build();
+    let beacon = |ssid: &[u8], ie: &[u8]| {
+        let mut f = frame::mgmt_header(frame::BEACON, &[0xFF; 6], &AP, &AP, 1);
+        f.extend_from_slice(&[0; 8]);
+        f.extend_from_slice(&[100, 0, 0x11, 0]);
+        frame::push_element(&mut f, frame::IE_SSID, ssid);
+        frame::push_element(&mut f, frame::IE_DS, &[6]);
+        frame::push_element(&mut f, frame::IE_RSN, ie);
+        f
+    };
+    // From DS, in clear: the driver built it from an Ethernet frame.
+    let data = |seq: u16, da: &[u8; 6], ty: u16, p: &[u8]| {
+        let mut f = vec![0x08, frame::FLAG_FROM_DS, 0, 0];
+        f.extend_from_slice(da);
+        f.extend_from_slice(&AP);
+        f.extend_from_slice(&AP);
+        f.extend_from_slice(&(seq << 4).to_le_bytes());
+        f.extend_from_slice(&frame::llc(ty, p));
+        f
+    };
+    let txs = |out: &[Out]| out.iter().filter_map(|o| if let Out::Tx(f) = o { Some(f.clone()) } else { None }).collect::<Vec<_>>();
+    let keys = |out: &[Out]| out.iter().filter_map(|o| if let Out::Key(k) = o { Some(k.clone()) } else { None }).collect::<Vec<_>>();
+
+    let mut s = Station::new(ME, &[7; 32], &[6]);
+    s.set_fullmac(true);
+
+    // WPA3 only, and protected management frames required: refused.
+    for ie in [rsn(&[8], 0x80), rsn(&[2], 0xC0)] {
+        s.input(&beacon(b"casa", &ie), info, 0);
+        s.connect(b"casa", Some(b"password1"), 0);
+        assert_eq!(s.status().failure, Some(Failure::Unsupported));
+        s.take();
+    }
+
+    // WPA2 and WPA3: WPA2 is chosen.
+    let ap_ie = rsn(&[2, 8], 0x80);
+    s.input(&beacon(b"casa", &ap_ie), info, 0);
+    s.connect(b"casa", Some(b"password1"), 0);
+    let o = s.take();
+    assert!(!o.iter().any(|o| matches!(o, Out::Channel(_))));
+    assert_eq!(txs(&o).len(), 1);
+    s.input(&frame::auth(&ME, &AP, 1, 0, 2, 0, &[]), info, 10);
+    let o = s.take();
+    let assoc = &txs(&o)[0];
+    let ours = frame::elements(&assoc[28..]).find(|(id, _)| *id == frame::IE_RSN).map(|(_, d)| Rsn::parse(d).unwrap()).unwrap();
+    assert_eq!((ours.akms.as_slice(), ours.caps), (&[2u8][..], 0));
+    // The firmware takes its time.
+    s.poll(3000);
+    assert!(txs(&s.take()).is_empty());
+    let mut f = frame::mgmt_header(frame::ASSOC_RESP, &ME, &AP, &AP, 2);
+    f.extend_from_slice(&[0x11, 0, 0, 0, 1, 0xC0]);
+    s.input(&f, info, 3100);
+    assert_eq!(s.status().state, State::Handshake);
+
+    // Data before the keys is not believed.
+    s.input(&data(3, &ME, 0x0800, &[1; 30]), info, 3100);
+    assert!(!s.take().iter().any(|o| matches!(o, Out::Ether(_))));
+
+    let pmk = crate::crypto::psk(b"password1", b"casa");
+    let ver = Akm::Psk.version();
+    let m1 = Key { eapol_version: 2, info: ver | eapol::KI_PAIRWISE | eapol::KI_ACK, replay: 1, nonce: [9; 32], ..Key::default() };
+    s.input(&data(4, &ME, eapol::ETHERTYPE, &m1.build()), info, 3200);
+    let o = s.take();
+    let m2 = txs(&o)[0].clone();
+    assert_eq!(m2[1] & frame::FLAG_PROTECTED, 0);
+    let h = frame::parse(&m2).unwrap();
+    let m2 = Key::parse(&m2[h.len + 8..]).unwrap();
+    let ptk = eapol::derive_ptk(Akm::Psk, &pmk, &AP, &ME, &[9; 32], &m2.nonce);
+
+    let gtk_kde = |id: u8, k: u8| {
+        let mut d = vec![0xDD, 22, 0x00, 0x0F, 0xAC, 1, id, 0];
+        d.extend_from_slice(&[k; 16]);
+        d
+    };
+    let m3 = |replay: u64| {
+        let mut d = vec![frame::IE_RSN, ap_ie.len() as u8];
+        d.extend_from_slice(&ap_ie);
+        d.extend(gtk_kde(1, 0x55));
+        let mut k = Key {
+            eapol_version: 2,
+            info: ver | eapol::KI_PAIRWISE | eapol::KI_ACK | eapol::KI_MIC | eapol::KI_INSTALL | eapol::KI_SECURE | eapol::KI_ENCRYPTED,
+            replay,
+            nonce: [9; 32],
+            data: eapol::encrypt_data(&ptk.kek, &d),
+            ..Key::default()
+        };
+        k.rsc[0] = 5;
+        k.build_signed(Akm::Psk, &ptk.kck)
+    };
+    s.input(&data(5, &ME, eapol::ETHERTYPE, &m3(2)), info, 3300);
+    let o = s.take();
+    assert_eq!(s.status().state, State::Connected);
+    // Message 4 goes out in clear, before the keys.
+    let at = |p: &dyn Fn(&Out) -> bool| o.iter().position(|o| p(o)).unwrap();
+    assert!(at(&|o| matches!(o, Out::Tx(_))) < at(&|o| matches!(o, Out::Key(_))));
+    let k = keys(&o);
+    assert_eq!(k.len(), 2);
+    assert!(k[0].pairwise && k[0].key == ptk.tk && k[0].rsc == 0);
+    assert!(!k[1].pairwise && k[1].index == 1 && k[1].key == [0x55; 16] && k[1].rsc == 5);
+
+    // Message 3 again: answered, the keys not installed again.
+    s.input(&data(6, &ME, eapol::ETHERTYPE, &m3(3)), info, 3400);
+    let o = s.take();
+    assert_eq!((txs(&o).len(), keys(&o).len()), (1, 0));
+
+    // A new group key.
+    let mut g = Key {
+        eapol_version: 2,
+        info: ver | eapol::KI_ACK | eapol::KI_MIC | eapol::KI_SECURE | eapol::KI_ENCRYPTED,
+        replay: 4,
+        data: eapol::encrypt_data(&ptk.kek, &gtk_kde(2, 0x66)),
+        ..Key::default()
+    };
+    s.input(&data(7, &ME, eapol::ETHERTYPE, &g.build_signed(Akm::Psk, &ptk.kck)), info, 3500);
+    let o = s.take();
+    assert_eq!((txs(&o).len(), keys(&o).len(), keys(&o)[0].index), (1, 1, 2));
+
+    // Data both ways in clear, and no beacons for a long time.
+    s.input(&data(8, &ME, 0x0800, &[1; 30]), info, 3600);
+    assert!(s.take().iter().any(|o| matches!(o, Out::Ether(_))));
+    let mut e = AP.to_vec();
+    e.extend_from_slice(&ME);
+    e.extend_from_slice(&[8, 0, 1, 2, 3, 4]);
+    s.send(&e);
+    let t = txs(&s.take());
+    assert!(t[0][1] & frame::FLAG_PROTECTED == 0 && t[0].ends_with(&[8, 0, 1, 2, 3, 4]));
+    s.poll(1_000_000);
+    assert_eq!(s.status().state, State::Connected);
+
+    // The driver says the network is gone.
+    s.input(&frame::deauth(frame::DEAUTH, &ME, &AP, &AP, 9, 4), info, 1_000_100);
+    assert!(s.take().iter().any(|o| matches!(o, Out::Link(None))));
 }

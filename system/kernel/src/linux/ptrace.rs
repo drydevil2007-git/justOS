@@ -13,7 +13,7 @@
 //! (Wine's processes name the server), or by its parent, and only from the
 //! same app: as Linux with Yama's ptrace_scope 1.
 
-use super::{err, ns, user_bytes};
+use super::{err, ns, user_bytes, user_bytes_mut};
 use crate::{task, user};
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
@@ -109,16 +109,21 @@ pub fn sys_process_vm(id: u64, local: u64, lcount: u64, remote: u64, rcount: u64
     while li < locals.len() && ri < remotes.len() {
         let (lb, ll) = locals[li];
         let (rb, rl) = remotes[ri];
-        let n = (ll - lo).min(rl - ro).min(4096 - ((rb + ro) & 4095));
-        let at = rb + ro;
-        let mine = match user_bytes(lb + lo, n) {
-            Ok(b) => b,
-            Err(e) => return if total > 0 { total } else { e },
-        };
+        let Some(at) = rb.checked_add(ro) else { return if total > 0 { total } else { -err::EFAULT } };
+        let Some(local_at) = lb.checked_add(lo) else { return if total > 0 { total } else { -err::EFAULT } };
+        let n = (ll - lo).min(rl - ro).min(4096 - (at & 4095));
         let ok = if write {
+            let mine = match user_bytes(local_at, n) {
+                Ok(b) => b,
+                Err(e) => return if total > 0 { total } else { e },
+            };
             buf[..n as usize].copy_from_slice(mine);
             super::mm::writable_in(pid, at, n) && super::mm::access_in(pid, at, &mut buf[..n as usize], true)
         } else {
+            let mine = match user_bytes_mut(local_at, n) {
+                Ok(b) => b,
+                Err(e) => return if total > 0 { total } else { e },
+            };
             let ok = super::mm::access_in(pid, at, &mut buf[..n as usize], false);
             if ok {
                 mine.copy_from_slice(&buf[..n as usize]);
@@ -170,7 +175,7 @@ pub fn sys_ptrace(req: u64, id: u64, addr: u64, data: u64) -> i64 {
             if !super::mm::access_in(pid, addr, &mut w, false) {
                 return -err::EIO;
             }
-            match user_bytes(data, 8) {
+            match user_bytes_mut(data, 8) {
                 Ok(b) => {
                     b.copy_from_slice(&w);
                     0
@@ -182,7 +187,7 @@ pub fn sys_ptrace(req: u64, id: u64, addr: u64, data: u64) -> i64 {
             let mut w = data.to_le_bytes();
             if super::mm::access_in(pid, addr, &mut w, true) { 0 } else { -err::EIO }
         }
-        PTRACE_PEEKUSER => match user_bytes(data, 8) {
+        PTRACE_PEEKUSER => match user_bytes_mut(data, 8) {
             Ok(b) => {
                 b.fill(0);
                 0

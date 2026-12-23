@@ -1,0 +1,24 @@
+# MediaTek Wi-Fi 6, 6E and 7 cards: MT7921 (AMD RZ608), MT7922 (AMD RZ616),
+# MT7920, MT7925, and the MT7921U and MT7925U USB dongles (firmware from
+# system/firmware/mediatek). Not yet tried on hardware.
+# See README.md.
+name        = mt7921e
+version     = 0.1.0
+class       = network
+description = MediaTek Wi-Fi 6/6E/7 card or USB dongle (MT7921, MT7922, MT7920, MT7925, MT7921U, MT7925U)
+author      = justOS
+match       = pci 14c3:7961
+match       = pci 14c3:7922
+match       = pci 14c3:0608
+match       = pci 14c3:0616
+match       = pci 14c3:7920
+match       = pci 14c3:7925
+match       = pci 14c3:0717
+match       = usb 0e8d:7961
+match       = usb 3574:6211
+match       = usb 0846:9060
+match       = usb 0846:9065
+match       = usb 35bc:0107
+match       = usb 0e8d:7925
+match       = usb 0846:9050
+match       = usb 0846:9072

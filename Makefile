@@ -33,6 +33,15 @@
 #   make test-acpi     power button, a laptop's battery and sensors (AML),
 #                   sleep and wake-up
 #   make test-net      TCP, HTTP and HTTPS against servers on this machine
+#   make test-usbnet   USB network adapters: RNDIS (QEMU usb-net), CDC-ECM and
+#                   CDC-NCM (scripts/netemu.py), Realtek RTL8152/8153/8156 and
+#                   ASIX AX88179 (scripts/usblanemu.py): DHCP, HTTP, ping
+#   make test-usbaudio USB sound cards: class 1 (QEMU usb-audio, recorded)
+#                   and class 2 (scripts/uacemu.py): feedback, tone, microphone
+#   make test-touchpad a laptop's I2C touchpad, simulated: pointer, two-finger
+#                   scroll both ways, tap
+#   make test-firefox-net  Firefox loads a local HTTPS page and resource via DNS
+#                         (the sslip.io DNS mapping needs Internet access)
 #   make test-bt       Bluetooth on an emulated Realtek RTL8852BU (scripts/btemu.py):
 #                   firmware patch, a keyboard and a mouse paired and used
 #   make test-wifi     Wi-Fi against simulated access points (a test radio over
@@ -92,7 +101,7 @@ STORE    := $(notdir $(wildcard system/store/*))
 # messages, libglib2.0-data: "661 byte"), and Firefox, which comes with the
 # system (it is in the launcher, from its .desktop file), with its Italian
 # language pack and spelling dictionary.
-LINUX_PKGS ?= dash dpkg tar coreutils diffutils grep sed desktop-file-utils libc6 libc-bin libc-l10n libwayland-client0 libxkbcommon0 libgtk-3-0t64 libglib2.0-data librsvg2-common gtk-3-examples firefox-esr firefox-esr-l10n-it hunspell-it
+LINUX_PKGS ?= dash dpkg tar coreutils diffutils grep sed desktop-file-utils libc6 libc-bin libc-l10n libwayland-client0 libxkbcommon0 libgtk-3-0t64 libglib2.0-data librsvg2-common gtk-3-examples firefox-esr firefox-esr-l10n-it firefox-esr-l10n-de hunspell-it hunspell-de-de hunspell-en-us
 # Sound: libpulse, through which programs (Firefox, Wine) play on the
 # kernel's PulseAudio server, and its paplay and pactl.
 LINUX_PKGS += libpulse0 pulseaudio-utils
@@ -119,12 +128,13 @@ LINUX_PKGS += dbus-bin dbus-daemon dbus-session-bus-common dbus-system-bus-commo
 # installing it (make image EXTRA_PKGS="vlc audacity" LINUX=... ROOT=...).
 LINUX_PKGS += $(EXTRA_PKGS)
 LINUX_DIST ?= trixie
-# Linux programs speak Italian, like the rest of justOS: debroot.py
-# compiles these glibc locales into the tree and keeps the translations
-# into their languages (and no others), and the kernel starts the
-# programs with LANG=it_IT.UTF-8 when the system has that locale
-# (linux::default_env). Empty: programs in English, with C.UTF-8.
-LINUX_LOCALES ?= it_IT.UTF-8
+# Linux programs speak the language of the interface (English, Italian or
+# German, Settings): debroot.py compiles these glibc locales into the tree
+# and keeps the translations into their languages (and no others), and the
+# kernel starts the programs with LANG set to the one chosen when the
+# system has that locale (linux::default_env). Empty: programs in English,
+# with C.UTF-8.
+LINUX_LOCALES ?= en_US.UTF-8,it_IT.UTF-8,de_DE.UTF-8
 # Packages left out although others depend on them (comma-separated):
 # libraries the programs run without, and dictionaries-common, whose Perl
 # scripts register the spelling dictionaries for other programs (Firefox
@@ -186,8 +196,12 @@ else
 TEST_IMAGE := $(BUILD)/justos-test.img
 endif
 ISO      := $(BUILD)/justos.iso
-# Size of the live CD's system volume (it lives in memory).
-LIVE_SIZE ?= 96M
+# Size of the live CD's system volume (it lives in memory). 128M ran out
+# once the Bluetooth and Wi-Fi firmware grew, 160M once the graphics drivers
+# drove their monitors.
+LIVE_SIZE ?= 192M
+# The live CD needs Debian's trust keys for `deb get`, not the full Linux tree.
+LIVE_KEYRING := $(BUILD)/live-keyring-$(LINUX_DIST)/usr/share/keyrings/debian-archive-keyring.pgp
 # App updates: the signing key (kept out of the repository) and where the
 # index is published (kernel/src/appupdate.rs looks there).
 UPDATES_KEY ?= $(HOME)/.justos-keys/updates.key
@@ -213,7 +227,7 @@ ifeq ($(PROFILE),release)
 CARGO_PROFILE := --release
 endif
 
-.PHONY: photos all uefi system tools justwl live-root root linux-root image wine-image test-image iso run-iso test-iso run run-q35 run-nvme run-uefi test test-uefi test-drivers test-windisks test-compat test-audio test-display test-acpi test-bt test-net test-linux test-wayland test-winprep test-wine-audio test-gtk test-update shots assets check updates clean $(PACKAGES) shots-install test-install test-secureboot test-wifi test-win3d
+.PHONY: photos all uefi system tools justwl live-root root linux-root image wine-image test-image iso run-iso test-iso run run-q35 run-nvme run-uefi test test-uefi test-drivers test-windisks test-compat test-audio test-display test-acpi test-bt test-cam test-touch test-touchpad test-modeswitch test-usbnet test-usbaudio test-net test-firefox-net test-linux test-wayland test-winprep test-wine-audio test-gtk test-update shots assets check updates clean $(PACKAGES) shots-install test-install test-secureboot test-wifi test-win3d
 
 all: image
 
@@ -267,10 +281,12 @@ linux-root:
 # are the whole system volume of the live CD ($(LIVE_ROOT)), without the
 # Linux libraries: it is read into memory at boot, and Debian's tree (GTK,
 # Firefox, Wine) is many times the rest.
-live-root: system tools justwl
+live-root: system tools justwl $(LIVE_KEYRING)
 	rm -rf $(LIVE_ROOT)
 	mkdir -p $(LIVE_ROOT)/apps
 	cp -r rootfs/. $(LIVE_ROOT)/
+	mkdir -p $(LIVE_ROOT)/usr/share/keyrings
+	cp $(LIVE_KEYRING) $(LIVE_ROOT)/usr/share/keyrings/
 	for app in $(APPS); do cp $(TARGET)/$$app $(LIVE_ROOT)/apps/$$app.app; done
 	for p in $(STORE); do mkdir -p $(LIVE_ROOT)/store/$$p && cp $(TARGET)/$$p $(LIVE_ROOT)/store/$$p/app \
 		&& cp system/store/$$p/info system/store/$$p/icon.qoi $(LIVE_ROOT)/store/$$p/; done
@@ -281,6 +297,10 @@ live-root: system tools justwl
 	mkdir -p $(LIVE_ROOT)/usr/libexec/justos
 	cp $(JUSTWL) $(LIVE_ROOT)/usr/libexec/justos/justwl
 
+$(LIVE_KEYRING): tools/linux/debroot.py Makefile
+	tools/linux/debroot.py --out $(BUILD)/live-keyring-$(LINUX_DIST) --cache $(BUILD)/debcache --dist $(LINUX_DIST) debian-archive-keyring
+	test -s $@
+
 # The disk image's system volume: justOS's files and the Linux libraries.
 GTK_LIB := $(ROOT)/usr/lib/x86_64-linux-gnu
 root: live-root $(LINUX)/usr/PACKAGES
@@ -289,6 +309,13 @@ root: live-root $(LINUX)/usr/PACKAGES
 	# Debian's files, under justOS's: rootfs/ wins where both have one.
 	cp -a $(LINUX)/. $(ROOT)/
 	cp -r rootfs/. $(ROOT)/
+	# justOS's xdg-open (rootfs/) hands files and links to the desktop: a
+	# package that brings xdg-utils (Google Chrome's dependency) puts its
+	# own beside it, as dpkg does with a diversion, not over it.
+	printf '/usr/bin/xdg-open\n/usr/bin/xdg-open.debian\n:\n' >> $(ROOT)/var/lib/dpkg/diversions
+	# Folders every Debian system has, which packages' scripts write in
+	# (Google Chrome adds its repository to sources.list.d).
+	mkdir -p $(ROOT)/var/lib/apt $(ROOT)/etc/apt/sources.list.d $(ROOT)/etc/apt/keyrings $(ROOT)/usr/local/bin $(ROOT)/usr/local/lib $(ROOT)/usr/local/share
 	# Wine Mono and Wine Gecko, for .NET programs and HTML in programs.
 	$(if $(filter 0,$(WINE)),,sh tools/linux/wineaddons.sh $(ROOT) $(BUILD)/wineaddons)
 	# Windows programs (Wine, when there) take justOS's look too.
@@ -338,10 +365,16 @@ $(BUILD)/justos-$(VERSION).slot: system tools $(PACKAGES)
 	$(JUSTTOOL) slot $@ --kernel $(TARGET)/just-kernel --drivers $(BUILD)/drivers --version $(VERSION) \
 		$(if $(filter 1,$(SECURE_BOOT)),--kernel-key $(SB_KEYS)/kernel.key)
 
+# The live CD carries, for the installer only, the Linux programs without
+# Wine (Firefox, GTK, dpkg: $(BUILD)/root of WINE=0) as a second volume at
+# its end: the live system runs without them. ISO_LINUX=0 leaves them out.
+ISO_LINUX ?= 1
 iso: $(BUILD)/stage1.bin $(BUILD)/stage2.bin uefi system tools $(PACKAGES) live-root
+	$(if $(filter 1,$(ISO_LINUX)),$(MAKE) root WINE=0)
 	$(JUSTTOOL) iso $(ISO) --size $(LIVE_SIZE) --version $(VERSION) \
 		--stage1 $(BUILD)/stage1.bin --stage2 $(BUILD)/stage2.bin --efi $(EFI_APP) $(SB_ARGS) \
-		--kernel $(TARGET)/just-kernel --drivers $(BUILD)/drivers --files $(LIVE_ROOT)
+		--kernel $(TARGET)/just-kernel --drivers $(BUILD)/drivers --files $(LIVE_ROOT) \
+		$(if $(filter 1,$(ISO_LINUX)),--extra $(BUILD)/root)
 
 QEMU_COMMON := -m $(MEMORY) -smp $(CPUS) -serial stdio -no-reboot -rtc base=localtime
 
@@ -393,9 +426,35 @@ test-acpi: test-image
 
 test-bt: test-image
 	scripts/test-bt.sh $(TEST_IMAGE)
+	for c in ax210 ax201 ax200 refuse; do scripts/test-bt-intel.sh $(TEST_IMAGE) $$c || exit 1; done
+	scripts/test-bt-mtk.sh $(TEST_IMAGE)
+	scripts/test-bt-qca.sh $(TEST_IMAGE)
+
+test-cam: test-image
+	scripts/test-cam.sh $(TEST_IMAGE)
+	scripts/test-cam.sh $(TEST_IMAGE) mjpeg-bulk
+	scripts/test-cam.sh $(TEST_IMAGE) v4l2
+
+test-touch: test-image
+	scripts/test-touch.sh $(TEST_IMAGE)
+
+test-touchpad: test-image
+	scripts/test-touchpad.sh $(TEST_IMAGE)
+
+test-modeswitch: test-image
+	scripts/test-modeswitch.sh $(TEST_IMAGE)
+
+test-usbnet: test-image
+	scripts/test-usbnet.sh $(TEST_IMAGE)
+
+test-usbaudio: test-image
+	scripts/test-usbaudio.sh $(TEST_IMAGE)
 
 test-net: test-image
 	scripts/test-net.sh $(TEST_IMAGE)
+
+test-firefox-net: test-image
+	scripts/test-firefox-net.sh $(TEST_IMAGE)
 
 test-wifi: test-image
 	scripts/test-wifi.sh $(TEST_IMAGE)
@@ -456,9 +515,21 @@ photos:
 	tools/assets/gen_thumbs.py rootfs/system/gui/wallpapers
 
 check:
-	cd system && $(CARGO) test --target x86_64-unknown-linux-gnu -p justdk -p justfs -p justfat -p justntfs -p justi2c -p justgfx -p justimage -p justmath -p justtls -p justzip -p justjson -p justdex -p justaml -p justdeb -p justsbc -p justwifi -p justshell -p justsetup
+	cd system && $(CARGO) test --target x86_64-unknown-linux-gnu -p justdk -p justfs -p justfat -p justntfs -p justi2c -p justpart -p justaudio -p justgfx -p justimage -p justmath -p justtls -p justzip -p justjson -p justdex -p justaml -p justdeb -p justsbc -p justwifi -p justshell -p justsetup
 	cd system && $(CARGO) test --target x86_64-unknown-linux-gnu -p rtw8852be --lib
 	cd system && $(CARGO) test --target x86_64-unknown-linux-gnu -p iwlwifi --lib
+	cd system && $(CARGO) test --target x86_64-unknown-linux-gnu -p mt7921e --lib
+	cd system && $(CARGO) test --target x86_64-unknown-linux-gnu -p ath10k --lib
+	cd system && $(CARGO) test --target x86_64-unknown-linux-gnu -p ath11k --lib
+	cd system && $(CARGO) test --target x86_64-unknown-linux-gnu -p brcmfmac --lib
+	cd system && $(CARGO) test --target x86_64-unknown-linux-gnu -p rtw88 --lib
+	cd system && $(CARGO) test --target x86_64-unknown-linux-gnu -p intelgpu --lib
+	cd system && $(CARGO) test --target x86_64-unknown-linux-gnu -p hda --lib
+	cd system && $(CARGO) test --target x86_64-unknown-linux-gnu -p amdgpu --lib
+	cd system && $(CARGO) test --target x86_64-unknown-linux-gnu -p nvgpu --lib
+	cd system && $(CARGO) test --target x86_64-unknown-linux-gnu -p btusb --lib
+	cd system && $(CARGO) test --target x86_64-unknown-linux-gnu -p usblan --lib
+	cd system && $(CARGO) test --target x86_64-unknown-linux-gnu -p justnic --lib
 	cd tools && $(CARGO) test --release
 
 updates: live-root tools $(BUILD)/justos-$(VERSION).slot

@@ -1,0 +1,89 @@
+--- a/dlls/dxgi/device.c
++++ b/dlls/dxgi/device.c
+@@ -47,6 +47,7 @@
+             || IsEqualGUID(riid, &IID_IDXGIDevice1)
+             || IsEqualGUID(riid, &IID_IDXGIDevice2)
+             || IsEqualGUID(riid, &IID_IDXGIDevice3)
++            || IsEqualGUID(riid, &IID_IDXGIDevice4)
+             || IsEqualGUID(riid, &IID_IWineDXGIDevice))
+     {
+         IUnknown_AddRef(iface);
+@@ -301,19 +302,23 @@
+ static HRESULT STDMETHODCALLTYPE dxgi_device_OfferResources(IWineDXGIDevice *iface, UINT resource_count,
+         IDXGIResource * const *resources, DXGI_OFFER_RESOURCE_PRIORITY priority)
+ {
+-    FIXME("iface %p, resource_count %u, resources %p, priority %u stub!\n", iface, resource_count,
++    /* Offered memory may be taken; here it never is. */
++    TRACE("iface %p, resource_count %u, resources %p, priority %u.\n", iface, resource_count,
+         resources, priority);
+ 
+-    return E_NOTIMPL;
++    return S_OK;
+ }
+ 
+ static HRESULT STDMETHODCALLTYPE dxgi_device_ReclaimResources(IWineDXGIDevice *iface, UINT resource_count,
+         IDXGIResource * const *resources, BOOL *discarded)
+ {
+-    FIXME("iface %p, resource_count %u, resources %p, discarded %p stub!\n", iface, resource_count,
++    TRACE("iface %p, resource_count %u, resources %p, discarded %p.\n", iface, resource_count,
+         resources, discarded);
+ 
+-    return E_NOTIMPL;
++    if (discarded)
++        memset(discarded, 0, resource_count * sizeof(*discarded));
++
++    return S_OK;
+ }
+ 
+ static HRESULT STDMETHODCALLTYPE dxgi_device_EnqueueSetEvent(IWineDXGIDevice *iface, HANDLE event)
+@@ -328,6 +333,29 @@
+     FIXME("iface %p stub!\n", iface);
+ }
+ 
++static HRESULT STDMETHODCALLTYPE dxgi_device_OfferResources1(IWineDXGIDevice *iface, UINT resource_count,
++        IDXGIResource * const *resources, DXGI_OFFER_RESOURCE_PRIORITY priority, UINT flags)
++{
++    TRACE("iface %p, resource_count %u, resources %p, priority %u, flags %#x.\n", iface, resource_count,
++        resources, priority, flags);
++
++    return S_OK;
++}
++
++static HRESULT STDMETHODCALLTYPE dxgi_device_ReclaimResources1(IWineDXGIDevice *iface, UINT resource_count,
++        IDXGIResource * const *resources, DXGI_RECLAIM_RESOURCE_RESULTS *results)
++{
++    UINT i;
++
++    TRACE("iface %p, resource_count %u, resources %p, results %p.\n", iface, resource_count,
++        resources, results);
++
++    for (i = 0; results && i < resource_count; ++i)
++        results[i] = DXGI_RECLAIM_RESOURCE_RESULT_OK;
++
++    return S_OK;
++}
++
+ /* IWineDXGIDevice methods */
+ 
+ static HRESULT STDMETHODCALLTYPE dxgi_device_create_resource(IWineDXGIDevice *iface,
+@@ -386,6 +414,9 @@
+     dxgi_device_EnqueueSetEvent,
+     /* IDXGIDevice3 methods */
+     dxgi_device_Trim,
++    /* IDXGIDevice4 methods */
++    dxgi_device_OfferResources1,
++    dxgi_device_ReclaimResources1,
+     /* IWineDXGIDevice methods */
+     dxgi_device_create_resource,
+ };
+--- a/include/wine/winedxgi.idl
++++ b/include/wine/winedxgi.idl
+@@ -42,7 +42,7 @@
+     local,
+     uuid(3e1ff30b-c951-48c3-b010-0fb49f3dca71)
+ ]
+-interface IWineDXGIDevice : IDXGIDevice3
++interface IWineDXGIDevice : IDXGIDevice4
+ {
+     HRESULT create_resource(
+         [in] struct wined3d_resource *wined3d_resource,

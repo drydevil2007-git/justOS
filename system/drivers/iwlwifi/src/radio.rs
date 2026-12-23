@@ -74,8 +74,9 @@ impl Features {
 /// The access point's station while it exists.
 struct Peer {
     bssid: [u8; 6],
-    mgmt_q: usize,
-    data_q: usize,
+    /// Indexes in `Trans::data`, once the firmware made the queues.
+    mgmt_q: Option<usize>,
+    data_q: Option<usize>,
 }
 
 pub(crate) struct State {
@@ -148,9 +149,12 @@ impl State {
         send(&mut self.t, cmd::LINK_CONFIG, &cmd::link_config(&l, cmd::MODIFY, mask))?;
         let _ = feats;
         send(&mut self.t, cmd::STA_CONFIG, &cmd::sta_config(STA_PEER, LINK_ID, &bssid, cmd::STA_PEER))?;
+        // Noted a step at a time: what exists goes again if a later one fails.
+        self.peer = Some(Peer { bssid, mgmt_q: None, data_q: None });
         let mgmt_q = self.queue(1 << STA_PEER, cmd::TID_MGMT)?;
+        self.peer = Some(Peer { bssid, mgmt_q: Some(mgmt_q), data_q: None });
         let data_q = self.queue(1 << STA_PEER, TID_DATA)?;
-        self.peer = Some(Peer { bssid, mgmt_q, data_q });
+        self.peer = Some(Peer { bssid, mgmt_q: Some(mgmt_q), data_q: Some(data_q) });
         if let Err(Fail(w, v)) = send(&mut self.t, cmd::SESSION_PROTECTION, &cmd::session_protection(LINK_ID, cmd::ADD, PROTECT_TU)) {
             justdrv::warn!("session protection: {w} ({v:#010x})");
         }
@@ -159,11 +163,12 @@ impl State {
     }
 
     fn remove_peer(&mut self, mac: &[u8; 6]) {
-        if self.peer.take().is_none() {
-            return;
+        let Some(p) = self.peer.take() else { return };
+        for (q, tid) in [(p.mgmt_q, cmd::TID_MGMT), (p.data_q, TID_DATA)] {
+            if q.is_some() {
+                ok("queue removal", send(&mut self.t, cmd::SCD_QUEUE_CONFIG, &cmd::queue_remove(1 << STA_PEER, tid)));
+            }
         }
-        ok("queue removal", send(&mut self.t, cmd::SCD_QUEUE_CONFIG, &cmd::queue_remove(1 << STA_PEER, cmd::TID_MGMT)));
-        ok("queue removal", send(&mut self.t, cmd::SCD_QUEUE_CONFIG, &cmd::queue_remove(1 << STA_PEER, TID_DATA)));
         ok("STA_REMOVE", send(&mut self.t, cmd::STA_REMOVE, &cmd::sta_remove(STA_PEER)));
         ok("MAC_CONFIG", send(&mut self.t, cmd::MAC_CONFIG, &cmd::mac_config(MAC_ID, cmd::MODIFY, mac, false, 0)));
         self.t.drop_queues(AUX_Q + self.aux as usize);
@@ -277,9 +282,12 @@ impl Radio {
         let group = addr1[0] & 1 != 0;
         let ant = tx::first_antenna(self.feats.tx_ant);
         let mut st = self.state.lock();
+        if st.t.dead {
+            return E_IO;
+        }
         let q = if ftype == 2 {
-            match &st.peer {
-                Some(p) => p.data_q,
+            match st.peer.as_ref().and_then(|p| p.data_q) {
+                Some(q) => q,
                 None => return E_BUSY,
             }
         } else if group {
@@ -299,7 +307,7 @@ impl Radio {
                     return E_IO;
                 }
             }
-            st.peer.as_ref().map(|p| p.mgmt_q).unwrap_or(AUX_Q)
+            st.peer.as_ref().and_then(|p| p.mgmt_q).unwrap_or(AUX_Q)
         };
         let rate = if ftype == 2 {
             tx::rate_ofdm(2, ant)
@@ -358,6 +366,7 @@ impl Radio {
             st.remove_peer(&self.mac);
             if let Err(Fail(w, v)) = st.add_peer(&self.feats, l.bssid, ch) {
                 justdrv::warn!("link: {w} ({v:#010x})");
+                st.remove_peer(&self.mac);
                 return E_IO;
             }
         }
@@ -414,7 +423,11 @@ unsafe extern "C" fn c_worker(ctx: *mut c_void) {
         r.wake.wait(10);
         let causes = r.irq.irq_ack();
         if causes != 0 && r.irq.fatal(causes) {
-            justdrv::warn!("interrupt causes {causes:#010x}: the firmware or the card failed");
+            let mut st = r.state.lock();
+            if !st.t.dead {
+                st.t.dead = true;
+                justdrv::warn!("interrupt causes {causes:#010x}: the firmware or the card failed; the radio is off until the computer restarts");
+            }
         }
         r.service();
         r.irq.irq_unmask();
@@ -475,7 +488,8 @@ pub(crate) fn start(dev: &justdrv::DeviceInfo, mut t: Trans, mac: [u8; 6], feats
         _pad: [0; 2],
         channels: CHANNELS.as_ptr(),
         channel_count: CHANNELS.len() as u32,
-        _pad2: 0,
+        flags: 0,
+        set_key: None,
         send: c_send,
         set_channel: c_set_channel,
         set_link: c_set_link,

@@ -502,7 +502,12 @@ impl Ehci {
             pipe.start(1);
             let deadline = justdrv::time_ms() + timeout_ms as u64;
             if let Err(e) = self.wait_qtds(&pipe, 1, count, deadline) {
-                return Err(self.fail(&pipe, e, e == E_TIMEOUT));
+                let e = self.fail(&pipe, e, e == E_TIMEOUT);
+                // The last packet may have come while the queue was being
+                // unlinked: its data is not sent again.
+                if e != E_TIMEOUT || self.wait_qtds(&pipe, 1, count, 0).is_err() {
+                    return Err(e);
+                }
             }
             let mut got = 0;
             for k in 0..count {

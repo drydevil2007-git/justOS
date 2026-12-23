@@ -3,7 +3,7 @@
 # Windows' gestures: tap to click, two fingers to scroll and for the
 # right button.
 name        = i2chid
-version     = 1.0.0
+version     = 1.1.1
 class       = input
 description = I2C touchpad, touch screen and keyboard (HID over I2C)
 author      = justOS

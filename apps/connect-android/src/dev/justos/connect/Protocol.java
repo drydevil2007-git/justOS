@@ -72,6 +72,8 @@ public final class Protocol {
     public static final int NOTIFY = 0x40;
     public static final int BATTERY = 0x41;
     public static final int CLIP = 0x42;
+    /** A web address shared on the phone, for the PC to open (it also comes as CLIP first). */
+    public static final int OPEN = 0x43;
     public static final int PING = 0x50;
     public static final int PONG = 0x51;
     public static final int RING = 0x52;

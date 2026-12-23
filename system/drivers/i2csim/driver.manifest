@@ -1,0 +1,11 @@
+# For the tests only: QEMU has no I2C touchpad, so its educational PCI
+# device (-device edu, never in a real computer) becomes an I2C bus with a
+# simulated precision touchpad, and i2chid drives that one as it would a
+# laptop's (scripts/test-touchpad.sh).
+name        = i2csim
+version     = 1.0.0
+class       = other
+description = Simulated I2C touchpad for the tests (QEMU's edu device)
+author      = justOS
+boot        = no
+match       = pci 1234:11e8

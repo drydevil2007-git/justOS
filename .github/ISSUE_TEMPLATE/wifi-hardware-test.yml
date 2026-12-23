@@ -1,0 +1,87 @@
+name: Wi-Fi hardware test
+description: Report a Wi-Fi test on a physical card (not the QEMU test radio).
+title: "[Wi-Fi hardware] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Follow the [real-hardware test guide](https://github.com/justapps-it/justOS/blob/main/docs/wifi-hardware-test.md).
+        Never post your Wi-Fi password. Redact private SSIDs and MAC addresses from pasted logs.
+
+  - type: input
+    id: computer
+    attributes:
+      label: Computer make and model
+      placeholder: Manufacturer and model, e.g. laptop or motherboard model
+    validations:
+      required: true
+
+  - type: input
+    id: adapter
+    attributes:
+      label: Wi-Fi adapter model
+      description: The marketed model, if known; otherwise enter "unknown".
+      placeholder: Intel AX210, Realtek RTL8852BE, etc.
+    validations:
+      required: true
+
+  - type: input
+    id: pci-id
+    attributes:
+      label: PCI device details
+      description: Copy the `id` and `subsystem` lines from `dev <id>`; include revision if shown.
+      placeholder: vendor:device, subsystem vendor:device, revision
+    validations:
+      required: true
+
+  - type: input
+    id: justos-version
+    attributes:
+      label: justOS version
+      description: Copy the version from `sysinfo`; note whether you booted BIOS or UEFI if known.
+    validations:
+      required: true
+
+  - type: textarea
+    id: access-point
+    attributes:
+      label: Access point used
+      description: Do not include its password or a private SSID. Report band, channel and security (for example, 2.4 GHz, channel 6, WPA2-Personal/AES).
+      placeholder: |
+        Band / channel / security:
+        Distance from access point (if scan found no networks):
+    validations:
+      required: false
+
+  - type: textarea
+    id: test-results
+    attributes:
+      label: Test results
+      description: Include pass/fail/not-tried and relevant command output. Do not paste a password.
+      value: |
+        - `dev` / driver bound:
+        - `wifi status` (physical radio, not `test radio`):
+        - `wifi scan`:
+        - `wifi connect` / DHCP address:
+        - `ping <gateway> 3`:
+        - `fetch https://example.com/`:
+        - Disconnect/reconnect or reboot (optional):
+    validations:
+      required: true
+
+  - type: textarea
+    id: driver-log
+    attributes:
+      label: Wi-Fi driver log
+      description: Paste the relevant `iwlwifi:` or `rtw8852be:` lines from `log 200`, including the last successful stage and any failure. Redact MAC addresses and private SSIDs.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional observations
+      description: Include anything else that may help reproduce the result.
+    validations:
+      required: false

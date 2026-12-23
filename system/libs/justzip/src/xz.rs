@@ -1,9 +1,8 @@
 //! xz (the .xz container, https://tukaani.org/xz/xz-file-format.txt) with
-//! its LZMA2 filter, and Apple's pbzx (the Payload of recent macOS .pkg
-//! files: a run of xz streams).
+//! its LZMA2 filter.
 //!
 //! Only the LZMA2 filter is read: it is what `xz` writes by default and
-//! what Debian's `Packages.xz` and macOS's pbzx use. Blocks with other
+//! what Debian's `Packages.xz` uses. Blocks with other
 //! filters (BCJ, delta) are refused. CRC32 and CRC64 checks are verified;
 //! SHA-256 ones are skipped.
 
@@ -30,31 +29,6 @@ pub fn unxz(data: &[u8]) -> Option<Vec<u8>> {
             return None;
         }
     }
-}
-
-/// A pbzx Payload unpacked (its xz chunks, and the stored ones as they are).
-pub fn unpbzx(data: &[u8]) -> Option<Vec<u8>> {
-    if !data.starts_with(b"pbzx") {
-        return None;
-    }
-    let mut at = 12; // magic, then the chunk size (u64)
-    let mut out = Vec::new();
-    while at < data.len() {
-        let len = be64(data.get(at + 8..at + 16)?) as usize;
-        at += 16;
-        let chunk = data.get(at..at.checked_add(len)?)?;
-        if chunk.starts_with(MAGIC) {
-            stream(chunk, 0, &mut out)?;
-        } else {
-            out.extend_from_slice(chunk);
-        }
-        at += len;
-    }
-    Some(out)
-}
-
-fn be64(b: &[u8]) -> u64 {
-    b.iter().fold(0, |v, &x| v << 8 | x as u64)
 }
 
 fn le32(b: &[u8]) -> u32 {

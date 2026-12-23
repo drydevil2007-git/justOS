@@ -23,6 +23,7 @@
 use super::*;
 use crate::sync::IrqLock;
 use super::shell::th;
+use super::appwidget;
 use justgfx::gfx::even;
 use justshell::anim::{Curve, Drop, Tween, DROP_MS, EASE, SPRING};
 use justshell::round;
@@ -47,6 +48,9 @@ const OUT_MS: u64 = 200;
 const TOOL_H: i32 = 38;
 /// How long a chip that came under a full-screen app stays by the clock.
 const PEEK_MS: u64 = 4000;
+
+/// Around a chip, room for its shadow.
+pub(super) const CHIP_ROOM: i32 = 40;
 
 /// What a chip says and does.
 #[derive(Clone, PartialEq)]
@@ -322,7 +326,8 @@ impl Desktop {
     /// The gallery: where it is, and its rows.
     fn gallery_rect(&self) -> (Rect, Vec<(Rect, Kind)>) {
         let m = self.main_mon();
-        let kinds: Vec<Kind> = Kind::ALL.into_iter().filter(|k| !self.desk.layout.has(*k)).collect();
+        let apps = appwidget::all().into_iter().filter_map(|w| Kind::app(&w.app_id));
+        let kinds: Vec<Kind> = Kind::ALL.into_iter().chain(apps).filter(|k| !self.desk.layout.has(*k)).collect();
         let w = 420;
         let row = 64;
         let h = 72 + (kinds.len().max(1) as i32) * row + 12;
@@ -352,6 +357,17 @@ impl Desktop {
             }
         }
         out
+    }
+
+    /// A window is over part of `r`: a chip there is solid, not glass.
+    fn under_window(&self, r: Rect) -> bool {
+        self.windows.iter().any(|w| w.shown(self.space) && w.rect.overlaps(&r))
+    }
+
+    /// The chips in the corner as they are drawn now: where, and whether
+    /// solid.
+    pub(super) fn chips_look(&self) -> Vec<(Rect, bool)> {
+        self.chip_rects(ms()).into_iter().map(|(_, r, _)| (r, self.under_window(r))).collect()
     }
 
     /// The chip by the clock under a full-screen app: which, its shape and
@@ -405,6 +421,13 @@ impl Desktop {
         let second = now / 1000;
         if second != self.desk.second {
             self.desk.second = second;
+            // Apps' widgets: their files, written again when they change.
+            if second % 2 == 0 && appwidget::refresh() {
+                self.damage_widgets(l);
+                if self.gallery_open() {
+                    self.damage_edit(l);
+                }
+            }
             let playing = self.playing().is_some_and(|p| p.2);
             for p in self.desk.layout.items.clone() {
                 let every = match p.kind {
@@ -941,6 +964,13 @@ impl Desktop {
                 Some(id) => self.raise(l, id),
                 None => self.open_id(l, "music"),
             },
+            Kind::App(id) => {
+                if let Some(p) = appwidget::app_of(id.as_str()) {
+                    let launch = if p.gui { apps::Launch::Spawn(crate::store::program_path(&p)) } else { apps::Launch::Run(p.open.clone()) };
+                    let e = apps::Entry { icon: apps::package_icon(&p.id), name: p.name.clone(), launch, group: String::new() };
+                    self.launch_entry(l, &e);
+                }
+            }
             // The folder opens in the launchpad, out of its widget.
             Kind::Folder(name) => {
                 let from = self.frame_of(k, ms()).unwrap_or(Rect::EMPTY);
@@ -1140,7 +1170,7 @@ impl Desktop {
         }
         if !self.sh.locked {
             for (i, cr, d) in self.chip_rects(now) {
-                if r.overlaps(&cr.grow(40)) {
+                if r.overlaps(&cr.grow(CHIP_ROOM)) {
                     self.draw_chip(c, i, cr, d);
                 }
             }
@@ -1282,6 +1312,8 @@ impl Desktop {
                 text::draw(c, Font::Title, inner.x, inner.y + 26, &text::fit(Font::Title, hello, inner.w), th::white());
                 let name = settings::get().name;
                 if !name.is_empty() {
+                    // The owner's name as written ("Prova" is not a word to translate).
+                    let _raw = justlang::Raw::begin();
                     text::draw(c, Font::Text20, inner.x + 1, inner.bottom() - 26, &text::fit(Font::Text20, &name, inner.w), th::t2());
                 }
             }
@@ -1355,6 +1387,7 @@ impl Desktop {
             },
             Kind::Music => self.music_body(c, p, g),
             Kind::Folder(name) => self.folder_body(c, p, g, name.as_str()),
+            Kind::App(id) => app_body(c, p, g, id.as_str()),
             Kind::System => {
                 let (used, _, total) = crate::mem::usage();
                 let pct = (used * 100).checked_div(total).unwrap_or(0) as u32;
@@ -1528,8 +1561,7 @@ impl Desktop {
     /// Chip `i` at `r`, `d` of its drop.
     fn draw_chip(&self, c: &mut Canvas, i: usize, r: Rect, d: Drop) {
         let Some(chip) = self.desk.chips.list.get(i) else { return };
-        let solid = self.windows.iter().any(|w| w.shown(self.space) && w.rect.overlaps(&r));
-        self.desk_glass(c, r, r.h / 2, 255, solid);
+        self.desk_glass(c, r, r.h / 2, 255, self.under_window(r));
         let a = d.show.clamp(0.0, 1.0);
         if a <= 0.0 {
             return;
@@ -1600,9 +1632,25 @@ impl Desktop {
             }
             let tile = Rect::new(r.x + 10, r.y + (r.h - 40) / 2, 40, 40);
             layer.fill_squircle(tile, even(12), th::fill_h());
-            kit.icon_mid(&mut layer, kind.icon(), 20, tile.x + 20, tile.y + 20, th::white());
-            text::draw(&mut layer, Font::Strong15, tile.right() + 14, r.y + 10, kind.title(), th::white());
-            text::draw(&mut layer, Font::Label13, tile.right() + 14, r.y + 32, &text::fit(Font::Label13, kind.subtitle(), r.w - 120), th::t2());
+            match kind.app_id().and_then(appwidget::get) {
+                Some(w) => {
+                    // An app's: its own icon, title and colour, as written.
+                    layer.fill_squircle(tile, even(12), w.accent);
+                    kit.icon_mid(&mut layer, &w.icon, 20, tile.x + 20, tile.y + 20, th::white());
+                    let _raw = justlang::Raw::begin();
+                    text::draw(&mut layer, Font::Strong15, tile.right() + 14, r.y + 10, &text::fit(Font::Strong15, &w.title, r.w - 120), th::white());
+                    let from = appwidget::app_of(&w.app_id).map(|p| p.name).unwrap_or_else(|| w.app_id.clone());
+                    drop(_raw);
+                    // "Widget di {}" is translated, the app's name stays.
+                    let sub = format!("Widget di {from}");
+                    text::draw(&mut layer, Font::Label13, tile.right() + 14, r.y + 32, &text::fit(Font::Label13, &sub, r.w - 120), th::t2());
+                }
+                None => {
+                    kit.icon_mid(&mut layer, kind.icon(), 20, tile.x + 20, tile.y + 20, th::white());
+                    text::draw(&mut layer, Font::Strong15, tile.right() + 14, r.y + 10, kind.title(), th::white());
+                    text::draw(&mut layer, Font::Label13, tile.right() + 14, r.y + 32, &text::fit(Font::Label13, kind.subtitle(), r.w - 120), th::t2());
+                }
+            }
             let plus = Rect::new(r.right() - 40, r.y + (r.h - 28) / 2, 28, 28);
             layer.fill_circle(plus.x + 14, plus.y + 14, 14, th::white());
             kit.icon_mid(&mut layer, "plus", 16, plus.x + 14, plus.y + 14, th::ink());
@@ -1736,4 +1784,61 @@ fn chip_body(c: &mut Canvas, chip: &Chip<ChipInfo>, btn_lit: bool, lit: bool) {
     }
     let icon = if matches!(info.act, ChipAct::Volume(_)) { "eject" } else { "x" };
     kit.icon_mid(c, icon, 15, b.x + b.w / 2, b.y + b.h / 2, th::t2());
+}
+
+/// An app's widget, from its `widget.json`: the header (icon and title in
+/// the app's colour), the value, the caption, the bar and the lines, as
+/// many as its size has room for. The app's words are drawn as written.
+fn app_body(c: &mut Canvas, p: &Placed, g: Rect, app_id: &str) {
+    let kit = ui::kit();
+    let inner = g.grow(-PAD);
+    let Some(w) = appwidget::get(app_id) else {
+        ui::caps(c, inner.x + 2, inner.y + 2, "Widget", th::t2());
+        text::draw(c, Font::Body, inner.x + 2, inner.y + 40, &text::fit(Font::Body, "L'app non lo mostra più", inner.w), th::t3());
+        return;
+    };
+    let _raw = justlang::Raw::begin();
+    kit.icon(c, &w.icon, 18, inner.x, inner.y - 1, w.accent);
+    text::draw(c, Font::Label13, inner.x + 26, inner.y, &text::fit(Font::Label13, &w.title.to_uppercase(), inner.w - 26), th::t2());
+    let mut y = inner.y + 26;
+    // Small: value and caption under each other; wider, the lines go on
+    // the right (medium) or under (large).
+    let left_w = if p.size == WSize::Medium && !w.lines.is_empty() { inner.w / 2 - 8 } else { inner.w };
+    if !w.value.is_empty() {
+        let f = if p.size == WSize::Small { Font::Title } else { Font::LockClock };
+        let f = if text::width(f, &w.value) > left_w { Font::Title } else { f };
+        text::draw(c, f, inner.x, y, &text::fit(f, &w.value, left_w), th::white());
+        y += text::metrics(f).0 + 4;
+    }
+    if !w.caption.is_empty() {
+        text::draw(c, Font::Body, inner.x + 1, y, &text::fit(Font::Body, &w.caption, left_w), th::t2());
+        y += 24;
+    }
+    if let Some(pr) = w.progress {
+        let bar = Rect::new(inner.x, y + 4, left_w, 6);
+        c.fill_round(bar, 3, th::w(0x22FF_FFFF));
+        let fw = (bar.w as f32 * pr) as i32;
+        if fw > 0 {
+            c.fill_round(Rect::new(bar.x, bar.y, fw.max(6), 6), 3, w.accent);
+        }
+        y += 18;
+    }
+    let (lx, lw, mut ly, room) = match p.size {
+        WSize::Small => return,
+        WSize::Medium => (inner.x + inner.w / 2 + 8, inner.w / 2 - 8, inner.y + 26, inner.bottom()),
+        WSize::Large => (inner.x, inner.w, y + 8, inner.bottom()),
+    };
+    for (t, d) in &w.lines {
+        if ly + 22 > room + 4 {
+            break;
+        }
+        // The detail takes at most three fifths of the row, the text the rest.
+        let d = text::fit(Font::Strong15, d, lw * 3 / 5);
+        let dw = if d.is_empty() { 0 } else { text::width(Font::Strong15, &d) + 10 };
+        text::draw(c, Font::Body, lx, ly, &text::fit(Font::Body, t, lw - dw), th::white());
+        if !d.is_empty() {
+            text::draw_right(c, Font::Strong15, lx + lw, ly, &d, w.accent);
+        }
+        ly += 26;
+    }
 }

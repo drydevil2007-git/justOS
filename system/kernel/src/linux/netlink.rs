@@ -13,7 +13,7 @@
 //! gets an acknowledgement. Nothing is ever announced to the groups a
 //! socket binds to (nothing changes that a program must hear about).
 
-use super::{err, user_bytes};
+use super::{err, user_bytes, user_bytes_mut};
 use crate::sync::IrqLock;
 use alloc::collections::VecDeque;
 use alloc::string::String;
@@ -152,11 +152,11 @@ pub fn write_addr(ptr: u64, lenp: u64, port: u32) -> i64 {
     sa[0..2].copy_from_slice(&(AF_NETLINK as u16).to_le_bytes());
     sa[4..8].copy_from_slice(&port.to_le_bytes());
     let n = cap.min(12);
-    match user_bytes(ptr, n as u64) {
+    match user_bytes_mut(ptr, n as u64) {
         Ok(b) => b.copy_from_slice(&sa[..n]),
         Err(e) => return e,
     }
-    if let Ok(b) = user_bytes(lenp, 4) {
+    if let Ok(b) = user_bytes_mut(lenp, 4) {
         b.copy_from_slice(&12u32.to_le_bytes());
     }
     0

@@ -7,6 +7,9 @@ use justdk::*;
 use core::ffi::c_void;
 
 unsafe extern "C" fn api_log(level: u32, msg: *const u8, len: usize) {
+    if msg.is_null() {
+        return;
+    }
     // SAFETY: the module passes a valid buffer.
     let bytes = unsafe { core::slice::from_raw_parts(msg, len.min(1024)) };
     let text = core::str::from_utf8(bytes).unwrap_or("<invalid UTF-8>");
@@ -57,7 +60,7 @@ unsafe extern "C" fn api_dma_alloc(size: usize, phys: *mut u64) -> *mut u8 {
 }
 
 unsafe extern "C" fn api_dma_free(ptr: *mut u8, size: usize) {
-    if ptr.is_null() {
+    if ptr.is_null() || (ptr as u64) < mem::HHDM {
         return;
     }
     let pages = mem::align_up(size.max(1) as u64, PAGE_SIZE) / PAGE_SIZE;
@@ -113,8 +116,12 @@ unsafe extern "C" fn api_yield() {
 }
 
 unsafe extern "C" fn api_spawn(name: *const u8, len: usize, entry: ThreadEntry, ctx: *mut c_void) -> Status {
-    // SAFETY: the module passes a valid name.
-    let name = unsafe { core::str::from_utf8(core::slice::from_raw_parts(name, len.min(64))).unwrap_or("driver") };
+    let name = if name.is_null() {
+        "driver"
+    } else {
+        // SAFETY: the module passes a valid name.
+        unsafe { core::str::from_utf8(core::slice::from_raw_parts(name, len.min(64))).unwrap_or("driver") }
+    };
     match crate::task::spawn_raw(name, entry, ctx) {
         Some(tid) => tid as Status,
         None => E_NOMEM,
@@ -145,6 +152,10 @@ unsafe extern "C" fn api_net_receive(iface: u32, frame: *const u8, len: usize) {
     }
     // SAFETY: the driver passes a valid frame.
     dev::net::receive(iface, unsafe { core::slice::from_raw_parts(frame, len) });
+}
+
+unsafe extern "C" fn api_net_link(iface: u32, up: bool) {
+    dev::net::set_link(iface, up);
 }
 
 unsafe extern "C" fn api_wifi_register(device: u32, desc: *const WifiDesc) -> Status {
@@ -203,7 +214,13 @@ unsafe extern "C" fn api_device_add(parent: u32, info: *const DeviceInfo, descri
     }
     // SAFETY: the module passes a valid device and string.
     let (info, name) = unsafe { (*info, description.as_str()) };
-    let name = (!name.is_empty()).then(|| alloc::string::String::from(&name[..name.len().min(64)]));
+    let name = (!name.is_empty()).then(|| {
+        let mut end = name.len().min(64);
+        while !name.is_char_boundary(end) {
+            end -= 1;
+        }
+        alloc::string::String::from(&name[..end])
+    });
     let owned = flags & DEVICE_OWNED != 0;
     match dev::add_child(parent, info, name, owned) {
         Some(id) => {
@@ -231,6 +248,10 @@ unsafe extern "C" fn api_audio_queued(output: u32, queued: AudioQueued) -> Statu
     dev::audio::set_queued(output, queued)
 }
 
+unsafe extern "C" fn api_audio_state(output: u32, state: u32) -> Status {
+    dev::audio::set_state(output, state)
+}
+
 unsafe extern "C" fn api_capture_register(device: u32, desc: *const CaptureDesc) -> Status {
     if desc.is_null() {
         return E_INVAL;
@@ -252,6 +273,41 @@ unsafe extern "C" fn api_camera_frame(camera: u32, format: u32, width: u32, heig
     // SAFETY: the driver passes `len` bytes.
     let data = unsafe { core::slice::from_raw_parts(data, len) };
     let _ = dev::camera::raw_frame(camera, format, width, height, data);
+}
+
+unsafe extern "C" fn api_i915_register(device: u32, desc: *const justdk::I915Desc) -> Status {
+    if desc.is_null() {
+        return E_INVAL;
+    }
+    let Some(info) = dev::info(device) else { return E_INVAL };
+    // SAFETY: the driver leaks the descriptor.
+    if crate::linux::i915::register_driver(&info, unsafe { &*desc }) {
+        OK
+    } else {
+        justdk::E_BUSY
+    }
+}
+
+unsafe extern "C" fn api_i915_hwconfig(device: u32, table: *const u8, len: usize) -> Status {
+    if table.is_null() || len > 1 << 16 || dev::info(device).is_none() {
+        return E_INVAL;
+    }
+    // SAFETY: the driver passes `len` bytes for the call.
+    crate::linux::i915::set_hwconfig(device, unsafe { core::slice::from_raw_parts(table, len) });
+    OK
+}
+
+unsafe extern "C" fn api_amdgpu_register(device: u32, desc: *const justdk::AmdgpuDesc) -> Status {
+    if desc.is_null() {
+        return E_INVAL;
+    }
+    let Some(info) = dev::info(device) else { return E_INVAL };
+    // SAFETY: the driver leaks the descriptor.
+    if crate::linux::amdgpu::register_driver(&info, unsafe { &*desc }) {
+        OK
+    } else {
+        justdk::E_BUSY
+    }
 }
 
 unsafe extern "C" fn api_gpu_register(device: u32, desc: *const GpuDesc) -> Status {
@@ -309,6 +365,17 @@ unsafe extern "C" fn api_display_heads(display: u32, heads: *const DisplayHeads)
     }
     // SAFETY: the module passes valid functions for the call's duration.
     dev::display::register_heads(display, unsafe { *heads })
+}
+
+unsafe extern "C" fn api_acpi_table(signature: *const u8, len: *mut usize) -> *const u8 {
+    if signature.is_null() || len.is_null() {
+        return core::ptr::null();
+    }
+    // SAFETY: the module passes four bytes and a place for the length.
+    let Some(t) = crate::acpi::named(unsafe { &*(signature as *const [u8; 4]) }) else { return core::ptr::null() };
+    // SAFETY: as above.
+    unsafe { *len = t.len() };
+    t.as_ptr()
 }
 
 unsafe extern "C" fn api_display_changed(display: u32) {
@@ -415,4 +482,10 @@ pub static KERNEL_API: KernelApi = KernelApi {
     camera_register: api_camera_register,
     camera_frame: api_camera_frame,
     gpu_register: api_gpu_register,
+    i915_register: api_i915_register,
+    amdgpu_register: api_amdgpu_register,
+    net_link: api_net_link,
+    acpi_table: api_acpi_table,
+    audio_state: api_audio_state,
+    i915_hwconfig: api_i915_hwconfig,
 };

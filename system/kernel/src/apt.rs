@@ -80,12 +80,18 @@ pub fn sources() -> Vec<Source> {
     if all.is_empty() {
         all = release::sources_list(DEFAULT_SOURCES);
     }
-    all.into_iter().flat_map(|s| s.components.iter().map(|c| Source { uri: s.uri.clone(), suite: s.suite.clone(), components: alloc::vec![c.clone()] }).collect::<Vec<_>>()).collect()
+    all.into_iter().flat_map(|s| s.components.iter().map(|c| Source { uri: s.uri.clone(), suite: s.suite.clone(), components: alloc::vec![c.clone()], signed_by: s.signed_by.clone() }).collect::<Vec<_>>()).collect()
 }
 
 fn read_text(path: &str) -> Option<String> {
     let p = fs::abs(path).ok()?;
     fs::read_file(&p).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+
+/// The keys of one keyring file (a Linux path: `Signed-By`).
+fn keys_of(path: &str) -> Vec<pgp::Key> {
+    let data = fs::abs(&format!("sys:{path}")).ok().and_then(|p| fs::read_file(&p).ok()).unwrap_or_default();
+    pgp::keyring(&data)
 }
 
 /// The keys the archives' signatures are checked with.
@@ -132,6 +138,7 @@ fn release_of(s: &Source, keys: &[pgp::Key]) -> Result<Release, String> {
     let data = fetch(&format!("{}/InRelease", s.dists()), &mut |_, _| true)?;
     let text = String::from_utf8_lossy(&data);
     let body = pgp::verify_cleartext(&text, keys).map_err(|e| match e {
+        pgp::Error::NoGoodSignature if s.signed_by.is_some() => format!("l'indice di {} non ha una firma valida della sua chiave: non lo uso", label(s)),
         pgp::Error::NoGoodSignature => format!("l'indice di {} non ha una firma valida di Debian: non lo uso", label(s)),
         _ => format!("l'indice di {} non è firmato: non lo uso", label(s)),
     })?;
@@ -248,6 +255,10 @@ pub fn load(fresh: bool, step: &mut dyn FnMut(Step<'_>)) -> Result<(Index, Vec<S
                 if keys.is_empty() {
                     return Err(String::from("mancano le chiavi dell'archivio di Debian (debian-archive-keyring): non posso controllare cosa scarico"));
                 }
+                // A repository with its own key (Signed-By) is checked
+                // with that key alone.
+                let own = s.signed_by.as_deref().map(keys_of);
+                let keys = own.as_deref().unwrap_or(keys);
                 match release_of(s, keys).and_then(|r| packages_of(s, &r, step)) {
                     Ok(text) => {
                         save(s, &text);

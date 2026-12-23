@@ -794,6 +794,12 @@ pub fn net_receive(iface: u32, frame: &[u8]) {
     unsafe { (api().net_receive)(iface, frame.as_ptr(), frame.len()) }
 }
 
+/// Tells the kernel that an interface's cable was plugged in or taken out.
+pub fn net_link(iface: u32, up: bool) {
+    // SAFETY: kernel call.
+    unsafe { (api().net_link)(iface, up) }
+}
+
 /// Adds a device this driver found (a USB device) as a child of `parent`.
 /// Returns its id or an error.
 pub fn device_add(parent: u32, info: &DeviceInfo, description: &str, flags: u32) -> Status {
@@ -824,6 +830,16 @@ pub fn audio_queued(output: Status, queued: AudioQueued) -> Status {
     unsafe { (api().audio_queued)(output as u32, queued) }
 }
 
+/// Tells how sound output `output` is to be treated: `AUDIO_SECONDARY`,
+/// `AUDIO_UNPLUGGED`, both or 0.
+pub fn audio_state(output: Status, state: u32) -> Status {
+    if output < 0 {
+        return output;
+    }
+    // SAFETY: kernel call.
+    unsafe { (api().audio_state)(output as u32, state) }
+}
+
 /// Registers a Wi-Fi radio; returns its number or an error.
 pub fn wifi_register(device: u32, desc: &'static WifiDesc) -> Status {
     // SAFETY: kernel call with a valid descriptor.
@@ -847,6 +863,26 @@ pub fn capture_register(device: u32, desc: &'static CaptureDesc) -> Status {
 pub fn gpu_register(device: u32, desc: &'static GpuDesc) -> Status {
     // SAFETY: kernel call with a valid descriptor.
     unsafe { (api().gpu_register)(device, desc) }
+}
+
+/// Registers an Intel GPU for the i915 interface; returns OK or an error.
+pub fn i915_register(device: u32, desc: &'static I915Desc) -> Status {
+    // SAFETY: kernel call with a valid descriptor.
+    unsafe { (api().i915_register)(device, desc) }
+}
+
+/// Gives the kernel the table that describes an Intel GPU's hardware, for
+/// programs; before `i915_register`.
+pub fn i915_hwconfig(device: u32, table: &[u8]) -> Status {
+    // SAFETY: kernel call; the table is copied.
+    unsafe { (api().i915_hwconfig)(device, table.as_ptr(), table.len()) }
+}
+
+/// Registers an AMD GPU that runs programs' command buffers (see
+/// `AmdgpuDesc`); programs see it as a Linux amdgpu render node.
+pub fn amdgpu_register(device: u32, desc: &'static AmdgpuDesc) -> Status {
+    // SAFETY: kernel call with a valid descriptor.
+    unsafe { (api().amdgpu_register)(device, desc) }
 }
 
 /// Registers a camera; returns its number or an error.
@@ -937,6 +973,16 @@ pub fn display_changed(display: u32) {
     unsafe { (api().display_changed)(display) }
 }
 
+/// The first ACPI table with this signature, header included.
+pub fn acpi_table(signature: &[u8; 4]) -> Option<&'static [u8]> {
+    let mut len = 0;
+    // SAFETY: kernel call; the tables stay mapped for good.
+    unsafe {
+        let p = (api().acpi_table)(signature.as_ptr(), &mut len);
+        (!p.is_null()).then(|| core::slice::from_raw_parts(p, len))
+    }
+}
+
 /// Copies an ASCII model name into the fixed field of [`BlockDesc`].
 pub fn model_name(name: &str) -> [u8; 40] {
     let mut out = [0u8; 40];
@@ -961,6 +1007,9 @@ pub mod pcm {
         /// Starts playing the ring from its beginning.
         fn start(&self);
         fn stop(&self);
+        /// `bytes` of the ring were just written: for a device that reads
+        /// memory without looking in the processor's caches.
+        fn wrote(&self, _bytes: &[u8]) {}
     }
 
     struct State {
@@ -1042,6 +1091,8 @@ pub mod pcm {
             let first = data.len().min(self.size - start);
             ring[start..start + first].copy_from_slice(&data[..first]);
             ring[..data.len() - first].copy_from_slice(&data[first..]);
+            self.hw.wrote(&ring[start..start + first]);
+            self.hw.wrote(&ring[..data.len() - first]);
         }
 
         fn zero(&self, at: u64, len: usize) {
@@ -1050,6 +1101,8 @@ pub mod pcm {
             let first = len.min(self.size - start);
             ring[start..start + first].fill(0);
             ring[..len - first].fill(0);
+            self.hw.wrote(&ring[start..start + first]);
+            self.hw.wrote(&ring[..len - first]);
         }
 
         /// Queues sound (bytes in the device's format), waiting for room.
@@ -1064,7 +1117,7 @@ pub mod pcm {
                 }
                 if !st.running {
                     // Fill the ring from the start, then let it play.
-                    self.buf.as_mut_slice().fill(0);
+                    self.zero(0, self.size);
                     let n = data.len().min(self.size);
                     self.copy_in(0, &data[..n]);
                     data = &data[n..];

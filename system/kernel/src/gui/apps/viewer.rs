@@ -90,6 +90,7 @@ pub struct Viewer {
     zoom: Option<u32>,
     /// The point of the picture at the stage's centre, in its pixels.
     centre: (i32, i32),
+    flick: wm::Flick,
     info: bool,
     scroll: i32,
     hot: Option<Hot>,
@@ -173,6 +174,7 @@ impl Viewer {
             shown: None,
             zoom: None,
             centre: (0, 0),
+            flick: wm::Flick::default(),
             info: false,
             scroll: 0,
             hot: None,
@@ -699,6 +701,25 @@ impl App for Viewer {
             return false;
         }
         self.zoom_by(lines < 0);
+        true
+    }
+
+    /// Sideways: a picture larger than the stage moves; otherwise the
+    /// next or the previous one.
+    fn hscroll(&mut self, cols: i32) -> bool {
+        let st = self.stage(self.last);
+        if self.movable(st) {
+            let old = self.centre;
+            self.centre.0 += cols * (60 * 1000 / self.zoom_now(st).max(1) as i32);
+            self.clamp_centre();
+            return old != self.centre;
+        }
+        match self.flick.step(cols, time::uptime_ms()) {
+            0 => return false,
+            d if d < 0 => self.go(self.cur.saturating_sub(1)),
+            _ => self.go(self.cur + 1),
+        }
+        self.clamp_centre();
         true
     }
 

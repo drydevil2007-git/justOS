@@ -175,13 +175,24 @@ impl Heap {
 
     fn grow(&mut self, at_least: usize) -> bool {
         let bytes = align_up((at_least as u64).max(GROW_MIN), PAGE_SIZE);
-        if self.top + bytes > HEAP_BASE + HEAP_MAX {
+        if self.top.checked_add(bytes).is_none_or(|end| end > HEAP_BASE + HEAP_MAX) {
             return false;
         }
         let start = self.top;
         for i in 0..bytes / PAGE_SIZE {
-            let Some(phys) = frame::alloc() else { return false };
+            let Some(phys) = frame::alloc() else {
+                if self.top > start {
+                    // SAFETY: freshly mapped heap memory.
+                    unsafe { self.insert(start as usize, (self.top - start) as usize) };
+                }
+                return false;
+            };
             if paging::map(start + i * PAGE_SIZE, phys, paging::WRITE).is_none() {
+                frame::free(phys);
+                if self.top > start {
+                    // SAFETY: freshly mapped heap memory.
+                    unsafe { self.insert(start as usize, (self.top - start) as usize) };
+                }
                 return false;
             }
             self.top += PAGE_SIZE;

@@ -142,11 +142,22 @@ impl Notes {
         if let Ok(p) = fs::abs(DIR) {
             if !fs::exists(&p) {
                 let _ = fs::make_dir(&p);
-                let _ = fs::write_file(
-                    &p.join("Benvenuto.txt"),
-                    "Benvenuto in Note\n\nScrivi qui le tue idee: la prima riga diventa il titolo e tutto si salva da solo.\n\nQualche scorciatoia:\n• Ctrl+N una nota nuova\n• Ctrl+F cerca in tutte le note\n• Ctrl+L fa un elenco puntato\n• Ctrl+P fissa la nota in cima\n"
-                        .as_bytes(),
-                );
+                // The first note, in the language of the interface: it is the user's text.
+                let (name, text) = match justlang::current() {
+                    justlang::Lang::It => (
+                        "Benvenuto.txt",
+                        "Benvenuto in Note\n\nScrivi qui le tue idee: la prima riga diventa il titolo e tutto si salva da solo.\n\nQualche scorciatoia:\n• Ctrl+N una nota nuova\n• Ctrl+F cerca in tutte le note\n• Ctrl+L fa un elenco puntato\n• Ctrl+P fissa la nota in cima\n",
+                    ),
+                    justlang::Lang::En => (
+                        "Welcome.txt",
+                        "Welcome to Notes\n\nWrite your ideas here: the first line becomes the title and everything saves by itself.\n\nA few shortcuts:\n• Ctrl+N a new note\n• Ctrl+F search all notes\n• Ctrl+L a bulleted list\n• Ctrl+P pin the note to the top\n",
+                    ),
+                    justlang::Lang::De => (
+                        "Willkommen.txt",
+                        "Willkommen in Notizen\n\nSchreib hier deine Ideen auf: Die erste Zeile wird zum Titel und alles speichert sich von selbst.\n\nEin paar Tastenkürzel:\n• Strg+N eine neue Notiz\n• Strg+F alle Notizen durchsuchen\n• Strg+L eine Aufzählung\n• Strg+P die Notiz oben anheften\n",
+                    ),
+                };
+                let _ = fs::write_file(&p.join(name), text.as_bytes());
             }
         }
         let mut n = Notes {
@@ -588,13 +599,13 @@ impl Notes {
         let y = m.bottom() - STATUS_H / 2 - 4;
         let left = format!(
             "{words} {} · {chars} {}",
-            if words == 1 { "parola" } else { "parole" },
-            if chars == 1 { "carattere" } else { "caratteri" }
+            justlang::tr(if words == 1 { "parola" } else { "parole" }),
+            justlang::tr(if chars == 1 { "carattere" } else { "caratteri" })
         );
         k.text_mid(c, Font::Small, m.x + 22, y, &left, ui::text_dim());
         let found = self.area.marks.len();
         let right = if found > 0 {
-            format!("{found} {} «{}»", if found == 1 { "volta" } else { "volte" }, self.search.trim())
+            format!("{found} {} «{}»", justlang::tr(if found == 1 { "volta" } else { "volte" }), self.search.trim())
         } else if self.edited.is_some() {
             String::from("Salvataggio…")
         } else {

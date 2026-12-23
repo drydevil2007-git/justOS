@@ -6,7 +6,7 @@
 use alloc::sync::Arc;
 
 use super::fd::{self, Desc, Kind};
-use super::{err, user_bytes};
+use super::{err, user_bytes, user_bytes_mut};
 use crate::sync::IrqLock;
 use crate::task::WaitQueue;
 
@@ -100,7 +100,7 @@ fn write_ts(b: &mut [u8], ns: u64) {
 
 /// An itimerspec of what is left and the interval.
 fn current(t: &Timer, now: u64, out: u64) -> i64 {
-    let Ok(b) = user_bytes(out, 32) else { return -err::EFAULT };
+    let Ok(b) = user_bytes_mut(out, 32) else { return -err::EFAULT };
     write_ts(&mut b[0..16], t.interval);
     write_ts(&mut b[16..32], t.next.map_or(0, |n| n.saturating_sub(now)));
     0

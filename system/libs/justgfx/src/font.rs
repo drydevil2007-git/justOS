@@ -284,6 +284,7 @@ impl Fonts {
 
     /// Width of `s` in pixels.
     pub fn width(&self, font: Font, s: &str) -> i32 {
+        let s = &*justlang::tr(s);
         let face = self.face(font);
         s.chars().map(|c| Self::find(face, c).map_or(0, |g| g.advance as i32)).sum()
     }
@@ -302,17 +303,20 @@ impl Fonts {
 
     /// Draws `s` with its top-left corner at (`x`, `y`). Returns the width.
     pub fn draw(&self, c: &mut Canvas, font: Font, x: i32, y: i32, s: &str, color: u32) -> i32 {
+        let s = &*justlang::tr(s);
         self.draw_face(c, self.index(font), x, y, s, color)
     }
 
     /// Draws `s` centred horizontally on `cx`.
     pub fn draw_centered(&self, c: &mut Canvas, font: Font, cx: i32, y: i32, s: &str, color: u32) {
+        let s = &*justlang::tr(s);
         let w = self.width(font, s);
         self.draw(c, font, cx - w / 2, y, s, color);
     }
 
     /// `s` shortened with "…" to fit `max` pixels.
     pub fn fit(&self, font: Font, s: &str, max: i32) -> String {
+        let s = &*justlang::tr(s);
         if self.width(font, s) <= max {
             return s.into();
         }
@@ -334,6 +338,7 @@ impl Fonts {
     /// Splits `s` into lines that fit `max` pixels, breaking at spaces
     /// (and inside words longer than a line).
     pub fn wrap(&self, font: Font, s: &str, max: i32) -> Vec<String> {
+        let s = &*justlang::tr(s);
         let mut lines = Vec::new();
         for para in s.split('\n') {
             let mut line = String::new();

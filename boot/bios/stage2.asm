@@ -78,6 +78,8 @@ BI_SLOT         equ 0x84
 BI_SYSTEM_PHYS  equ 0x88
 BI_SYSTEM_SIZE  equ 0x90
 BI_DISK_ID      equ 0x98
+BI_FLAGS        equ 0x9C
+FLAG_DEBUG_CONSOLE equ 1                ; log and shell instead of the desktop
 MBR_SIGNATURE   equ 0x7C00 + 0x1B8
 
 ; BOOT.CTL and the slot header (see tools/justtool/src/slot.rs).
@@ -136,6 +138,7 @@ stage2:
     mov eax, [MBR_SIGNATURE]
     mov [BOOTINFO + BI_DISK_ID], eax
 .no_disk_id:
+    call debug_key
 
     call enable_a20
     call check_long_mode
@@ -240,6 +243,38 @@ err_nokernel:
 err_cpu:
     mov si, msg_err_cpu
     jmp fatal
+
+; Esc or D pressed while the computer started (still in the BIOS's
+; buffer) or in the third of a second it waits here: the kernel shows its
+; log and the shell (the debug console) instead of the desktop.
+debug_key:
+    mov cx, 8
+.wait:
+    push cx
+.drain:
+    mov ah, 0x01
+    int 0x16
+    jz .none
+    xor ah, ah
+    int 0x16
+    cmp al, 0x1B
+    je .asked
+    or al, 0x20
+    cmp al, 'd'
+    je .asked
+    jmp .drain
+.none:
+    mov ah, 0x86                        ; wait CX:DX microseconds: 40 ms
+    xor cx, cx
+    mov dx, 40000
+    int 0x15
+    pop cx
+    loop .wait
+    ret
+.asked:
+    pop cx
+    or dword [BOOTINFO + BI_FLAGS], FLAG_DEBUG_CONSOLE
+    ret
 
 enable_a20:
     mov ax, 0x2401                  ; BIOS method

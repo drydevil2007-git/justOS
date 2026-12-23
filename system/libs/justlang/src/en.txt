@@ -1,0 +1,6294 @@
+# English: the Italian text, then its translation (see lib.rs).
+
+# Desktop, shell, dock
+
+Account di questo computer
+This computer's account
+
+Utente
+User
+
+Togli dalla scrivania
+Remove from desktop
+
+Aggiungi alla scrivania
+Add to desktop
+
+Impostazioni di sistema…
+System Settings…
+
+Schermata
+Screenshot
+
+Blocca schermo
+Lock Screen
+
+Sospendi
+Sleep
+
+Rilascia qui
+Drop here
+
+Con JustOS Link
+With JustOS Link
+
+Zip accanto al file
+Zip next to the file
+
+Negli appunti
+To the clipboard
+
+Cerca negli appunti
+Search the clipboard
+
+Quello che copi resta qui, anche dal telefono con Link.
+What you copy stays here, even from your phone with Link.
+
+Prova con altre parole.
+Try other words.
+
+Invio incolla · Canc toglie · in sync con Link
+Enter pastes · Del removes · synced with Link
+
+Sulla scrivania
+On the desktop
+
+Suggerite
+Suggested
+
+Nessun risultato per “{}”
+No results for “{}”
+
+Notifiche
+Notifications
+
+Notifica silenziata
+Notification muted
+
+premi un tasto per sbloccare
+press a key to unlock
+
+premi un tasto per entrare
+press a key to sign in
+
+Bentornato
+Welcome back
+
+Password errata
+Wrong password
+
+Scrivi la password
+Enter your password
+
+Non connesso
+Not connected
+
+Nessun adattatore
+No adapter
+
+Disattivato
+Off
+
+Attivo
+On
+
+Non disturbare
+Do Not Disturb
+
+Nessuna musica
+No music
+
+Apri Musica
+Open Music
+
+Riavvia
+Restart
+
+Spegni
+Shut Down
+
+In carica
+Charging
+
+Carica bassa
+Low battery
+
+Batteria
+Battery
+
+Alimentazione
+Power
+
+Corrente
+Plugged in
+
+Nessuna batteria
+No battery
+
+Programmi aperti · metti in pausa quelli che non usi
+Open programs · pause the ones you don't use
+
+Nessun programma in esecuzione
+No programs running
+
+Le app di sistema non si mettono in pausa.
+System apps can't be paused.
+
+Gestione attività…
+Task Manager…
+
+Nessuna notifica
+No notifications
+
+Le notifiche che arrivano restano qui.
+Notifications you get stay here.
+
+{} · {}–{} (rotella per le altre)
+{} · {}–{} (scroll for more)
+
+Reti disponibili
+Available networks
+
+Nessuna rete trovata
+No networks found
+
+Il Bluetooth è disattivato
+Bluetooth is off
+
+Nessun dispositivo
+No devices
+
+Impostazioni Wi-Fi…
+Wi-Fi Settings…
+
+Impostazioni Bluetooth…
+Bluetooth Settings…
+
+Spegnere il computer?
+Shut down the computer?
+
+Le app aperte verranno chiuse.
+Open apps will be closed.
+
+Windows non è pronto
+Windows isn't ready
+
+{} si apre da solo
+{} opens by itself
+
+Calcolo il tempo che manca…
+Estimating time left…
+
+Riprova
+Try Again
+
+Da {}
+From {}
+
+Installata
+Installed
+
+Download in corso
+Downloading
+
+Solo questa volta
+Just this once
+
+Ancora
+Again
+
+Trascina per scegliere un'area · Esc per uscire
+Drag to select an area · Esc to exit
+
+Fai clic su una finestra · Esc per uscire
+Click a window · Esc to exit
+
+Fai clic per catturare lo schermo · Esc per uscire
+Click to capture the screen · Esc to exit
+
+Ritaglio salvato
+Snip saved
+
+Ritaglio non salvato
+Snip not saved
+
+Batteria al {}%
+Battery at {}%
+
+Collega l'alimentatore
+Plug in the charger
+
+Pronti da installare
+Ready to install
+
+Disco quasi pieno
+Disk almost full
+
+Connesso
+Connected
+
+Aggiungi widget
+Add Widgets
+
+Fine
+Done
+
+Widget
+Widgets
+
+Non c'è più spazio sulla scrivania: togli un widget o rimpiccioliscilo.
+There's no more room on the desktop: remove a widget or make it smaller.
+
+Non si può espellere: qualcosa la sta usando.
+Can't eject: something is using it.
+
+Buongiorno
+Good morning
+
+Buon pomeriggio
+Good afternoon
+
+Buonasera
+Good evening
+
+Buonanotte
+Good night
+
+Prossimi eventi
+Upcoming events
+
+Nessun evento questa settimana
+No events this week
+
+Memoria {} su {}
+Memory {} of {}
+
+Acceso da {} h {} min
+Up for {} h {} min
+
+Con la batteria
+On battery
+
+Collegata all'alimentatore
+Plugged in
+
+Quasi scarica
+Almost empty
+
+Carica sufficiente
+Charge OK
+
+Alimentazione di rete
+Mains power
+
+Spazio
+Storage
+
+Niente in riproduzione
+Nothing playing
+
+Aggiungi un widget
+Add a widget
+
+Clic per aggiungerlo
+Click to add it
+
+Sulla scrivania ci sono già tutti.
+They're all on the desktop already.
+
+Applicazioni
+Applications
+
+Non installato: {}
+Not installed: {}
+
+Nessuna app può aprire questo tipo di file.
+No app can open this type of file.
+
+Non si è potuto avviare: {}
+Couldn't start: {}
+
+«{}» si è chiuso per un errore.
+“{}” quit because of an error.
+
+Non si è avviato.
+It didn't start.
+
+non trovo la voce di avvio di Windows
+can't find the Windows boot entry
+
+Non riesco a riavviare in Windows
+Can't restart into Windows
+
+Schermata salvata
+Screenshot saved
+
+Schermata non salvata
+Screenshot not saved
+
+Svuota cestino
+Empty Trash
+
+Mostra
+Show
+
+Nuova finestra
+New Window
+
+Rimuovi dal dock
+Remove from Dock
+
+Mantieni nel dock
+Keep in Dock
+
+Impostazioni del dock…
+Dock Settings…
+
+Il Cestino è già vuoto.
+The Trash is already empty.
+
+Cestino svuotato
+Trash emptied
+
+Cestino non svuotato
+Trash not emptied
+
+Esci da schermo intero
+Exit Full Screen
+
+Schermo intero
+Full Screen
+
+Riduci nel dock\tJust+M
+Minimize to Dock\tJust+M
+
+Scorciatoie da tastiera\tJust+K
+Keyboard Shortcuts\tJust+K
+
+Chiudi la finestra\tJust+W
+Close Window\tJust+W
+
+Chiudi l'app\tJust+Q
+Quit App\tJust+Q
+
+Non apre {}.
+Can't open {}.
+
+Nessuna finestra su questo desktop
+No windows on this desktop
+
+Clic su una finestra per sceglierla · trascinala su un desktop per spostarla · Esc per uscire
+Click a window to pick it · drag it onto a desktop to move it · Esc to exit
+
+Nascondi i widget
+Hide Widgets
+
+Mostra i widget
+Show Widgets
+
+Cambia sfondo
+Change Wallpaper
+
+Impostazioni Schermo…
+Display Settings…
+
+Info su justOS
+About justOS
+
+Apri «Da Windows a justOS» con Just+Spazio
+Open “From Windows to justOS” with Just+Space
+
+Finestra
+Window
+
+Chiudi l'app
+Quit App
+
+Riduci nel dock
+Minimize to Dock
+
+Affianca
+Tile
+
+Just+Su, Giù
+Just+Up, Down
+
+Il primo menu
+The first menu
+
+Cerca e apri
+Search and open
+
+Desktop e finestre
+Desktops and windows
+
+Finestra successiva
+Next window
+
+Queste scorciatoie
+These shortcuts
+
+Blocca
+Lock
+
+Mostra la scrivania
+Show desktop
+
+Emoji e simboli
+Emoji and symbols
+
+Cronologia degli appunti
+Clipboard history
+
+Istantanea dello schermo
+Screenshot
+
+Stamp
+PrtSc
+
+Tieni premuto Just per vederle
+Hold Just to see them
+
+Saluto
+Greeting
+
+Eventi
+Events
+
+Il saluto e la data
+The greeting and the date
+
+Oggi, o tutto il mese
+Today, or the whole month
+
+Memoria, rete e da quanto è acceso
+Memory, network and uptime
+
+Il brano che suona, con i comandi
+The song playing, with controls
+
+L'ultima nota
+The latest note
+
+Le cose da fare
+Your to-dos
+
+La carica della batteria
+Battery charge
+
+Lo spazio libero dei dischi
+Free space on your disks
+
+Le app di una cartella del launchpad
+The apps of a launchpad folder
+
+Piccolo
+Small
+
+Medio
+Medium
+
+Grande
+Large
+
+justOS si è dovuto fermare
+justOS had to stop
+
+Si è verificato un problema che il sistema non può risolvere da solo.
+A problem occurred that the system can't fix by itself.
+
+Spegni e riaccendi il computer.
+Turn the computer off and on again.
+
+Tramonto
+Sunset
+
+Notte
+Night
+
+giù
+down
+
+paggiù
+pgdn
+
+Su
+Up
+
+Giù
+Down
+
+Sinistra
+Left
+
+Destra
+Right
+
+PagGiù
+PgDn
+
+{} non è una cartella
+{} is not a folder
+
+{}: non si può spostare un volume
+{}: a volume can't be moved
+
+{} non c'è più
+{} is gone
+
+{} non può andare dentro sé stessa
+{} can't go inside itself
+
+
+# Apps
+
+Note
+Notes
+
+Promemoria
+Reminders
+
+Foto
+Photos
+
+Negozio
+Store
+
+Impostazioni
+Settings
+
+Gestione attività
+Task Manager
+
+Terminale
+Terminal
+
+Tastiera su schermo
+On-Screen Keyboard
+
+Lente d'ingrandimento
+Magnifier
+
+Strumento di cattura
+Snipping Tool
+
+Registratore di suoni
+Sound Recorder
+
+Da Windows a justOS
+From Windows to justOS
+
+Produttività
+Productivity
+
+Multimedia
+Multimedia
+
+Giochi
+Games
+
+Sviluppatori
+Developers
+
+Ufficio
+Office
+
+Creatività
+Creativity
+
+Internet
+Internet
+
+Strumenti
+Tools
+
+Altre
+Other
+
+Le app per macOS non funzionano su justOS.
+macOS apps don't work on justOS.
+
+Si sta avviando: la finestra arriva tra poco.
+Starting: the window will appear shortly.
+
+Firefox è già aperto: apri l'indirizzo da lì, oppure chiudilo e riprova.
+Firefox is already open: open the address from there, or close it and try again.
+
+Serve Firefox per aprire le pagine web.
+Firefox is needed to open web pages.
+
+Si avvia con Wine…
+Starting with Wine…
+
+Wine non è riuscito ad avviarlo.
+Wine couldn't start it.
+
+Un'altra installazione è ancora in corso.
+Another installation is still running.
+
+L'installazione non è riuscita (codice {}).
+The installation failed (code {}).
+
+L'installazione non è partita.
+The installation didn't start.
+
+Installo «{}»…
+Installing “{}”…
+
+Per aprire questo file di Windows serve Wine, che non è in questo sistema.
+Opening this Windows file needs Wine, which isn't on this system.
+
+Questo tipo di AppImage (il primo, ormai superato) non si apre su justOS.
+This kind of AppImage (the first, now outdated) doesn't open on justOS.
+
+Per aprire un'AppImage, copiala prima in una cartella di Inizio.
+To open an AppImage, first copy it to a folder in Home.
+
+Si estrae, ci vuole un po'…
+Extracting, this takes a while…
+
+Questa AppImage non si è avviata: su justOS servono i programmi per Wayland, senza FUSE.
+This AppImage didn't start: justOS needs Wayland programs, without FUSE.
+
+Questo file .desktop non dice quale programma avviare.
+This .desktop file doesn't say which program to start.
+
+Il programma «{}» non è in questo sistema.
+The program “{}” isn't on this system.
+
+Firefox è già aperto: apri la pagina da lì (Ctrl+O), oppure chiudilo e riprova.
+Firefox is already open: open the page from there (Ctrl+O), or close it and try again.
+
+Le patch .msp non funzionano su justOS: serve il programma da aggiornare, con il suo installatore.
+.msp patches don't work on justOS: you need the program to update, with its installer.
+
+I pacchetti .msix non funzionano su justOS.
+.msix packages don't work on justOS.
+
+
+# Connect
+
+Appunti ricevuti da {}
+Clipboard received from {}
+
+Link aperto da {}
+Link opened from {}
+
+vuole collegarsi a questo computer
+wants to connect to this computer
+
+Scrivi questo codice sul telefono. Se non sei stato tu, rifiuta.
+Type this code on the phone. If it wasn't you, decline.
+
+
+# Store catalog
+
+Scrivi lettere, tesi e documenti Word.
+Write letters, theses and Word documents.
+
+Il programma di videoscrittura di LibreOffice: apre e salva i documenti di Microsoft Word (.docx, .doc) e OpenDocument, con stili, tabelle, immagini e PDF. Dall'archivio di Debian 13, con le firme di Debian: lo store scarica anche i pacchetti che servono e li installa con dpkg.
+LibreOffice's word processor: opens and saves Microsoft Word (.docx, .doc) and OpenDocument files, with styles, tables, pictures and PDF. From Debian 13's archive, signed by Debian: the Store also downloads the packages it needs and installs them with dpkg.
+
+Ritocca foto e disegna, come Photoshop.
+Retouch photos and draw, like Photoshop.
+
+GIMP 3 modifica foto e immagini: livelli, maschere, filtri, pennelli, testo; apre i file di Photoshop (.psd). Dall'archivio di Debian 13, con le firme di Debian: lo store scarica anche i pacchetti che servono e li installa con dpkg.
+GIMP 3 edits photos and pictures: layers, masks, filters, brushes, text; it opens Photoshop files (.psd). From Debian 13's archive, signed by Debian: the Store also downloads the packages it needs and installs them with dpkg.
+
+Grafica vettoriale: loghi, icone, illustrazioni.
+Vector graphics: logos, icons, illustrations.
+
+Inkscape disegna in vettoriale e salva in SVG, PDF e PNG, come Illustrator. Dall'archivio di Debian 13, con le firme di Debian: lo store scarica anche i pacchetti che servono e li installa con dpkg.
+Inkscape draws vector graphics and saves SVG, PDF and PNG, like Illustrator. From Debian 13's archive, signed by Debian: the Store also downloads the packages it needs and installs them with dpkg.
+
+Modellazione, animazione e rendering in 3D.
+3D modelling, animation and rendering.
+
+Blender 5.2 LTS modella, scolpisce, anima e fa il rendering in 3D (EEVEE e Cycles), con nodi, simulazioni e montaggio video. È la versione ufficiale di blender.org, controllata con la sua somma SHA-256; disegna con il processore (Mesa llvmpipe), quindi va anche senza scheda grafica. Con EEVEE servono almeno 4 GB di memoria.
+Blender 5.2 LTS models, sculpts, animates and renders in 3D (EEVEE and Cycles), with nodes, simulations and video editing. It is the official build from blender.org, checked against its SHA-256 sum; it draws with the processor (Mesa llvmpipe), so it works without a graphics card too. EEVEE needs at least 4 GB of memory.
+
+Apre le app Android (.apk) con un doppio clic.
+Opens Android apps (.apk) with a double click.
+
+Installa l'Android Translation Layer: il runtime di Android (ART) con il framework riscritto sopra GTK 4, così ogni app Android si apre in una finestra di justOS come le altre. Dopo l'installazione un doppio clic su un file .apk lo apre. Viene dai pacchetti di Alpine Linux, controllati con le loro firme. Molte app usano parti di Android che non ci sono ancora: quelle si chiudono con un messaggio.
+Installs the Android Translation Layer: Android's runtime (ART) with the framework rewritten on top of GTK 4, so every Android app opens in a justOS window like the others. Once installed, a double click on an .apk file opens it. It comes from Alpine Linux's packages, checked with their signatures. Many apps use parts of Android that aren't there yet: those close with a message.
+
+Cerca gli accordi, trasponili e suona.
+Find chords, transpose them and play.
+
+L'app di JustApps per chi suona, per justOS: cerca gli accordi di una canzone su Ultimate Guitar e Accordi e Spartiti, li mostra sopra il testo, li traspone (tono e capotasto), li scrive in C D E o in Do Re Mi e tiene le canzoni in una libreria. È scritta in justScript: il Negozio la scarica dalla cartella justos/ della sua repo.
+JustApps' app for musicians, for justOS: it finds a song's chords on Ultimate Guitar and Accordi e Spartiti, shows them over the lyrics, transposes them (key and capo), writes them as C D E or Do Re Mi and keeps the songs in a library. Written in justScript: the Store downloads it from the justos/ folder of its repository.
+
+Le clip migliori di una live, dalla chat.
+The best clips of a stream, from its chat.
+
+Incolla il link di un video di Twitch: JustClip legge la chat, trova i momenti in cui esplode (risate, hype, emoji, maiuscole) e ne fa clip orizzontali o verticali con FFmpeg, che il Negozio installa. È scritta in justScript: il Negozio la scarica dalla cartella justos/ della sua repo.
+Paste the link of a Twitch video: JustClip reads the chat, finds the moments it explodes (laughs, hype, emoji, capitals) and makes horizontal or vertical clips of them with FFmpeg, which the Store installs. Written in justScript: the Store downloads it from the justos/ folder of its repository.
+
+Converti video, audio, immagini e documenti.
+Convert videos, audio, pictures and documents.
+
+Scegli un file e il formato che vuoi: JustConvert usa FFmpeg per audio e video, ImageMagick per le immagini, Pandoc e LibreOffice per i documenti, e converte da sé JSON e CSV. Ti dice quali programmi mancano e il Negozio li installa. È scritta in justScript: il Negozio la scarica dalla cartella justos/ della sua repo.
+Choose a file and the format you want: JustConvert uses FFmpeg for audio and video, ImageMagick for pictures, Pandoc and LibreOffice for documents, and converts JSON and CSV itself. It tells you which programs are missing and the Store installs them. Written in justScript: the Store downloads it from the justos/ folder of its repository.
+
+Un assistente AI che lavora nei tuoi progetti.
+An AI assistant that works in your projects.
+
+Chiedi a JustCode di leggere, scrivere o correggere i file di un progetto: usa il modello che preferisci (Gemini, Groq, OpenRouter, OpenAI o un server compatibile) con la tua chiave, e ogni modifica e comando passa prima da te. È scritta in justScript: il Negozio la scarica dalla cartella justos/ della sua repo.
+Ask JustCode to read, write or fix a project's files: it uses the model you prefer (Gemini, Groq, OpenRouter, OpenAI or a compatible server) with your key, and every change and command goes through you first. Written in justScript: the Store downloads it from the justos/ folder of its repository.
+
+La posta elettronica, con calendario e rubrica.
+Email, with a calendar and contacts.
+
+Thunderbird legge e scrive la posta di qualsiasi casella (Gmail, Outlook, la tua), con filtri, calendario e rubrica. Dall'archivio di Debian 13, con le firme di Debian: lo store scarica anche i pacchetti che servono e li installa con dpkg.
+Thunderbird reads and writes the mail of any account (Gmail, Outlook, your own), with filters, a calendar and contacts. From Debian 13's archive, signed by Debian: the Store also downloads the packages it needs and installs them with dpkg.
+
+Legge PDF e documenti da stampare.
+Reads PDFs and printable documents.
+
+Evince apre PDF, PostScript, DjVu e fumetti (.cbz), con ricerca, segnalibri e annotazioni. Dall'archivio di Debian 13, con le firme di Debian: lo store scarica anche i pacchetti che servono e li installa con dpkg.
+Evince opens PDF, PostScript, DjVu and comic books (.cbz), with search, bookmarks and annotations. From Debian 13's archive, signed by Debian: the Store also downloads the packages it needs and installs them with dpkg.
+
+Fogli di calcolo leggeri, apre i file Excel.
+Light spreadsheets; opens Excel files.
+
+Gnumeric è un foglio di calcolo veloce: formule, grafici, apre e salva i file di Excel (.xlsx, .xls). Dall'archivio di Debian 13, con le firme di Debian: lo store scarica anche i pacchetti che servono e li installa con dpkg.
+Gnumeric is a fast spreadsheet: formulas, charts; it opens and saves Excel files (.xlsx, .xls). From Debian 13's archive, signed by Debian: the Store also downloads the packages it needs and installs them with dpkg.
+
+Appunti a mano e firme sui PDF.
+Handwritten notes and signatures on PDFs.
+
+Xournal++ prende appunti a mano libera e scrive o firma sopra i PDF. Dall'archivio di Debian 13, con le firme di Debian: lo store scarica anche i pacchetti che servono e li installa con dpkg.
+Xournal++ takes freehand notes and writes or signs on top of PDFs. From Debian 13's archive, signed by Debian: the Store also downloads the packages it needs and installs them with dpkg.
+
+Un editor di testo semplice e veloce.
+A simple, fast text editor.
+
+Mousepad apre e modifica file di testo, con schede, ricerca e colori per il codice. Dall'archivio di Debian 13, con le firme di Debian: lo store scarica anche i pacchetti che servono e li installa con dpkg.
+Mousepad opens and edits text files, with tabs, search and colours for code. From Debian 13's archive, signed by Debian: the Store also downloads the packages it needs and installs them with dpkg.
+
+Un ambiente per scrivere codice, leggero.
+A light environment for writing code.
+
+Geany scrive codice in decine di linguaggi, con colori, completamento e compilazione. Dall'archivio di Debian 13, con le firme di Debian: lo store scarica anche i pacchetti che servono e li installa con dpkg.
+Geany writes code in dozens of languages, with colours, completion and building. From Debian 13's archive, signed by Debian: the Store also downloads the packages it needs and installs them with dpkg.
+
+Trasferisce file con FTP e SFTP.
+Transfers files over FTP and SFTP.
+
+FileZilla collega il computer a un server FTP, FTPS o SFTP e copia i file nei due sensi. Dall'archivio di Debian 13, con le firme di Debian: lo store scarica anche i pacchetti che servono e li installa con dpkg.
+FileZilla connects the computer to an FTP, FTPS or SFTP server and copies files both ways. From Debian 13's archive, signed by Debian: the Store also downloads the packages it needs and installs them with dpkg.
+
+Controlla da qui un altro computer.
+Control another computer from here.
+
+Remmina apre il desktop di un altro computer con RDP (Windows), VNC o SSH. Dall'archivio di Debian 13, con le firme di Debian: lo store scarica anche i pacchetti che servono e li installa con dpkg.
+Remmina opens another computer's desktop over RDP (Windows), VNC or SSH. From Debian 13's archive, signed by Debian: the Store also downloads the packages it needs and installs them with dpkg.
+
+Guarda le foto, veloce.
+Look at photos, fast.
+
+Ristretto mostra le immagini di una cartella una dopo l'altra, a tutto schermo o in miniatura. Dall'archivio di Debian 13, con le firme di Debian: lo store scarica anche i pacchetti che servono e li installa con dpkg.
+Ristretto shows the pictures of a folder one after the other, full screen or as thumbnails. From Debian 13's archive, signed by Debian: the Store also downloads the packages it needs and installs them with dpkg.
+
+Oltre ottanta solitari con le carte.
+Over eighty card solitaire games.
+
+AisleRiot: Klondike, FreeCell, Spider e altri ottanta solitari. Dall'archivio di Debian 13, con le firme di Debian: lo store scarica anche i pacchetti che servono e li installa con dpkg.
+AisleRiot: Klondike, FreeCell, Spider and eighty more solitaire games. From Debian 13's archive, signed by Debian: the Store also downloads the packages it needs and installs them with dpkg.
+
+Cerca testo in migliaia di file, velocissimo.
+Searches text in thousands of files, very fast.
+
+ripgrep cerca un'espressione regolare in tutti i file di una cartella, rispettando .gitignore. Esempio: rg TODO sys:/home
+ripgrep searches a regular expression in every file of a folder, respecting .gitignore. Example: rg TODO sys:/home
+
+Trova file e cartelle per nome.
+Finds files and folders by name.
+
+Un'alternativa semplice e veloce a find. Esempio: fd .txt
+A simple, fast alternative to find. Example: fd .txt
+
+Mostra i file con i colori della sintassi.
+Shows files with syntax colours.
+
+Come cat, ma con evidenziazione della sintassi e numeri di riga. Esempio: bat --paging never file.rs
+Like cat, but with syntax highlighting and line numbers. Example: bat --paging never file.rs
+
+Visualizzatore esadecimale a colori.
+A hex viewer in colour.
+
+Mostra il contenuto binario di un file in esadecimale, con colori per tipo di byte.
+Shows a file's binary content in hexadecimal, coloured by kind of byte.
+
+Trova e sostituisci, facile.
+Find and replace, made easy.
+
+Sostituisce testo nei file con una sintassi semplice. Esempio: sd vecchio nuovo file.txt
+Replaces text in files with a simple syntax. Example: sd old new file.txt
+
+Ricerca approssimata interattiva.
+Interactive fuzzy finder.
+
+Filtra liste di testo mentre scrivi. Esempio: fzf --filter nota < elenco.txt
+Filters lists of text as you type. Example: fzf --filter note < list.txt
+
+Il coltellino svizzero per il JSON.
+The Swiss army knife for JSON.
+
+Legge, filtra e trasforma dati JSON dalla riga di comando.
+Reads, filters and transforms JSON data from the command line.
+
+jq per YAML, JSON e XML.
+jq for YAML, JSON and XML.
+
+Legge e modifica file YAML, JSON, XML e TOML.
+Reads and edits YAML, JSON, XML and TOML files.
+
+Richieste web dal terminale.
+Web requests from the terminal.
+
+Un client HTTP amichevole: xh https://api.github.com/zen
+A friendly HTTP client: xh https://api.github.com/zen
+
+Leggi il Markdown nel terminale.
+Read Markdown in the terminal.
+
+Mostra file Markdown con titoli, elenchi e colori. Esempio: glow README.md
+Shows Markdown files with headings, lists and colours. Example: glow README.md
+
+Quanto spazio occupano le cartelle.
+How much space folders take.
+
+Un du più chiaro, con barre: dust sys:/home
+A clearer du, with bars: dust sys:/home
+
+Conta le righe di codice.
+Counts lines of code.
+
+Statistiche per linguaggio di un progetto: tokei sys:/home/Progetti
+A project's statistics by language: tokei sys:/home/Progetti
+
+Un elenco dei file moderno.
+A modern file listing.
+
+Come ls, con colori, icone e albero: eza --tree
+Like ls, with colours, icons and a tree: eza --tree
+
+Differenze tra file, leggibili.
+Readable differences between files.
+
+Mostra le differenze tra due file con colori ed evidenziazione.
+Shows the differences between two files with colours and highlighting.
+
+Esempi pratici dei comandi.
+Practical examples of commands.
+
+Pagine tldr: esempi brevi per centinaia di comandi. Esempio: tldr tar
+tldr pages: short examples for hundreds of commands. Example: tldr tar
+
+Un editor di testo nel terminale.
+A text editor in the terminal.
+
+Editor moderno con mouse e scorciatoie familiari (Ctrl+S, Ctrl+Q).
+A modern editor with mouse support and familiar shortcuts (Ctrl+S, Ctrl+Q).
+
+Gestore di file nel terminale.
+A file manager in the terminal.
+
+Sfoglia le cartelle con la tastiera.
+Browse folders with the keyboard.
+
+La versione Windows di jq.
+The Windows version of jq.
+
+Lo stesso jq, compilato per Windows: justOS lo esegue con winrun.
+The same jq, built for Windows: justOS runs it with winrun.
+
+ripgrep compilato per Windows.
+ripgrep built for Windows.
+
+La versione Windows (MinGW) di ripgrep.
+The Windows (MinGW) version of ripgrep.
+
+Registra e modifica l'audio, traccia per traccia.
+Record and edit audio, track by track.
+
+Audacity registra dal microfono o dalla scheda audio, taglia, unisce e mescola più tracce, toglie il rumore, cambia velocità e tono e salva in WAV, MP3, OGG e FLAC. Dall'archivio di Debian 13, con le firme di Debian: lo store scarica anche i pacchetti che servono e li installa con dpkg.
+Audacity records from the microphone or the sound card, cuts, joins and mixes tracks, removes noise, changes speed and pitch and saves WAV, MP3, OGG and FLAC. From Debian 13's archive, signed by Debian: the Store also downloads the packages it needs and installs them with dpkg.
+
+Scrivi spartiti e ascoltali.
+Write sheet music and listen to it.
+
+MuseScore scrive partiture per qualsiasi strumento: note, accordi, testi, intavolature per chitarra; le suona con i suoi suoni, le stampa e le esporta in PDF, MusicXML e MIDI. Dall'archivio di Debian 13, con le firme di Debian: lo store scarica anche i pacchetti che servono e li installa con dpkg.
+MuseScore writes scores for any instrument: notes, chords, lyrics, guitar tablature; it plays them with its own sounds, prints them and exports PDF, MusicXML and MIDI. From Debian 13's archive, signed by Debian: the Store also downloads the packages it needs and installs them with dpkg.
+
+Converte e taglia audio e video.
+Converts and cuts audio and video.
+
+FFmpeg converte quasi ogni formato audio e video (MP4, MKV, WebM, MP3, WAV…), taglia, ridimensiona e scarica i video in streaming. Non ha una finestra: lo usano le app (come JustClip e JustConvert) e il Terminale. Dall'archivio di Debian 13, con le firme di Debian: lo store scarica anche i pacchetti che servono e li installa con dpkg.
+FFmpeg converts almost any audio and video format (MP4, MKV, WebM, MP3, WAV…), cuts, resizes and downloads streamed videos. It has no window: apps (like JustClip and JustConvert) and the Terminal use it. From Debian 13's archive, signed by Debian: the Store also downloads the packages it needs and installs them with dpkg.
+
+Converte e ridimensiona le immagini.
+Converts and resizes pictures.
+
+ImageMagick converte le immagini tra PNG, JPEG, WebP, GIF, TIFF e altri formati, le ridimensiona, le ruota e le comprime. Non ha una finestra: lo usano le app (come JustClip e JustConvert) e il Terminale. Dall'archivio di Debian 13, con le firme di Debian: lo store scarica anche i pacchetti che servono e li installa con dpkg.
+ImageMagick converts pictures between PNG, JPEG, WebP, GIF, TIFF and other formats, resizes, rotates and compresses them. It has no window: apps (like JustClip and JustConvert) and the Terminal use it. From Debian 13's archive, signed by Debian: the Store also downloads the packages it needs and installs them with dpkg.
+
+Converte i documenti tra Markdown, Word e HTML.
+Converts documents between Markdown, Word and HTML.
+
+Pandoc trasforma i documenti tra Markdown, Word (.docx), OpenDocument, HTML, EPUB, LaTeX e molti altri formati. Non ha una finestra: lo usano le app (come JustClip e JustConvert) e il Terminale. Dall'archivio di Debian 13, con le firme di Debian: lo store scarica anche i pacchetti che servono e li installa con dpkg.
+Pandoc turns documents between Markdown, Word (.docx), OpenDocument, HTML, EPUB, LaTeX and many other formats. It has no window: apps (like JustClip and JustConvert) and the Terminal use it. From Debian 13's archive, signed by Debian: the Store also downloads the packages it needs and installs them with dpkg.
+
+Scopri tutte le caselle senza far saltare una mina.
+Uncover every square without setting off a mine.
+
+Disegna e dipingi con il mouse: pennelli, forme, colori e secchiello.
+Draw and paint with the mouse: brushes, shapes, colours and a paint bucket.
+
+Il celebre rompicapo dei numeri: unisci le tessere uguali fino a 2048.
+The famous number puzzle: merge equal tiles up to 2048.
+
+Mangia le mele e cresci, senza morderti la coda.
+Eat the apples and grow, without biting your tail.
+
+Ogni riga, colonna e riquadro con i numeri da 1 a 9.
+Every row, column and box with the numbers 1 to 9.
+
+Il gioco del tris contro il computer.
+Tic-tac-toe against the computer.
+
+{} voleva inviarti {}, ma non c'è abbastanza spazio
+{} wanted to send you {}, but there is not enough space
+
+Registrazione
+Recording
+
+Invia al telefono
+Send to phone
+
+Invio a {}
+Sending to {}
+
+Roma
+Rome
+
+Londra
+London
+
+Lisbona
+Lisbon
+
+Parigi
+Paris
+
+Berlino
+Berlin
+
+Zurigo
+Zurich
+
+Atene
+Athens
+
+Bucarest
+Bucharest
+
+Mosca
+Moscow
+
+Il Cairo
+Cairo
+
+Pechino
+Beijing
+
+San Paolo
+São Paulo
+
+parola
+word
+
+parole
+words
+
+carattere
+character
+
+caratteri
+characters
+
+riga
+line
+
+righe
+lines
+
+processore
+processor
+
+processori
+processors
+
+volta
+match
+
+volte
+matches
+
+brano
+song
+
+brani
+songs
+
+Invia a {}
+Send to {}
+
+Invia appunti
+Send clipboard
+
+Appunti inviati al telefono
+Clipboard sent to the phone
+
+gli appunti sono vuoti
+the clipboard is empty
+
+testo troppo lungo
+text too long
+
+CONNESSI
+CONNECTED
+
+ABBINATI
+PAIRED
+
+batteria {}% in carica
+battery {}% charging
+
+batteria {}%
+battery {}%
+
+guarda lo schermo
+watching the screen
+
+elenca i comandi, o ne spiega uno
+lists the commands, or explains one
+
+elenca i file di una cartella (anche: dir)
+lists the files of a folder (also: dir)
+
+cambia la cartella corrente
+changes the current folder
+
+mostra un file di testo (anche: type)
+shows a text file (also: type)
+
+mostra i byte di un file in esadecimale
+shows the bytes of a file in hexadecimal
+
+riscrive un file con un testo
+rewrites a file with a text
+
+aggiunge una riga di testo a un file
+adds a line of text to a file
+
+crea una cartella (anche quelle intermedie)
+creates a folder (and the ones in between)
+
+elimina un file o una cartella (anche: del)
+deletes a file or a folder (also: del)
+
+rinomina o sposta dentro lo stesso volume
+renames or moves within the same volume
+
+copia un file
+copies a file
+
+elenca i volumi montati
+lists the mounted volumes
+
+elenca dischi e partizioni
+lists disks and partitions
+
+crea un volume JustFS su un disco
+creates a JustFS volume on a disk
+
+cerca errori in un volume
+looks for errors in a volume
+
+smonta un volume (prima di togliere il disco)
+unmounts a volume (before taking the disk out)
+
+elenca i dispositivi e i loro driver
+lists the devices and their drivers
+
+gestisce i driver
+manages the drivers
+
+mostra o cambia il layout della tastiera
+shows or changes the keyboard layout
+
+Bluetooth: l'adattatore, i dispositivi, l'associazione
+Bluetooth: the adapter, the devices, pairing
+
+quanta memoria è in uso
+how much memory is in use
+
+programmi e thread in esecuzione
+running programs and threads
+
+segnali in attesa e maschere dei thread di un programma Linux (senza pid: i programmi con segnali in attesa)
+pending signals and thread masks of a Linux program (without pid: the programs with pending signals)
+
+termina un programma
+ends a program
+
+i programmi sospesi con Ctrl+Z o mandati avanti con bg
+the programs suspended with Ctrl+Z or sent on with bg
+
+riprende in primo piano un programma sospeso
+resumes a suspended program in the foreground
+
+fa ripartire un programma sospeso senza aspettarlo
+restarts a suspended program without waiting for it
+
+cosa esegue ogni processore, e gli svuotamenti della TLB causati dai programmi
+what each processor runs, and the TLB flushes the programs cause
+
+dove il kernel ha aspettato i lock, e dove ha tenuto più a lungo i suoi mutex
+where the kernel waited for locks, and where it held its mutexes longest
+
+dove si trova un thread di un programma Linux (libreria+offset), a campione; busy: i quattro più occupati
+where a thread of a Linux program is (library+offset), sampled; busy: the four busiest
+
+in pochi secondi (2): quanto è rimasto inattivo ogni processore, i thread più occupati, le chiamate di sistema dei programmi Linux
+in a few seconds (2): how idle each processor was, the busiest threads, the system calls of Linux programs
+
+le porte di messaggi con un nome, e di chi sono
+the named message ports, and whose they are
+
+cosa possono usare le app fuori dalla loro sandbox
+what apps may use outside their sandbox
+
+gli aggiornamenti delle app installate
+the updates of the installed apps
+
+gli aggiornamenti di justOS: i due slot di sistema
+the updates of justOS: the two system slots
+
+le voci di avvio del firmware UEFI; next: quella del prossimo avvio, una volta
+the boot entries of the UEFI firmware; next: the one for the next start, once
+
+installa justOS su un disco di questo computer, cancellandolo
+installs justOS on a disk of this computer, erasing it
+
+prova a spostare e copiare file come quando li trascini
+tries moving and copying files as when you drag them
+
+avvia un programma (basta anche: <programma>)
+starts a program (just <program> works too)
+
+le linee di interrupt e gli interrupt a messaggio
+the interrupt lines and the message-signalled interrupts
+
+interfacce di rete e indirizzi; l'indirizzo a mano o da DHCP
+network interfaces and addresses; the address by hand or from DHCP
+
+manda richieste ICMP echo
+sends ICMP echo requests
+
+reti Wi-Fi: cerca, connetti, dimentica
+Wi-Fi networks: scan, connect, forget
+
+cerca l'indirizzo di un nome di host
+looks up the address of a host name
+
+scarica dal web (http e https)
+downloads from the web (http and https)
+
+la somma SHA-256 di un file
+the SHA-256 sum of a file
+
+informazioni su questo computer
+information about this computer
+
+batteria, temperature e firmware (ACPI); sim: una batteria finta per provare l'interfaccia
+battery, temperatures and firmware (ACPI); sim: a fake battery to try the interface
+
+data e ora
+date and time
+
+il fuso orario e l'ora dalla rete
+the time zone and the time from the network
+
+da quanto tempo il computer è acceso
+how long the computer has been on
+
+il giornale di sistema, anche dell'ultima sessione o di un blocco; save lo scrive sulle chiavette USB
+the system log, also of the last session or of a crash; save writes it to the USB sticks
+
+mostra sullo schermo i messaggi di debug
+shows the debug messages on the screen
+
+scrive nel giornale le chiamate di sistema dei programmi Linux: solo quelle fallite, solo alcune, solo quelle di un thread
+writes the system calls of Linux programs to the log: only the failed ones, only some, only those of a thread
+
+l'ambiente dei programmi Linux avviati da adesso in poi
+the environment of the Linux programs started from now on
+
+scrive un testo
+writes a text
+
+mostra una notifica sulla scrivania
+shows a notification on the desktop
+
+rallenta le animazioni della barra (per filmarle)
+slows down the bar's animations (to film them)
+
+una chiavetta USB finta sulla scrivania (per le schermate)
+a fake USB stick on the desktop (for screenshots)
+
+come tre dita su un touchpad, andate di dx e dy µm (destra e giù positivi); end le alza
+like three fingers on a touchpad, moved by dx and dy µm (right and down positive); end lifts them
+
+mostra il testo degli appunti, o ci mette quello dato
+shows the clipboard's text, or puts the one given there
+
+pulisce lo schermo (anche: cls)
+clears the screen (also: cls)
+
+riavvia il computer (anche: reboot)
+restarts the computer (also: reboot)
+
+spegne il computer (anche: off)
+shuts the computer down (also: off)
+
+sospende con la memoria accesa (anche: sleep): in RAM (S3) o a corrente accesa (s2idle); si risveglia con un tasto, con il pulsante o dopo i secondi dati
+suspends with the memory on (also: sleep): to RAM (S3) or with power on (s2idle); wakes with a key, the button or after the seconds given
+
+installa un programma dal Negozio (anche: pkg); un .deb lo passa a dpkg
+installs a program from the Store (also: pkg); a .deb goes to dpkg
+
+i pacchetti Debian: installa un .deb con quello che gli serve dall'archivio di Debian (come apt), o un pacchetto per nome; il doppio clic su un .deb fa lo stesso, con una finestra
+Debian packages: installs a .deb with what it needs from Debian's archive (like apt), or a package by name; double-clicking a .deb does the same, with a window
+
+rimuove un programma installato dal Negozio
+removes a program installed from the Store
+
+riproduce un file audio
+plays an audio file
+
+suona una nota (senza valori: 440 Hz per 500 ms)
+plays a note (without values: 440 Hz for 500 ms)
+
+mostra o cambia il volume
+shows or changes the volume
+
+le uscite audio (casse, cuffie Bluetooth): le elenca o sceglie dove suona il sistema
+the audio outputs (speakers, Bluetooth headphones): lists them or picks where the system plays
+
+JustShare: i dispositivi vicini, file e testi verso di loro, accetta o rifiuta ciò che arriva
+JustShare: the devices nearby, files and texts to them, accepts or declines what arrives
+
+JustOS Connect: i telefoni connessi e abbinati, il codice per abbinarne uno, file e squilli verso il telefono
+JustOS Connect: the connected and paired phones, the code to pair one, files and rings to the phone
+
+il nome del computer: lo mostra, lo cambia o controlla il pacchetto DHCP che lo manda
+the computer's name: shows it, changes it or checks the DHCP packet that sends it
+
+i testi disegnati che il catalogo della lingua dell'interfaccia non ha (per il test delle traduzioni)
+the texts drawn that the catalog of the interface's language lacks (for the translation test)
+
+la configurazione del primo avvio: a che punto è, o la segna come fatta senza chiedere (per i test automatici)
+the first-start setup: how far it is, or marks it done without asking (for automated tests)
+
+i profili (Base, Studio, Dev Kit): quali ci sono e quali sono scelti, a che punto è l'installazione dei loro programmi; ne aggiunge uno o riprova i programmi non riusciti
+the profiles (Base, Studio, Dev Kit): which there are and which are chosen, how far the install of their programs is; adds one or retries the programs that failed
+
+elenca le risoluzioni dello schermo, passa a una di loro, cambia la dimensione dell'interfaccia o la disposizione dei monitor
+lists the screen resolutions, switches to one, changes the size of the interface or the arrangement of the monitors
+
+quanti fotogrammi l'interfaccia ha disegnato nell'ultimo secondo; o ne imposta il massimo al secondo
+how many frames the interface drew in the last second; or sets the most per second
+
+<disco> <etichetta>
+<disk> <label>
+
+<file> <testo>
+<file> <text>
+
+<host> [numero]
+<host> [count]
+
+<nome>
+<name>
+
+<percorso>
+<path>
+
+<programma> [argomenti]
+<program> [arguments]
+
+<testo>
+<text>
+
+<tid>|busy [campioni]
+<tid>|busy [samples]
+
+<titolo> <testo> [icona]
+<title> <text> [icon]
+
+[-r] <percorso>
+[-r] <path>
+
+[LxA | scale auto|100|125|150|175|200 | primary N | mirror on|off | order N,N...]
+[WxH | scale auto|100|125|150|175|200 | primary N | mirror on|off | order N,N...]
+
+[NOME=valore | NOME=]
+[NAME=value | NAME=]
+
+[add <profilo> | retry]
+[add <profile> | retry]
+
+[allow|deny|ask <app> <permesso> | who <programma> | prompt <nome> <permesso>]
+[allow|deny|ask <app> <permission> | who <program> | prompt <name> <permission>]
+
+[comando]
+[command]
+
+[idle | ram] [secondi] | check
+[idle | ram] [seconds] | check
+
+[list | <disco> [--yes-erase <codice>]]
+[list | <disk> [--yes-erase <code>]]
+
+[list | install [-y] <file.deb> | get [-y] <nome> | update | remove <nome>]
+[list | install [-y] <file.deb> | get [-y] <name> | update | remove <name>]
+
+[list | set <zona> | sync | test]
+[list | set <zone> | sync | test]
+
+[manual <indirizzo>/<prefisso> <router> [dns] | auto | test]
+[manual <address>/<prefix> <router> [dns] | auto | test]
+
+[next <voce>]
+[next <entry>]
+
+[nome | check]
+[name | check]
+
+[nome]
+[name]
+
+[numero]
+[number]
+
+[on | off | code | send <file> | ring | forget <telefono>]
+[on | off | code | send <file> | ring | forget <phone>]
+
+[on | off | send <dispositivo> <file> | text <dispositivo> <testo> | accept | decline]
+[on | off | send <device> <file> | text <device> <text> | accept | decline]
+
+[percorso]
+[path]
+
+[righe]
+[lines]
+
+[scan | connect <rete> [password] | disconnect | forget <rete> | saved | sim <netN>]
+[scan | connect <network> [password] | disconnect | forget <network> | saved | sim <netN>]
+
+[scan|pair|connect|disconnect|forget <dispositivo>|on|off]
+[scan|pair|connect|disconnect|forget <device>|on|off]
+
+[secondi]
+[seconds]
+
+[testo]
+[text]
+
+[tree [percorso] | eval <percorso> [n...] | sim <percento> [charging] | off]
+[tree [path] | eval <path> [n...] | sim <percent> [charging] | off]
+
+slow <volte> | normal
+slow <times> | normal
+
+usb <nome> | usb off
+usb <name> | usb off
+
+Menu Start
+Start menu
+
+troppi file
+too many files
+
+troppi processi
+too many transfers
+
+{} ({} file)
+{} ({} files)
+
+{} file
+{} files
+
+nessuna risposta
+no answer
+
+file cambiato
+file changed
+
+niente da inviare
+nothing to send
+
+non ricevuto
+not received
+
+risposta strana
+unexpected answer
+
+spazio esaurito
+out of space
+
+Scaricati pieno
+Downloads is full
+
+Git, SSH, Geany, i compilatori (C, C++, Rust, Go, Java, Python, JavaScript e altri: compila <file> li compila ed esegue) e gli strumenti da terminale (ripgrep, fd, delta, jq). In arrivo: terminale a discesa, ispettore dell'interfaccia, stato Git nelle cartelle di File e chiavi SSH nelle Impostazioni.
+Git, SSH, Geany, the compilers (C, C++, Rust, Go, Java, Python, JavaScript and more: compila <file> builds and runs it) and terminal tools (ripgrep, fd, delta, jq). Coming: drop-down terminal, interface inspector, Git status in Files folders and SSH keys in Settings.
+
+il logo di justOS e le informazioni del sistema (anche: neofetch)
+the justOS logo and the system's information (also: neofetch)
+
+la retroilluminazione della tastiera, se il firmware la fa regolare
+the keyboard backlight, if the firmware lets it be set
+
+[livello | on | off | up | down]
+[level | on | off | up | down]
+
+Widget di {}
+{} widget
+
+Il widget di un'app
+An app's widget
+
+L'app non lo mostra più
+The app no longer shows it
+
+Pacchetti Debian: {}.
+Debian packages: {}.
+
+Pacchetti Debian: {} e altri {}.
+Debian packages: {} and {} more.
+
+Pacchetti aggiornati
+Packages updated
+
+[list | install [-y] <file.deb> | get [-y] <nome> | update | upgrade [-y] | remove <nome>]
+[list | install [-y] <file.deb> | get [-y] <name> | update | upgrade [-y] | remove <name>]
+
+Pacchetti Debian con una nuova versione: {}. Nel terminale: deb upgrade.
+Debian packages with a new version: {}. In the terminal: deb upgrade.
+
+Cavo scollegato
+Cable unplugged
+
+[previous | crash] [righe] | save
+[previous | crash] [lines] | save
+
+justOS si era bloccato
+justOS had crashed
+
+justOS non è stato spento
+justOS was not shut down
+
+Il giornale dell'ultima volta è in sys:/system/log/crash.log
+The log of last time is in sys:/system/log/crash.log
+
+Non è un file audio che si può ascoltare
+Not a sound file that can be played
+
+Questo tipo di file audio non è supportato
+This kind of sound file is not supported
+
+Il file audio è rovinato
+The sound file is damaged
+
+programmi Linux sul disco di installazione: {}
+Linux programs on the installation disc: {}
+
+i programmi Linux non sono aperti
+the Linux programs are not open
+
+programmi Linux: {}: {}
+Linux programs: {}: {}
+
+Del monitor principale: gli altri usano la loro
+Of the main monitor: the others use their own
+
+settori da {} byte: justOS va su dischi con settori da 512 o 4096 byte
+sectors of {} bytes: justOS goes on disks with sectors of 512 or 4096 bytes
+
+settori da 4096 byte: il computer può avviarlo solo in modalità UEFI, e ora justOS è partito dal BIOS
+sectors of 4096 bytes: the computer can only start it in UEFI mode, and justOS has now started from the BIOS
+
+justOS userà i primi {} dei {} del disco
+justOS will use the first {} of the disk's {}
+
+
+# About
+
+Panoramica
+Overview
+
+Memoria
+Memory
+
+Archiviazione
+Storage
+
+Dispositivi
+Devices
+
+Aggiornamenti
+Updates
+
+Sistema
+System
+
+Processore
+Processor
+
+Schermo
+Display
+
+Grafica
+Graphics
+
+Framebuffer del firmware
+Firmware framebuffer
+
+Nessuno
+None
+
+Energia
+Power
+
+Avvio sicuro
+Secure Boot
+
+Spento
+Off
+
+Acceso da
+Up for
+
+  {}: {} liberi su {} ({})\n
+  {}: {} free of {} ({})\n
+
+Copiate
+Copied
+
+Copia le informazioni
+Copy Information
+
+Scritto da zero, in Rust · © Matthias Peterlini
+Written from scratch, in Rust · © Matthias Peterlini
+
+{} in tutto
+{} total
+
+In uso
+In use
+
+Quello che il sistema e le app tengono.
+What the system and apps hold.
+
+Cache dei dischi
+Disk cache
+
+File letti di recente: si libera da sola quando serve.
+Recently read files: freed by itself when needed.
+
+Libera
+Free
+
+Pronta per le app.
+Ready for apps.
+
+{} volumi · {} liberi su {}
+{} volumes · {} free of {}
+
+{} liberi su {}{}
+{} free of {}{}
+
+In memoria: si svuota allo spegnimento
+In memory: emptied at shutdown
+
+{} dispositivi, tutti con un driver
+{} devices, all with a driver
+
+Tutti
+All
+
+Senza driver
+Without driver
+
+Tutti hanno un driver
+All have a driver
+
+Ogni dispositivo di questo computer funziona con justOS.
+Every device in this computer works with justOS.
+
+Classe
+Class
+
+Revisione
+Revision
+
+Nessun driver per questo dispositivo.
+No driver for this device.
+
+gestito dal sistema
+managed by the system
+
+Non ancora controllato
+Not checked yet
+
+Cerca se c'è una versione nuova di justOS.
+Check for a new version of justOS.
+
+justOS è aggiornato
+justOS is up to date
+
+La {} è l'ultima versione.
+{} is the latest version.
+
+C'è una versione nuova
+A new version is available
+
+justOS {} è pronto da installare.
+justOS {} is ready to install.
+
+justOS {} è nelle release su GitHub.
+justOS {} is in the releases on GitHub.
+
+Scarico
+Downloading
+
+justOS {}: {} di {} ({}%)
+justOS {}: {} of {} ({}%)
+
+Installo
+Installing
+
+Scrivo justOS {} accanto a questo sistema… {}%
+Writing justOS {} next to this system… {}%
+
+Pronto al riavvio
+Ready to restart
+
+justOS {} parte al prossimo riavvio.
+justOS {} starts at the next restart.
+
+Non riuscito
+Failed
+
+Riavvia ora
+Restart Now
+
+Cerca aggiornamenti
+Check for Updates
+
+Annulla
+Cancel
+
+Passa a
+Switch to
+
+Torna a
+Go back to
+
+Le due copie di justOS
+The two copies of justOS
+
+ (in prova: se non parte, si torna indietro)
+ (on trial: if it doesn't start, it goes back)
+
+L'altra
+The other
+
+Al riavvio
+At restart
+
+Un aggiornamento si scrive nell'altra copia: quella in uso resta com'è.
+An update is written to the other copy: the one in use stays as it is.
+
+Modifica
+Edit
+
+Vista
+View
+
+Info sistema
+About This Computer
+
+
+# Bluetooth pairing
+
+Associa solo se il dispositivo mostra lo stesso codice.
+Pair only if the device shows the same code.
+
+Scrivi il codice sul dispositivo, poi premi Invio lì. La finestra si chiude da sola.
+Type the code on the device, then press Enter there. This window closes by itself.
+
+Scrivi il codice che mostra il dispositivo.
+Enter the code the device shows.
+
+Associa
+Pair
+
+
+# Calculator
+
+Errore
+Error
+
+Troppo grande
+Too large
+
+Non si divide per zero
+Can't divide by zero
+
+Solo interi da 0 a 40
+Only whole numbers from 0 to 40
+
+Base
+Basic
+
+Scientifica
+Scientific
+
+Cronologia
+History
+
+un clic riprende il risultato.
+click to reuse the result.
+
+Cancella la cronologia
+Clear History
+
+Calcolatrice
+Calculator
+
+Copia il risultato
+Copy Result
+
+Incolla
+Paste
+
+Cancella
+Clear
+
+
+# Calendar
+
+Lunedì
+Monday
+
+Martedì
+Tuesday
+
+Mercoledì
+Wednesday
+
+Giovedì
+Thursday
+
+Venerdì
+Friday
+
+Sabato
+Saturday
+
+Domenica
+Sunday
+
+Blu
+Blue
+
+Verde
+Green
+
+Arancio
+Orange
+
+Viola
+Purple
+
+Rosso
+Red
+
+Giallo
+Yellow
+
+Tutto il giorno
+All day
+
+Capodanno
+New Year's Day
+
+Epifania
+Epiphany
+
+Festa della Liberazione
+Liberation Day
+
+Festa del Lavoro
+Labour Day
+
+Festa della Repubblica
+Republic Day
+
+Ferragosto
+Ferragosto
+
+Ognissanti
+All Saints' Day
+
+Immacolata
+Immaculate Conception
+
+Natale
+Christmas
+
+Pasqua
+Easter
+
+Lunedì dell'Angelo
+Easter Monday
+
+Oggi
+Today
+
+Domani
+Tomorrow
+
+Scrivi un titolo
+Enter a title
+
+L'ora d'inizio non va (es. 9:30)
+The start time isn't valid (e.g. 9:30)
+
+Nessun evento
+No events
+
+Invio per aggiungerne uno
+Enter to add one
+
+Nuovo evento
+New Event
+
+Mese
+Month
+
+Settimana
+Week
+
+Modifica evento
+Edit Event
+
+Titolo
+Title
+
+Giorno
+Day
+
+A un'ora
+At a time
+
+Dura tutto il giorno, senza un orario.
+Lasts all day, with no time.
+
+Dalle
+From
+
+Colore
+Color
+
+Elimina
+Delete
+
+Salva
+Save
+
+Evento
+Event
+
+Vai a oggi
+Go to Today
+
+Calendario
+Calendar
+
+
+# Camera
+
+Fotocamera
+Camera
+
+Non salvata: {}
+Not saved: {}
+
+Usare la fotocamera?
+Use the camera?
+
+Fotocamera la usa solo mentre la finestra è aperta.
+Camera uses it only while its window is open.
+
+Consenti
+Allow
+
+Non consentire
+Don't Allow
+
+La fotocamera non è consentita
+The camera isn't allowed
+
+Puoi cambiarlo in Impostazioni › Privacy › Fotocamera.
+You can change this in Settings › Privacy › Camera.
+
+Nessuna fotocamera trovata
+No camera found
+
+La fotocamera si sta avviando…
+The camera is starting…
+
+Collega una webcam USB: si accende da sola.
+Connect a USB webcam: it turns on by itself.
+
+
+# Clock
+
+Sono le {}.
+It's {}.
+
+Sveglia
+Alarm
+
+Ora del mondo
+World Clock
+
+Sveglie
+Alarms
+
+Cronometro
+Stopwatch
+
+Timer
+Timer
+
+lunedì
+Monday
+
+martedì
+Tuesday
+
+mercoledì
+Wednesday
+
+giovedì
+Thursday
+
+venerdì
+Friday
+
+sabato
+Saturday
+
+domenica
+Sunday
+
+Una volta
+Once
+
+Ogni giorno
+Every day
+
+Giorni feriali
+Weekdays
+
+Fine settimana
+Weekends
+
+tra meno di un minuto
+in less than a minute
+
+Il tempo è scaduto.
+Time's up.
+
+Nessuna città
+No cities
+
+1 città
+1 city
+
+{} città
+{} cities
+
+Aggiungi una città con il tasto + (o Ctrl+N).
+Add a city with the + button (or Ctrl+N).
+
+Ieri
+Yesterday
+
+Aggiungi una città
+Add a City
+
+Cerca una città
+Search for a city
+
+Nessuna città trovata
+No cities found
+
+La prossima suona alle {}, {}
+The next one rings at {}, {}
+
+Nessuna sveglia
+No alarms
+
+Nessuna sveglia attiva
+No alarms on
+
+Aggiungine una con il tasto + (o Ctrl+N).
+Add one with the + button (or Ctrl+N).
+
+Le sveglie suonano con l'Orologio aperto, anche ridotto a icona.
+Alarms ring while Clock is open, even minimized.
+
+Modifica sveglia
+Edit Alarm
+
+Nuova sveglia
+New Alarm
+
+Ora non valida
+Invalid time
+
+Ora
+Time
+
+Nome
+Name
+
+Ripeti
+Repeat
+
+Ferma
+Stop
+
+In corso
+Running
+
+Premi Spazio per partire
+Press Space to start
+
+Fermo
+Stopped
+
+Giro
+Lap
+
+Azzera
+Reset
+
+Stop
+Stop
+
+Avvia
+Start
+
+Tempo del giro
+Lap time
+
+Totale
+Total
+
+Il tempo è scaduto
+Time's up
+
+In pausa
+Paused
+
+Pausa
+Pause
+
+Riprendi
+Resume
+
+Non valido: prova 7:30 o 90
+Not valid: try 7:30 or 90
+
+File
+File
+
+Aggiungi una città o una sveglia
+Add a City or Alarm
+
+Orologio
+Clock
+
+
+# Link
+
+Spento: i telefoni non trovano questo computer
+Off: phones can't find this computer
+
+Codice per abbinare {}
+Code to pair {}
+
+Apri JustOS Connect sul telefono, sulla stessa rete Wi-Fi, e tocca questo computer.
+Open JustOS Connect on your phone, on the same Wi-Fi network, and tap this computer.
+
+Accendi Connect per collegare un telefono.
+Turn on Connect to link a phone.
+
+ · guarda lo schermo
+ · look at the screen
+
+Invia file
+Send File
+
+Squilla
+Ring
+
+{} {} · {} di {}
+{} {} · {} of {}
+
+Invio
+Sending
+
+Ricezione
+Receiving
+
+Dimentica
+Forget
+
+L'app per Android: justos.dev/connect
+The Android app: justos.dev/connect
+
+telefono non connesso
+phone not connected
+
+percorso non valido
+invalid path
+
+file non trovato
+file not found
+
+{} è connesso
+{} is connected
+
+Codice per {}: {}
+Code for {}: {}
+
+{} non inviato
+{} not sent
+
+{} non trovato
+{} not found
+
+
+# Debian packages
+
+ci mette troppo
+it's taking too long
+
+non riesco a preparare la cartella di lavoro
+can't prepare the working folder
+
+dpkg non c'è in questo sistema
+dpkg isn't on this system
+
+dpkg non parte: {}
+dpkg doesn't start: {}
+
+{}: non è una cartella dello store
+{}: not a store folder
+
+non riesco a estrarre l'archivio: {}
+can't extract the archive: {}
+
+non riesco a togliere {}: {}
+can't remove {}: {}
+
+Non riesco a leggere il pacchetto: {}.
+Can't read the package: {}.
+
+Il file non è un pacchetto Debian valido, o è danneggiato.
+The file isn't a valid Debian package, or it's damaged.
+
+Questo pacchetto è per programmi a 32 bit (i386): justOS installa solo pacchetti amd64 o «all».
+This package is for 32-bit programs (i386): justOS only installs amd64 or “all” packages.
+
+Questo pacchetto è per un altro tipo di processore ({}): justOS installa solo pacchetti amd64 o «all».
+This package is for another kind of processor ({}): justOS only installs amd64 or “all” packages.
+
+nome di pacchetto non valido
+invalid package name
+
+«{}» fa parte del sistema: non si toglie
+“{}” is part of the system: it can't be removed
+
+«{}» non è installato
+“{}” isn't installed
+
+un'altra installazione è in corso
+another installation is running
+
+dpkg è finito con {}: {}
+dpkg ended with {}: {}
+
+Si scarica dall'archivio di Debian: {}
+Downloaded from the Debian archive: {}
+
+Serve anche 1 pacchetto, {} da scaricare
+Also needs 1 package, {} to download
+
+Servono anche {} pacchetti, {} da scaricare
+Also needs {} packages, {} to download
+
+Il CD di prova non ha abbastanza spazio (servono circa {} liberi): installa justOS su un disco per aggiungere programmi.
+The live CD does not have enough space (about {} free is needed): install justOS on a disk to add programs.
+
+Non c'è abbastanza spazio: servono circa {} liberi.
+Not enough space: about {} free is needed.
+
+«{}» è già installato, nella versione più recente ({})
+“{}” is already installed, in the latest version ({})
+
+non riesco a creare la cartella dei pacchetti
+can't create the packages folder
+
+Scarico {} ({} di {})…
+Downloading {} ({} of {})…
+
+Non riesco ad avviare l'installazione: {}.
+Can't start the installation: {}.
+
+Copio i file…
+Copying files…
+
+Un'altra installazione è in corso: aspetta che finisca.
+Another installation is running: wait for it to finish.
+
+Lo scaricamento non è riuscito: {}.
+The download failed: {}.
+
+«{}» non risulta installato dopo dpkg.
+“{}” doesn't show as installed after dpkg.
+
+Fatto
+Done
+
+non trovo il file
+can't find the file
+
+non riesco a copiare il pacchetto nel sistema (spazio?)
+can't copy the package into the system (out of space?)
+
+Scarico l'indice di {}: {} di {}
+Downloading the index of {}: {} of {}
+
+Leggo l'indice dei pacchetti…
+Reading the package index…
+
+un altro pacchetto
+another package
+
+Un file di questo pacchetto ({}) appartiene già a «{}»: non lo sovrascrivo.
+A file of this package ({}) already belongs to “{}”: I won't overwrite it.
+
+Non posso installarlo: dipende da {}, che non vanno bene in questo sistema.
+Can't install it: it depends on {}, which don't fit this system.
+
+Non va d'accordo con «{}», che è già installato.
+It conflicts with “{}”, which is already installed.
+
+Lo spazio è finito durante l'installazione.
+Space ran out during the installation.
+
+Il pacchetto è per un altro tipo di processore.
+The package is for another kind of processor.
+
+Un passo dell'installazione (uno script del pacchetto) non è riuscito.
+A step of the installation (a script of the package) failed.
+
+L'installazione non è riuscita.
+The installation failed.
+
+«{}» è installato
+“{}” is installed
+
+Lo trovi nel launcher.
+You'll find it in the launcher.
+
+Non ha una finestra: si usa dal Terminale, con il comando «{}».
+It has no window: use it from the Terminal, with the command “{}”.
+
+Non ha una finestra né un comando da avviare.
+It has no window and no command to start.
+
+«{}» è installato: lo trovi nel launcher.
+“{}” is installed: you'll find it in the launcher.
+
+«{}» è installato. {}
+“{}” is installed. {}
+
+Reinstalla
+Reinstall
+
+Aggiorna
+Update
+
+Installa
+Install
+
+Chiudi
+Close
+
+Apri
+Open
+
+È già installato, nella stessa versione.
+It's already installed, in the same version.
+
+Ora c'è la versione {}: verrà sostituita.
+Version {} is installed now: it will be replaced.
+
+Dall'archivio di Debian: indice firmato, file controllati.
+From the Debian archive: signed index, checked files.
+
+Installazione di «{}»
+Installing “{}”
+
+Installazione
+Installation
+
+Leggo il pacchetto…
+Reading the package…
+
+Cerco quello che gli serve…
+Looking for what it needs…
+
+«{}» non si installa
+“{}” can't be installed
+
+Non posso aprire il pacchetto
+Can't open the package
+
+Un momento.
+One moment.
+
+Mancano dei pacchetti di cui ha bisogno: li cerco nell'archivio di Debian.
+Some packages it needs are missing: looking for them in the Debian archive.
+
+l'indice di {} non ha una firma valida della sua chiave: non lo uso
+the index of {} has no valid signature from its key: not using it
+
+l'indice di {} non ha una firma valida di Debian: non lo uso
+the index of {} has no valid Debian signature: not using it
+
+l'indice di {} non è firmato: non lo uso
+the index of {} isn't signed: not using it
+
+l'indice di {} è scaduto (o l'orologio è avanti)
+the index of {} has expired (or the clock is ahead)
+
+l'indice dei pacchetti di {} non corrisponde a quello firmato
+the package index of {} doesn't match the signed one
+
+l'indice di {} è danneggiato
+the index of {} is damaged
+
+mancano le chiavi dell'archivio di Debian (debian-archive-keyring): non posso controllare cosa scarico
+the Debian archive keys are missing (debian-archive-keyring): can't check what I download
+
+«{}» ha bisogno di «{}», che non c'è né nel sistema né nell'archivio di Debian.
+“{}” needs “{}”, which is neither on the system nor in the Debian archive.
+
+, che è installato
+, which is installed
+
+non va d'accordo con
+conflicts with
+
+«{}» {} «{}»{}: non tolgo pacchetti per fargli posto.
+“{}” {} “{}”{}: I won't remove packages to make room for it.
+
+Servirebbe una versione più nuova di «{}», ma «{}» ha bisogno di quella che c'è ({}).
+A newer version of “{}” would be needed, but “{}” needs the one installed ({}).
+
+«{}» è per un altro tipo di processore ({}).
+“{}” is for another kind of processor ({}).
+
+«{}» è un pacchetto virtuale: lo danno più pacchetti, scegline uno
+“{}” is a virtual package: several packages provide it, pick one
+
+«{}» non c'è nell'archivio di Debian
+“{}” isn't in the Debian archive
+
+l'indice non dà la somma SHA-256 di «{}»: non lo scarico
+the index gives no SHA-256 sum for “{}”: not downloading it
+
+«{}» scaricato non corrisponde all'indice firmato
+the downloaded “{}” doesn't match the signed index
+
+non riesco a salvare i pacchetti scaricati (spazio?)
+can't save the downloaded packages (out of space?)
+
+
+# Default apps
+
+Immagini
+Pictures
+
+Anteprima
+Preview
+
+Pagine web
+Web pages
+
+Editor di testo
+Text Editor
+
+Apri con Anteprima
+Open with Preview
+
+Apri con Paint
+Open with Paint
+
+Apri con Editor di testo
+Open with Text Editor
+
+
+# Disks
+
+Virtuale
+Virtual
+
+Nessuna
+None
+
+Gestione disco
+Disk Management
+
+Dischi
+Disks
+
+Nessun disco
+No disks
+
+{} · {} · liberi {} su {}
+{} · {} · {} free of {}
+
+Espelli
+Eject
+
+Sconosciuta
+Unknown
+
+{} · non montata
+{} · not mounted
+
+{}: non espulso ({})
+{}: not ejected ({})
+
+
+# Emoji
+
+Faccine
+Smileys
+
+Persone
+People
+
+Cuori
+Hearts
+
+Natura
+Nature
+
+Cibo
+Food
+
+Attività
+Activities
+
+Viaggi
+Travel
+
+Oggetti
+Objects
+
+Simboli
+Symbols
+
+Le emoji che scegli compaiono qui
+Emoji you pick appear here
+
+Niente negli appunti
+Nothing on the clipboard
+
+Quello che copi resta qui finché non spegni
+What you copy stays here until you shut down
+
+Emoji e appunti
+Emoji and Clipboard
+
+Appunti
+Clipboard
+
+Cancella tutto
+Clear All
+
+
+# Files
+
+Home
+Home
+
+Scrivania
+Desktop
+
+Documenti
+Documents
+
+Scaricati
+Downloads
+
+Musica
+Music
+
+Video
+Videos
+
+Cestino
+Trash
+
+Immagine
+Image
+
+Documento di testo
+Text document
+
+Archivio
+Archive
+
+Codice sorgente
+Source code
+
+Applicazione
+Application
+
+Cartella
+Folder
+
+Non si può spostare nel Cestino: {}
+Can't move to the Trash: {}
+
+Non si può eliminare: {}
+Can't delete: {}
+
+Nuova cartella
+New Folder
+
+Nuova cartella {}
+New Folder {}
+
+Non si può creare: {}
+Can't create: {}
+
+Il file è vuoto
+The file is empty
+
+Ovunque
+Everywhere
+
+Nessun risultato
+No results
+
+Cerca nei file
+Search Files
+
+Per nome, anche solo con le iniziali o con una lettera sbagliata. Tra virgolette, le parole esatte. I file di testo anche per quello che dicono.
+By name, even just the initials or with a typo. In quotes, the exact words. Text files also by what they say.
+
+Nulla si chiama così o lo dice, in nessun disco.
+Nothing is called that or says it, on any disk.
+
+Nulla in «{}» si chiama così o lo dice. Prova a cercare Ovunque.
+Nothing in “{}” is called that or says it. Try searching Everywhere.
+
+Progetti
+Projects
+
+Nuova scheda
+New Tab
+
+Chiudi la scheda
+Close Tab
+
+Rinomina
+Rename
+
+Sposta nel cestino
+Move to Trash
+
+Seleziona tutto
+Select All
+
+Cerca
+Search
+
+Vai
+Go
+
+Cartella superiore
+Enclosing Folder
+
+Scheda successiva
+Next Tab
+
+Risorse
+Places
+
+Ciò che elimini resta qui finché non svuoti il cestino.
+What you delete stays here until you empty the Trash.
+
+Il cestino è vuoto
+The Trash is empty
+
+Trascina qui i file da copiare.
+Drag files here to copy them.
+
+La cartella è vuota
+The folder is empty
+
+Elimina definitivamente
+Delete Permanently
+
+Sposta nel Cestino
+Move to Trash
+
+Apri in una nuova scheda
+Open in New Tab
+
+Mostra nella cartella
+Show in Folder
+
+Svuota il Cestino
+Empty Trash
+
+Tutti i tipi
+All types
+
+Cartelle
+Folders
+
+Archivi
+Archives
+
+Codice
+Code
+
+
+# Task manager
+
+Processi
+Processes
+
+Rete
+Network
+
+Disco
+Disk
+
+App
+Apps
+
+Programmi
+Programs
+
+Termina
+End
+
+ (nel dock)
+ (in the dock)
+
+Niente si chiama «{}».
+Nothing is called “{}”.
+
+Nessun processo
+No processes
+
+CPU {} · Memoria {} di {} · Rete {}/s · Disco {}/s · acceso da {} h {} min
+CPU {} · Memory {} of {} · Network {}/s · Disk {}/s · up {} h {} min
+
+Utilizzo
+Usage
+
+Del sistema
+System
+
+Cambi di contesto
+Context switches
+
+Dei programmi
+Programs
+
+Di justOS
+justOS
+
+Ne usa di più
+Uses the most
+
+Nessuna scheda di rete
+No network adapters
+
+1 scheda di rete
+1 network adapter
+
+{} schede di rete
+{} network adapters
+
+Ricevuti
+Received
+
+Inviati
+Sent
+
+Stato
+Status
+
+Connessa
+Connected
+
+Non connessa
+Not connected
+
+Indirizzo fisico
+Physical address
+
+Letti
+Read
+
+Scritti
+Written
+
+Lettura
+Reading
+
+Scrittura
+Writing
+
+Cache
+Cache
+
+Spazio in tutto
+Total space
+
+Il programma si chiude subito: quello che non ha salvato va perso.
+The program closes right away: anything unsaved is lost.
+
+Processo
+Process
+
+Passa all'app
+Switch to App
+
+Chiudi la finestra
+Close Window
+
+Termina il programma
+End Program
+
+Nascondi i thread
+Hide Threads
+
+Mostra i thread
+Show Threads
+
+
+# Music
+
+La mia musica
+My Music
+
+Suoni di justOS
+justOS Sounds
+
+Tutti i brani
+All Songs
+
+Preferiti
+Favorites
+
+Nessuna scheda audio: collegane una per ascoltare
+No sound card: connect one to listen
+
+Libreria
+Library
+
+In riproduzione
+Now Playing
+
+Riproduci
+Play
+
+Casuale
+Shuffle
+
+Cerca un brano
+Search for a song
+
+Nessun brano
+No songs
+
+Nessun preferito
+No favorites
+
+Premi il cuore accanto a un brano (o L).
+Press the heart next to a song (or L).
+
+Metti i tuoi MP3, FLAC o WAV nella cartella Musica.
+Put your MP3, FLAC or WAV files in the Music folder.
+
+Scegli un brano
+Pick a song
+
+Controlli
+Controls
+
+Riproduci o metti in pausa
+Play or Pause
+
+Brano successivo
+Next Song
+
+Brano precedente
+Previous Song
+
+Avanti di 10 secondi
+Forward 10 Seconds
+
+Indietro di 10 secondi
+Back 10 Seconds
+
+Alza il volume
+Volume Up
+
+Abbassa il volume
+Volume Down
+
+Brano
+Song
+
+Aggiungi ai preferiti
+Add to Favorites
+
+
+# Notes
+
+Nuova nota
+New Note
+
+Nessun altro testo
+No additional text
+
+Benvenuto in Note\n\nScrivi qui le tue idee: la prima riga diventa il titolo e tutto si salva da solo.\n\nQualche scorciatoia:\n• Ctrl+N una nota nuova\n• Ctrl+F cerca in tutte le note\n• Ctrl+L fa un elenco puntato\n• Ctrl+P fissa la nota in cima\n
+Welcome to Notes\n\nWrite your ideas here: the first line becomes the title and everything saves by itself.\n\nSome shortcuts:\n• Ctrl+N a new note\n• Ctrl+F search all notes\n• Ctrl+L makes a bulleted list\n• Ctrl+P pins the note to the top\n
+
+Scrivi una nota…
+Write a note…
+
+Fissate
+Pinned
+
+Prima
+Earlier
+
+Nota
+Note
+
+Cerca nelle note
+Search Notes
+
+Nessuna nota
+No notes
+
+Premi Nuova nota per cominciare.
+Press New Note to begin.
+
+Nessuna nota aperta
+No note open
+
+Scegline una a sinistra, o scrivi: la nota nasce da sola.
+Pick one on the left, or just type: the note is created by itself.
+
+Nota fissata
+Pinned note
+
+Ultima modifica
+Last edited
+
+Salvata
+Saved
+
+La nota va nel Cestino: da lì si può ancora rimettere a posto.
+The note goes to the Trash: it can still be restored from there.
+
+Fissa in alto
+Pin to Top
+
+Elimina la nota
+Delete Note
+
+Taglia
+Cut
+
+Copia
+Copy
+
+Elenco puntato
+Bulleted List
+
+
+# On-screen keyboard
+
+Canc
+Del
+
+
+# Paint
+
+Matita
+Pencil
+
+Pennello
+Brush
+
+Evidenziatore
+Highlighter
+
+Gomma
+Eraser
+
+Riempimento
+Fill
+
+Linea
+Line
+
+Rettangolo
+Rectangle
+
+Ellisse
+Ellipse
+
+Contagocce
+Eyedropper
+
+Impossibile aprire l'immagine
+Can't open the image
+
+Non salvato: {}
+Not saved: {}
+
+Senza titolo
+Untitled
+
+Nuovo
+New
+
+Apri…
+Open…
+
+Salva con nome…
+Save As…
+
+
+# Photos
+
+Tutte le foto
+All Photos
+
+Preferite
+Favorites
+
+Le mie immagini
+My Pictures
+
+Sfondi
+Wallpapers
+
+È lo sfondo ora
+It's the wallpaper now
+
+Sfondo
+Wallpaper
+
+Piccole
+Small
+
+Medie
+Medium
+
+Grandi
+Large
+
+Nessuna preferita
+No favorites
+
+Apri una foto e premi il cuore (o F).
+Open a photo and press the heart (or F).
+
+Nessuno sfondo
+No wallpapers
+
+Gli sfondi di sistema non ci sono.
+The system wallpapers are missing.
+
+Nessuna foto
+No photos
+
+{} di {}
+{} of {}
+
+Immagine non leggibile
+Unreadable image
+
+Il file è rovinato o è troppo grande.
+The file is damaged or too large.
+
+Tipo
+Kind
+
+Pixel
+Pixels
+
+Dimensione
+Size
+
+Modificata
+Modified
+
+Dove
+Where
+
+Dettagli
+Details
+
+Miniature più grandi
+Larger Thumbnails
+
+Miniature più piccole
+Smaller Thumbnails
+
+Aggiungi alle preferite
+Add to Favorites
+
+Informazioni
+Info
+
+Chiudi la foto
+Close Photo
+
+
+# File picker
+
+Salva come
+Save As
+
+Nome del file
+File name
+
+Nessun file
+No files
+
+{}: salva
+{}: save
+
+{}: apri
+{}: open
+
+
+# Settings
+
+Mai
+Never
+
+Auto
+Auto
+
+Automatica
+Automatic
+
+Non riuscito: {}
+Failed: {}
+
+Il tuo nome
+Your name
+
+Nome del dispositivo
+Device name
+
+Configurazione iniziale
+Initial setup
+
+Risoluzione
+Resolution
+
+Fuso orario
+Time zone
+
+Indirizzo automatico
+Automatic address
+
+Disposizione
+Arrangement
+
+Duplica
+Mirror
+
+Dimensione interfaccia
+Interface size
+
+Disposizione dei tasti
+Keyboard layout
+
+Generale
+General
+
+Aspetto
+Appearance
+
+Suono
+Sound
+
+Tastiera
+Keyboard
+
+Data e ora
+Date & Time
+
+Blocco e password
+Lock & Password
+
+Accessibilità
+Accessibility
+
+App predefinite
+Default Apps
+
+Tastiere e mouse senza filo. Cerca il dispositivo dopo averlo messo in associazione (di solito tenendo premuto un tasto).
+Wireless keyboards and mice. Search for the device after putting it in pairing mode (usually by holding a button).
+
+Le app non hanno nessun permesso finché non lo consenti tu: la prima volta che ne serve uno, te lo chiedono. Qui cambi idea.
+Apps have no permissions until you allow them: the first time they need one, they ask you. Here you can change your mind.
+
+L'ora resta giusta da sola quando c'è la rete, anche al cambio dell'ora legale.
+The time stays right by itself when there's a network, even when daylight saving time changes.
+
+Per vedere meglio lo schermo e usare justOS senza tastiera fisica.
+To see the screen better and use justOS without a physical keyboard.
+
+Un aggiornamento si scrive nell'altra copia di justOS: quella in uso resta com'è finché non riavvii, e se la nuova non parte si torna indietro da soli.
+An update is written to the other copy of justOS: the one in use stays as it is until you restart, and if the new one doesn't start it goes back by itself.
+
+L'app che apre ogni tipo di file con un doppio clic. Per una volta sola: in File, tasto destro › Apri con.
+The app that opens each type of file with a double click. Just once: in Files, right-click › Open With.
+
+Le password delle reti a cui ti colleghi restano su questo computer, dove le app non arrivano. Senza connessione, justOS si collega da solo alla rete conosciuta più forte.
+Passwords of the networks you join stay on this computer, where apps can't reach them. With no connection, justOS joins the strongest known network by itself.
+
+Collega
+Connect
+
+Scollega
+Disconnect
+
+Neutro
+Neutral
+
+Turchese
+Turquoise
+
+Arancione
+Orange
+
+Rosa
+Pink
+
+Consentito
+Allowed
+
+Negato una volta: lo chiederà ancora una volta
+Denied once: it will ask once more
+
+Negato
+Denied
+
+Non ancora chiesto: lo chiederà quando serve
+Not asked yet: it will ask when needed
+
+justOS ha il driver delle Realtek RTL8852BE; le altre schede non ancora.
+justOS has a driver for the Realtek RTL8852BE; other adapters not yet.
+
+{} a {} · in attesa di un indirizzo
+{} at {} · waiting for an address
+
+Ricerca delle reti…
+Searching for networks…
+
+Rete conosciuta
+Known network
+
+Dal router: {}/{}
+From the router: {}/{}
+
+Lo chiede al router appena c'è la rete
+Asks the router as soon as there's a network
+
+Scritto a mano qui sotto
+Entered by hand below
+
+Con il prefisso: 192.168.1.50/24
+With the prefix: 192.168.1.50/24
+
+Il router della rete
+The network's router
+
+Vuoto: il router
+Empty: the router
+
+Indirizzo non valido: per esempio 192.168.1.50/24
+Invalid address: for example 192.168.1.50/24
+
+Non va con l'indirizzo scritto
+Doesn't fit the address entered
+
+Indirizzo salvato
+Address saved
+
+Come ti saluta justOS
+How justOS greets you
+
+La rifai al prossimo avvio
+Run it again at the next start
+
+Versione
+Version
+
+Tema
+Theme
+
+Le finestre, il dock e la barra. Automatico: chiaro dalle 7 alle 19
+Windows, the dock and the bar. Automatic: light from 7 am to 7 pm
+
+Colore d'accento
+Accent color
+
+Pulsanti, interruttori e ciò che è selezionato
+Buttons, switches and what's selected
+
+Barra
+Bar
+
+Si nasconde: sotto una finestra si fa da parte; torna col puntatore in basso
+Hides: moves aside under a window; comes back with the pointer at the bottom
+
+Dietro le finestre e nella schermata di blocco
+Behind the windows and on the lock screen
+
+Scelta dal firmware: nessun driver video la può cambiare.
+Chosen by the firmware: no video driver can change it.
+
+Testo e finestre più grandi
+Larger text and windows
+
+Il 125% vuole uno schermo di almeno 1000 × 750
+125% needs a screen of at least 1000 × 750
+
+Fluidità
+Smoothness
+
+Fotogrammi al secondo al massimo (Automatica: {} Hz)
+Maximum frames per second (Automatic: {} Hz)
+
+Tutti mostrano la stessa scrivania
+All show the same desktop
+
+Tocca un monitor per renderlo principale: lì stanno orologio e dock
+Tap a monitor to make it the main one: the clock and dock live there
+
+Il monitor a sinistra passa a destra
+The left monitor moves to the right
+
+Tutti i monitor mostrano la stessa cosa
+All monitors show the same thing
+
+Volume
+Volume
+
+Suono di prova
+Test sound
+
+Un breve tono al volume scelto
+A short tone at the chosen volume
+
+Suono all'avvio
+Startup sound
+
+Quando compare la scrivania
+When the desktop appears
+
+Scheda audio
+Sound card
+
+Volume e suoni compaiono quando ce n'è una.
+Volume and sounds appear when there is one.
+
+Contrasto elevato
+High contrast
+
+Finestre opache, testo e bordi più netti
+Opaque windows, sharper text and borders
+
+Segue il puntatore. Anche con Just + e Just -
+Follows the pointer. Also with Just + and Just -
+
+Scrivi con il mouse o con il tocco
+Type with the mouse or by touch
+
+Cerca se c'è una versione nuova di justOS
+Check for a new version of justOS
+
+Chiedo l'ultima versione
+Asking for the latest version
+
+La {} è l'ultima versione
+{} is the latest version
+
+justOS {} è pronto da installare
+justOS {} is ready to install
+
+justOS {} è nelle release su GitHub
+justOS {} is in the releases on GitHub
+
+{}%, accanto a questo sistema
+{}%, next to this system
+
+justOS {} parte al prossimo riavvio
+justOS {} starts at the next restart
+
+Le app del Negozio sono aggiornate
+Store apps are up to date
+
+1 app da aggiornare
+1 app to update
+
+{} app da aggiornare
+{} apps to update
+
+Copia in uso
+Copy in use
+
+Quella che parte adesso
+The one that starts now
+
+L'altra copia
+The other copy
+
+Per tornare indietro: Info sistema › Aggiornamenti
+To go back: About This Computer › Updates
+
+Firefox si installa dal Negozio
+Firefox is installed from the Store
+
+Si aprono con un doppio clic in File
+They open with a double click in Files
+
+Le lettere e i simboli dei tasti
+The letters and symbols of the keys
+
+Presa dalla rete
+From the network
+
+Dalla rete, appena c'è la connessione
+From the network, as soon as there's a connection
+
+Dall'orologio del computer
+From the computer's clock
+
+Ora automatica
+Set time automatically
+
+Con l'ora legale dove c'è
+With daylight saving time where it applies
+
+Orologio del computer in UTC
+Computer clock in UTC
+
+Lascialo spento se sul computer c'è anche Windows
+Leave it off if Windows is on this computer too
+
+Chiesta per sbloccare il computer
+Asked to unlock the computer
+
+Nessuna: il computer si sblocca senza
+None: the computer unlocks without one
+
+Blocca dopo
+Lock after
+
+Senza usare il computer
+Without using the computer
+
+Compare qui quando ce n'è uno: per ora i Realtek USB (come l'RTL8852BE) e gli adattatori USB standard.
+Appears here when there is one: for now Realtek USB (like the RTL8852BE) and standard USB adapters.
+
+Per qualche secondo: tastiere, mouse e altri dispositivi vicini
+For a few seconds: keyboards, mice and other nearby devices
+
+Cerca dispositivi
+Search for Devices
+
+non associato
+not paired
+
+Nessuna app ha ancora chiesto qualcosa.
+No app has asked for anything yet.
+
+Quando un'app lo chiederà, la troverai qui.
+When an app asks for it, you'll find it here.
+
+Tutti i permessi
+All permissions
+
+Nessuna app l'ha chiesto
+No app has asked for it
+
+{} app, non ancora chiesto
+{} apps, not asked yet
+
+Scuro
+Dark
+
+Chiaro
+Light
+
+Automatico
+Automatic
+
+Sempre visibile
+Always visible
+
+Si nasconde
+Hides
+
+Spenta
+Off
+
+Prova
+Test
+
+Chiedi di nuovo
+Ask Again
+
+Indietro
+Back
+
+Apri il Negozio
+Open the Store
+
+Scambia
+Swap
+
+Disconnetti
+Disconnect
+
+Connetti
+Connect
+
+Risultati per “{}”
+Results for “{}”
+
+Le app che possono chiedere di {}. Spento: negato, senza più domande.
+Apps that can ask to {}. Off: denied, with no more questions.
+
+Imposta
+Set
+
+Nuova password
+New password
+
+Togli
+Remove
+
+Usa
+Use
+
+Password della rete
+Network password
+
+Principale
+Main
+
+Non si può cambiare ora
+Can't be changed now
+
+Password tolta
+Password removed
+
+Password impostata
+Password set
+
+Nome salvato
+Name saved
+
+Al prossimo avvio
+At next start
+
+Monitor principale cambiato
+Main monitor changed
+
+Monitor scambiati
+Monitors swapped
+
+Monitor affiancati
+Monitors side by side
+
+Monitor duplicati
+Monitors mirrored
+
+Risoluzione non disponibile
+Resolution not available
+
+Dimensione non disponibile
+Size not available
+
+Di nuovo dal router
+From the router again
+
+Fuso orario cambiato
+Time zone changed
+
+Tastiera cambiata
+Keyboard changed
+
+Bluetooth spento
+Bluetooth off
+
+Bluetooth acceso
+Bluetooth on
+
+Nessun dispositivo trovato
+No devices found
+
+Trovato un dispositivo
+Found a device
+
+Associato e collegato
+Paired and connected
+
+Collegato
+Connected
+
+Scollegato
+Disconnected
+
+Dimenticato: per usarlo di nuovo va associato
+Forgotten: pair it again to use it
+
+Sezione precedente
+Previous Section
+
+Sezione successiva
+Next Section
+
+Risoluzione dello schermo
+Screen resolution
+
+Blocco automatico
+Auto-lock
+
+Processi e uso del processore
+Processes and processor usage
+
+App e aggiornamenti
+Apps and updates
+
+File eliminati
+Deleted files
+
+Calcolo
+Calculation
+
+Invio per copiarlo
+Enter to copy it
+
+App di justOS
+justOS apps
+
+Inizio
+Home
+
+Contenuto
+Content
+
+
+# Recorder
+
+Il microfono non è consentito: cambialo in Impostazioni › Privacy
+The microphone isn't allowed: change it in Settings › Privacy
+
+Nessun microfono collegato: si registra silenzio
+No microphone connected: recording silence
+
+Non si sente: {}
+Can't play: {}
+
+Impossibile leggere la registrazione
+Can't read the recording
+
+Registrazioni
+Recordings
+
+Nessuna registrazione
+No recordings
+
+Premi il tasto rosso per cominciare.
+Press the red button to begin.
+
+Usare il microfono?
+Use the microphone?
+
+Registratore di suoni registra dal microfono solo mentre premi il tasto.
+Sound Recorder records from the microphone only while you press the button.
+
+Interrompi
+Stop
+
+Registra
+Record
+
+Senza il microfono non si registra
+Can't record without the microphone
+
+
+# Reminders
+
+Programmati
+Scheduled
+
+Contrassegnati
+Flagged
+
+Completati
+Completed
+
+Prova le app di justOS\nScegli uno sfondo nelle Impostazioni\n
+Try the justOS apps\nPick a wallpaper in Settings\n
+
+Prova le app di justOS\nScegli uno sfondo nelle Impostazioni\n[x] Avvia justOS\n
+Try the justOS apps\nPick a wallpaper in Settings\n[x] Start justOS\n
+
+Le mie liste
+My Lists
+
+Nome della lista
+List name
+
+Nuova lista
+New List
+
+Niente da fare
+Nothing to do
+
+1 da fare
+1 to do
+
+{} da fare
+{} to do
+
+Nuovo promemoria (Invio per aggiungerlo)
+New reminder (Enter to add it)
+
+Nessuno completato
+None completed
+
+Quello che spunti finisce qui.
+What you check off ends up here.
+
+Niente per oggi
+Nothing for today
+
+I promemoria con il giorno di oggi (o passato) sono qui.
+Reminders due today (or earlier) are here.
+
+Niente in programma
+Nothing scheduled
+
+Dai un giorno a un promemoria: compare qui.
+Give a reminder a day: it shows up here.
+
+Nessun contrassegno
+Nothing flagged
+
+Contrassegna un promemoria con F.
+Flag a reminder with F.
+
+Niente da fare. Ottimo!
+Nothing to do. Great!
+
+Scrivi sopra per aggiungere un promemoria.
+Type above to add a reminder.
+
+Nuovo promemoria
+New Reminder
+
+Contrassegna
+Flag
+
+Scadenza
+Due
+
+Tra una settimana
+In a week
+
+
+# Store
+
+Scopri
+Discover
+
+Installate
+Installed
+
+Tutte
+All
+
+Risultati
+Results
+
+In evidenza
+Featured
+
+Tutte le app
+All Apps
+
+Nessuna app installata dal Negozio
+No apps installed from the Store
+
+Nessuna app
+No apps
+
+Cerca «{}» su GitHub
+Search “{}” on GitHub
+
+Aggiorno il catalogo…
+Updating the catalog…
+
+Ottieni
+Get
+
+La trovi tra le applicazioni.
+You'll find it among the applications.
+
+Si usa nel Terminale.
+It's used in the Terminal.
+
+Installazione non riuscita: {}
+Installation failed: {}
+
+Serve una connessione a internet.
+An internet connection is needed.
+
+Controlla ora
+Check Now
+
+Aggiorna tutte
+Update All
+
+Aggiorna le app automaticamente
+Update apps automatically
+
+Ogni sei ore; un'app aperta si aggiorna quando la chiudi
+Every six hours; an open app updates when you close it
+
+Le tue app sono aggiornate
+Your apps are up to date
+
+Chiede anche: {}
+Also asks for: {}
+
+Si installa quando chiudi l'app
+Installs when you close the app
+
+Scaricato
+Downloaded
+
+Aggiornata
+Updated
+
+Puoi installarla di nuovo quando vuoi.
+You can install it again whenever you want.
+
+Non si è potuta rimuovere: {}
+Couldn't remove it: {}
+
+Cerco su GitHub…
+Searching GitHub…
+
+GitHub non risponde
+GitHub isn't responding
+
+«{}» su GitHub
+“{}” on GitHub
+
+Nessun progetto trovato
+No projects found
+
+Nessuna versione per justOS (Linux statico, Windows x64 o Android) in questa release.
+No version for justOS (static Linux, Windows x64 or Android) in this release.
+
+app per justOS
+app for justOS
+
+Le app di GitHub non sono verificate da justOS: installa solo progetti di cui ti fidi.
+GitHub apps aren't verified by justOS: install only projects you trust.
+
+Incolla il link di un progetto: justOS trova la versione giusta e ti chiede se installarla.
+Paste a project's link: justOS finds the right version and asks whether to install it.
+
+Incolla un link con Ctrl+V
+Paste a link with Ctrl+V
+
+Servono programmi per Linux (statici), Windows x64 o app Android tra i file delle release.
+The release files need to include (static) Linux programs, Windows x64 programs or Android apps.
+
+Questo non sembra un link di GitHub
+This doesn't look like a GitHub link
+
+Un link è fatto così: github.com/autore/progetto
+A link looks like this: github.com/author/project
+
+Cerco una versione di {} per justOS…
+Looking for a version of {} for justOS…
+
+{} non ha ancora pubblicato release.
+{} hasn't published any releases yet.
+
+Nessuna release di {} (l'ultima è {}) ha un programma per Linux statico, Windows x64 o Android.
+No release of {} (the latest is {}) has a program for static Linux, Windows x64 or Android.
+
+Nessuna versione per justOS
+No version for justOS
+
+Nessuna descrizione
+No description
+
+{} · app per justOS
+{} · app for justOS
+
+È installata.
+It's installed.
+
+La sto installando…
+Installing it…
+
+Altri file di questa versione
+Other files of this version
+
+Rimuovi
+Remove
+
+{} · {} di {}
+{} · {} of {}
+
+Ultima
+Latest
+
+Provenienza
+Origin
+
+Fonte
+Source
+
+Licenza
+License
+
+Novità
+What's New
+
+Descrizione
+Description
+
+\n\nPermessi: può chiederti di usare {}. Lo decidi tu la prima volta, e puoi cambiarlo in Impostazioni, alla voce Privacy delle app.
+\n\nPermissions: it may ask to use {}. You decide the first time, and you can change it in Settings, under App Privacy.
+
+\n\nÈ disponibile la versione {} (hai la {}).
+\n\nVersion {} is available (you have {}).
+
+\n\nSi usa nel Terminale con il comando «{}».
+\n\nIt's used in the Terminal with the command “{}”.
+
+ È un programma per Windows: justOS lo avvia con winrun, che conosce una parte delle funzioni di Windows.
+ It's a Windows program: justOS starts it with winrun, which knows part of the Windows functions.
+
+Controlla gli aggiornamenti
+Check for Updates
+
+Categorie
+Categories
+
+Cerca app
+Search Apps
+
+il catalogo non è disponibile ({})
+the catalog isn't available ({})
+
+il catalogo è danneggiato
+the catalog is damaged
+
+il catalogo è vuoto
+the catalog is empty
+
+GitHub chiede di aspettare un po' prima di cercare di nuovo
+GitHub asks to wait a bit before searching again
+
+GitHub ha mandato una risposta illeggibile
+GitHub sent an unreadable answer
+
+
+# App updates
+
+la firma dell'indice è illeggibile
+the index signature is unreadable
+
+la firma dell'indice non è valida
+the index signature isn't valid
+
+l'indice è illeggibile
+the index is unreadable
+
+l'indice ({}) è più vecchio di uno già visto ({})
+the index ({}) is older than one already seen ({})
+
+il file scaricato non corrisponde all'indice
+the downloaded file doesn't match the index
+
+l'aggiornamento non è scaricato
+the update isn't downloaded
+
+sto già controllando
+already checking
+
+È disponibile una nuova versione di {}.
+A new version of {} is available.
+
+{} app hanno una nuova versione.
+{} apps have a new version.
+
+Aggiornamenti disponibili
+Updates available
+
+{} Aprile dal Negozio.
+{} Open them from the Store.
+
+nessun aggiornamento per questa app
+no update for this app
+
+{} è aggiornata
+{} is updated
+
+Ora c'è la versione {}.
+Version {} is installed now.
+
+Aggiornamento non riuscito
+Update failed
+
+solo il sistema può farlo
+only the system can do that
+
+scaricato, aspetta il tuo consenso
+downloaded, waiting for your consent
+
+scaricato, si installa alla chiusura
+downloaded, installs on close
+
+non riuscito: {}
+failed: {}
+
+
+# Terminal
+
+Altro
+More
+
+Copiato
+Copied
+
+Schermo copiato
+Screen copied
+
+Cerca un comando
+Search for a command
+
+Nessun comando trovato
+No commands found
+
+Pulisci
+Clear
+
+Copia tutto
+Copy All
+
+Pulisci lo schermo
+Clear Screen
+
+Interrompi il comando
+Interrupt Command
+
+
+# Text editor
+
+Non si può aprire: {}
+Can't open: {}
+
+File troppo grande (limite: 4 MiB)
+File too large (limit: 4 MiB)
+
+File non testuale (UTF-8 non valido o byte NUL)
+Not a text file (invalid UTF-8 or NUL bytes)
+
+Niente da sostituire
+Nothing to replace
+
+Testo più grande
+Larger Text
+
+Testo più piccolo
+Smaller Text
+
+Carattere monospaziato
+Monospaced Font
+
+Numeri di riga
+Line Numbers
+
+Recenti
+Recent
+
+I file che apri o salvi compaiono qui.
+Files you open or save appear here.
+
+Apri un file…
+Open a File…
+
+Non ancora salvato
+Not saved yet
+
+Vai alla riga (1–{})
+Go to line (1–{})
+
+Trova
+Find
+
+Sostituisci con
+Replace with
+
+Sostituisci
+Replace
+
+Modificato
+Edited
+
+Salvato
+Saved
+
+Trova successivo
+Find Next
+
+Vai alla riga…
+Go to Line…
+
+Ingrandisci il testo
+Zoom In
+
+Riduci il testo
+Zoom Out
+
+Dimensione normale
+Actual Size
+
+Il file non c'è più
+The file is gone
+
+Il testo è stato salvato in Documenti come «{}».
+The text was saved in Documents as “{}”.
+
+
+# Viewer
+
+ · {} di {}
+ · {} of {}
+
+Adatta
+Fit
+
+Il file è rovinato o in un formato che justOS non legge.
+The file is damaged or in a format justOS can't read.
+
+Dimensioni
+Dimensions
+
+Sullo schermo
+On screen
+
+girata di {}°
+rotated by {}°
+
+Peso
+File size
+
+Adatta alla finestra
+Fit to Window
+
+Dimensioni reali
+Actual Size
+
+Ingrandisci
+Zoom In
+
+Riduci
+Zoom Out
+
+Ruota a destra
+Rotate Right
+
+Ruota a sinistra
+Rotate Left
+
+Immagine precedente
+Previous Image
+
+Immagine successiva
+Next Image
+
+
+# Welcome
+
+Tasto Just, o Just+Spazio per cercare e aprire
+Just key, or Just+Space to search and open
+
+Barra delle applicazioni
+Taskbar
+
+Il dock in basso: le app aperte e quelle che tieni
+The dock at the bottom: open apps and the ones you keep
+
+Esplora file (Win+E)
+File Explorer (Win+E)
+
+File, con Just+E
+Files, with Just+E
+
+Pannello di controllo
+Control Panel
+
+Impostazioni, con Just+,
+Settings, with Just+,
+
+Gestione attività, con gli stessi tasti
+Task Manager, with the same keys
+
+Uguali: la finestra dopo, chiudi la finestra
+The same: next window, close window
+
+Just+D mostra la scrivania, Just+L blocca
+Just+D shows the desktop, Just+L locks
+
+Visualizzazione attività (Win+Tab)
+Task View (Win+Tab)
+
+Just+Tab: le finestre e le scrivanie
+Just+Tab: windows and desktops
+
+Strumento di cattura (Win+Maiusc+S)
+Snipping Tool (Win+Shift+S)
+
+Just+Maiusc+S; Stamp per tutto lo schermo
+Just+Shift+S; PrtSc for the whole screen
+
+Si aprono con un doppio clic (Wine è già dentro)
+They open with a double click (Wine is built in)
+
+NTFS, FAT32 ed exFAT si leggono e scrivono
+NTFS, FAT32 and exFAT can be read and written
+
+Impostazioni › Accessibilità: lente, contrasto, tastiera su schermo
+Settings › Accessibility: magnifier, contrast, on-screen keyboard
+
+Arrivi da Windows?
+Coming from Windows?
+
+Ecco dove trovi quello che usavi.
+Here's where to find what you used.
+
+Ho capito
+Got It
+
+non parte: {}
+doesn't start: {}
+
+wineboot è finito con {}, prefisso completo: {}
+wineboot ended with {}, prefix complete: {}
+
+meno di un minuto
+less than a minute
+
+
+# Permissions
+
+usare la fotocamera
+use the camera
+
+Microfono
+Microphone
+
+usare il microfono
+use the microphone
+
+Posizione
+Location
+
+conoscere la tua posizione
+know your location
+
+usare la rete
+use the network
+
+usare il Bluetooth
+use Bluetooth
+
+Cartella {}
+Folder {}
+
+accedere al disco {}:
+access the disk {}:
+
+accedere alla cartella {}
+access the folder {}
+
+Consentire a {} di {}?
+Allow {} to {}?
+
+Potrà scattare foto e registrare video.
+It will be able to take photos and record video.
+
+Potrà registrare l'audio.
+It will be able to record audio.
+
+Potrà sapere dove si trova il computer.
+It will be able to know where the computer is.
+
+Potrà collegarsi a Internet.
+It will be able to connect to the Internet.
+
+Potrà cercare, associare e collegare dispositivi Bluetooth.
+It will be able to search for, pair and connect Bluetooth devices.
+
+Potrà mostrarti avvisi sulla scrivania.
+It will be able to show you alerts on the desktop.
+
+Potrà leggere e cambiare i file che ci sono.
+It will be able to read and change the files there.
+
+
+# Installer
+
+Ho capito, cancella questo disco
+I understand, erase this disk
+
+la chiavetta
+the USB stick
+
+dal CD
+from the CD
+
+il CD
+the CD
+
+dalla scheda di memoria
+from the memory card
+
+la scheda
+the card
+
+da un disco esterno
+from an external disk
+
+il disco esterno
+the external disk
+
+dal disco esterno
+from the external disk
+
+Firefox è già installato: cercalo con Ctrl+Spazio, come ogni app, file o impostazione.
+Firefox is already installed: find it with Ctrl+Space, like every app, file or setting.
+
+Ctrl+Spazio cerca app, file e impostazioni, e fa anche i conti.
+Ctrl+Space searches apps, files and settings, and does math too.
+
+Le app di Windows e di Linux si aprono con un doppio clic: Wine è già installato.
+Windows and Linux apps open with a double click: Wine is already installed.
+
+I programmi per Linux si aprono con un doppio clic.
+Linux programs open with a double click.
+
+Gli aggiornamenti di justOS vanno nel secondo slot del sistema: se la nuova versione non parte, il computer torna da solo a quella di prima.
+justOS updates go into the system's second slot: if the new version doesn't start, the computer goes back to the previous one by itself.
+
+Nel Negozio ci sono giochi come 2048 e Sudoku, e strumenti come BusyBox e Lua.
+The Store has games like 2048 and Sudoku, and tools like BusyBox and Lua.
+
+Il tema chiaro o scuro si sceglie nelle Impostazioni.
+Choose the light or dark theme in Settings.
+
+F3 mostra tutte le finestre e i desktop virtuali.
+F3 shows all windows and virtual desktops.
+
+Ctrl+Maiusc+L blocca lo schermo; Stamp salva una schermata in Immagini.
+Ctrl+Shift+L locks the screen; PrtSc saves a screenshot in Pictures.
+
+Manca meno di un minuto
+Less than a minute left
+
+Manca circa un minuto
+About a minute left
+
+Il disco «{}» è cambiato: controllalo e sceglilo di nuovo.
+The disk “{}” has changed: check it and choose it again.
+
+Il disco «{}» non c'è più.
+The disk “{}” is gone.
+
+Il disco «{}» è cambiato o non c'è più: controlla e scegli di nuovo.
+The disk “{}” has changed or is gone: check and choose again.
+
+Ora justOS funziona {}. Installalo su un disco di questo computer: partirà da lì, più veloce, e {} non servirà più.
+justOS is running {} now. Install it on a disk of this computer: it will start from there, faster, and {} won't be needed anymore.
+
+Ci vogliono pochi minuti, poi togli {} e riavvii.
+It takes a few minutes, then you remove {} and restart.
+
+Serve un disco da almeno {}. Prima di cancellarlo chiedo conferma.
+A disk of at least {} is needed. I'll ask before erasing it.
+
+Se scegli di provare soltanto, nessun disco viene toccato.
+If you choose to just try it, no disk is touched.
+
+Dal CD si installa il sistema del CD, senza Firefox e Wine.
+From the CD, the CD's system is installed, without Firefox and Wine.
+
+Scegli il disco
+Choose the disk
+
+Sui dischi con spazio libero puoi installarlo accanto a quello che c'è.
+On disks with free space you can install it next to what's there.
+
+Tutto quello che c'è sul disco che scegli verrà cancellato.
+Everything on the disk you choose will be erased.
+
+Non trovo dischi su cui installare justOS
+Can't find any disk to install justOS on
+
+Il disco da cui funziona justOS ({}) non compare qui. Collega un altro disco: comparirà da solo.
+The disk justOS is running from ({}) isn't shown here. Connect another disk: it will appear by itself.
+
+{} dischi: scorri per vederli tutti
+{} disks: scroll to see them all
+
+Come installare justOS?
+How to install justOS?
+
+Su «{}» · {} · {}
+On “{}” · {} · {}
+
+Accanto a quello che c'è
+Next to what's there
+
+Non si cancella niente: justOS va nei {} liberi del disco. All'accensione scegli quale sistema avviare.
+Nothing is erased: justOS goes in the {} free on the disk. At power-on you choose which system to start.
+
+Su tutto il disco
+On the whole disk
+
+Il disco {}: verrà cancellato tutto e ci sarà solo justOS.
+The disk {}: everything will be erased and only justOS will be there.
+
+Consigliato
+Recommended
+
+Cancellare questo disco?
+Erase this disk?
+
+Questo disco {}.
+This disk {}.
+
+justOS va nei {} di spazio libero del disco, in una partizione sua: quello che c'è non si tocca. Al riavvio si apre justOS; le volte dopo il computer parte come sempre, e justOS si sceglie dal menu di avvio (F12, F11 o Esc appena lo accendi).
+justOS goes in the {} of free space on the disk, in its own partition: what's there isn't touched. At restart justOS opens; after that the computer starts as always, and justOS is chosen from the boot menu (F12, F11 or Esc right after power-on).
+
+Se continui, tutto quello che c'è su questo disco verrà cancellato per sempre: file, foto, programmi e altri sistemi operativi. Non si potrà recuperare.
+If you continue, everything on this disk will be erased forever: files, photos, programs and other operating systems. It can't be recovered.
+
+su «{}» · {}
+on “{}” · {}
+
+Passo {} di {}
+Step {} of {}
+
+Lo sapevi?
+Did you know?
+
+Non spegnere il computer e non togliere {}.
+Don't turn off the computer and don't remove {}.
+
+justOS è installato
+justOS is installed
+
+il disco
+the disk
+
+Togli {} e riavvia: si aprirà justOS.
+Remove {} and restart: justOS will open.
+
+Togli {} e riavvia: il computer partirà da {}.
+Remove {} and restart: the computer will start from {}.
+
+Le volte dopo il computer parte come sempre: per avviare justOS sceglilo nel menu di avvio, che di solito si apre premendo F12, F11 o Esc appena lo accendi.
+After that the computer starts as always: to start justOS choose it in the boot menu, which usually opens by pressing F12, F11 or Esc right after power-on.
+
+Se riparte {} o non trova justOS, scegli {} nel menu di avvio del computer: di solito si apre premendo F12, F11 o Esc appena lo accendi.
+If {} starts again or justOS isn't found, choose {} in the computer's boot menu: it usually opens by pressing F12, F11 or Esc right after power-on.
+
+L'installazione non è riuscita
+The installation failed
+
+Quello che c'era sul disco non è stato toccato. Puoi riprovare.
+What was on the disk wasn't touched. You can try again.
+
+Il disco {} è stato scritto in parte: quello che conteneva non c'è più e così com'è non parte. Puoi riprovare.
+The disk {} was partly written: what it held is gone and as it is it won't start. You can try again.
+
+Sul disco non è stato scritto niente: è com'era prima.
+Nothing was written to the disk: it's as it was before.
+
+Cancella e installa
+Erase and Install
+
+Avanti
+Next
+
+Prova senza installare
+Try Without Installing
+
+Continua a provare
+Keep Trying
+
+Preparo il disco
+Preparing the disk
+
+Copio il sistema
+Copying the system
+
+Copio le applicazioni
+Copying the applications
+
+Verifico la copia
+Verifying the copy
+
+Ultimi ritocchi
+Finishing touches
+
+{}: non riesco a leggere il settore {} (errore {})
+{}: can't read sector {} (error {})
+
+{}: non riesco a scrivere il settore {} (errore {})
+{}: can't write sector {} (error {})
+
+{}: il disco non conferma la scrittura (errore {})
+{}: the disk doesn't confirm the write (error {})
+
+è vuoto
+is empty
+
+contiene dati che justOS non riconosce
+holds data justOS doesn't recognize
+
+Windows (cifrato con BitLocker)
+Windows (encrypted with BitLocker)
+
+dati di justOS («{}»)
+justOS data (“{}”)
+
+dati che justOS non riconosce
+data justOS doesn't recognize
+
+contiene solo una partizione di avvio
+holds only a boot partition
+
+protetto da scrittura
+write-protected
+
+settori da {} byte: per ora justOS va solo su dischi con settori da 512 byte
+{}-byte sectors: for now justOS only goes on disks with 512-byte sectors
+
+justOS userà i primi 2,2 TB dei {} del disco
+justOS will use the first 2.2 TB of the disk's {}
+
+Disco senza nome
+Unnamed disk
+
+l'immagine del sistema non ha un'intestazione valida
+the system image has no valid header
+
+l'immagine del sistema è danneggiata
+the system image is damaged
+
+manca {}, che serve all'avvio sicuro
+{} is missing, which Secure Boot needs
+
+i caricatori del disco di avvio non sono validi
+the boot disk's loaders aren't valid
+
+il disco di avvio non ha il caricatore BIOS di justOS
+the boot disk doesn't have the justOS BIOS loader
+
+la partizione di avvio finisce prima
+the boot partition ends early
+
+manca {}/{}: questa copia di justOS non sa installarsi
+{}/{} is missing: this copy of justOS can't install itself
+
+{}: i caricatori non sono validi
+{}: the loaders aren't valid
+
+il caricatore UEFI non è valido
+the UEFI loader isn't valid
+
+un'installazione è già in corso
+an installation is already running
+
+{} non è un disco su cui installare justOS (il disco del sistema in uso non lo è mai)
+{} isn't a disk to install justOS on (the disk of the running system never is)
+
+{} non si può usare: {}
+{} can't be used: {}
+
+{}: il disco è troppo piccolo: servono almeno {}
+{}: the disk is too small: at least {} is needed
+
+la partizione di avvio non ha posto
+the boot partition has no room
+
+non riesco a staccare il volume {}: dal disco: {}
+can't detach volume {}: from the disk: {}
+
+inizio del disco
+start of the disk
+
+il disco è troppo piccolo
+the disk is too small
+
+partizione di avvio
+boot partition
+
+controllo della partizione di avvio
+checking the boot partition
+
+il caricatore BIOS riletto non corrisponde: il disco ha problemi
+the BIOS loader read back doesn't match: the disk has problems
+
+volume di sistema
+system volume
+
+il volume scritto non si rilegge
+the written volume can't be read back
+
+{}: riletto non è una cartella
+{}: read back, it isn't a folder
+
+{}: il collegamento riletto non corrisponde
+{}: the link read back doesn't match
+
+{}: il file riletto dal disco non corrisponde: il disco ha problemi
+{}: the file read back from the disk doesn't match: the disk has problems
+
+controllo del volume
+checking the volume
+
+il controllo del volume scritto ha trovato {} problemi
+checking the written volume found {} problems
+
+non riesco ad avviare l'installazione
+can't start the installation
+
+il disco di avvio non ha la partizione EFI
+the boot disk has no EFI partition
+
+la partizione EFI esce dal disco
+the EFI partition extends past the disk
+
+nella partizione EFI manca {}
+{} is missing from the EFI partition
+
+{} non è valido
+{} isn't valid
+
+la tabella delle partizioni (GPT) del disco non è integra: non la tocco
+the disk's partition table (GPT) isn't intact: I won't touch it
+
+la copia di riserva della GPT non corrisponde: sistemala prima con Windows (o con un programma per le partizioni)
+the GPT backup copy doesn't match: fix it first with Windows (or a partitioning program)
+
+la GPT riletta non corrisponde: il disco ha problemi
+the GPT read back doesn't match: the disk has problems
+
+il disco è protetto da scrittura
+the disk is write-protected
+
+il disco ha settori da {} byte
+the disk has {}-byte sectors
+
+il disco non ha una partizione EFI: Windows non vi è installato in modalità UEFI
+the disk has no EFI partition: Windows isn't installed on it in UEFI mode
+
+sul disco non c'è spazio libero: fanne in Windows, riducendo C: con Gestione disco
+there's no free space on the disk: make some in Windows, shrinking C: with Disk Management
+
+lo spazio libero sul disco è {}, ne servono almeno {}: fanne di più in Windows, riducendo C: con Gestione disco
+the disk has {} free, at least {} is needed: make more in Windows, shrinking C: with Disk Management
+
+{} non è un disco su cui installare justOS
+{} isn't a disk to install justOS on
+
+il codice di conferma per {} non è {}: il disco è cambiato o il codice è sbagliato
+the confirmation code for {} isn't {}: the disk has changed or the code is wrong
+
+per installare accanto a Windows justOS deve essere avviato in modalità UEFI (con il caricatore UEFI, che dà accesso alle voci di avvio del firmware)
+to install next to Windows, justOS must be started in UEFI mode (with the UEFI loader, which gives access to the firmware's boot entries)
+
+la partizione EFI è sparita
+the EFI partition has disappeared
+
+la partizione EFI supera il limite LBA a 32 bit
+the EFI partition is past the 32-bit LBA limit
+
+{}: la partizione EFI ha {} liberi, ne servono circa {}
+{}: the EFI partition has {} free, about {} is needed
+
+la GPT del disco non ha più posti per una partizione
+the disk's GPT has no more room for a partition
+
+lo spazio libero esce dal disco
+the free space extends past the disk
+
+controllo della partizione EFI
+checking the EFI partition
+
+{} non si ritrova nella partizione EFI
+{} isn't found again in the EFI partition
+
+{}: la dimensione riletta non corrisponde
+{}: the size read back doesn't match
+
+il caricatore UEFI riletto non corrisponde: il disco ha problemi
+the UEFI loader read back doesn't match: the disk has problems
+
+{} riletto non corrisponde: il disco ha problemi
+{} read back doesn't match: the disk has problems
+
+i caricatori BIOS riletti non corrispondono
+the BIOS loaders read back don't match
+
+BOOT.CTL riletto non corrisponde
+BOOT.CTL read back doesn't match
+
+uno slot di sistema riletto non corrisponde: il disco ha problemi
+a system slot read back doesn't match: the disk has problems
+
+tabella delle partizioni
+partition table
+
+l'MBR riletto non corrisponde: il disco ha problemi
+the MBR read back doesn't match: the disk has problems
+
+voce di avvio
+boot entry
+
+justOS è installato, ma il firmware non ha accettato la voce di avvio ({}): avvialo dal menu di avvio del computer scegliendo il file {}
+justOS is installed, but the firmware didn't accept the boot entry ({}): start it from the computer's boot menu by choosing the file {}
+
+il disco «{}» è stato scollegato durante l'installazione
+the disk “{}” was disconnected during the installation
+
+{}: non è un nome 8.3
+{}: not an 8.3 name
+
+la partizione di avvio è piena
+the boot partition is full
+
+una partizione di avvio di {} MiB non può essere FAT16
+a {} MiB boot partition can't be FAT16
+
+troppi file nella partizione di avvio
+too many files in the boot partition
+
+la partizione di avvio non è FAT
+the boot partition isn't FAT
+
+la partizione di avvio non è FAT16
+the boot partition isn't FAT16
+
+la FAT della partizione di avvio gira in tondo
+the boot partition's FAT loops
+
+la FAT della partizione di avvio è danneggiata
+the boot partition's FAT is damaged
+
+un file della partizione di avvio ha meno dati della sua dimensione
+a file in the boot partition has less data than its size
+
+{} non c'è nella partizione di avvio
+{} isn't in the boot partition
+
+{} è una cartella
+{} is a folder
+
+{}: non è un nome breve FAT
+{}: not a FAT short name
+
+la partizione EFI non è FAT32
+the EFI partition isn't FAT32
+
+la partizione EFI ha settori da {} byte
+the EFI partition has {}-byte sectors
+
+la partizione EFI ha un settore di avvio non valido
+the EFI partition has an invalid boot sector
+
+la partizione EFI ha una catena di cluster che gira in tondo
+the EFI partition has a cluster chain that loops
+
+nella partizione EFI non c'è abbastanza spazio libero di seguito
+the EFI partition doesn't have enough contiguous free space
+
+{} c'è già nella partizione EFI, ma non è una cartella
+{} is already in the EFI partition, but it isn't a folder
+
+{} c'è già nella partizione EFI
+{} is already in the EFI partition
+
+la partizione EFI ha cartelle troppo annidate
+the EFI partition has folders nested too deep
+
+
+# System updates
+
+{}: errore del disco ({})
+{}: disk error ({})
+
+non c'è il volume di sistema
+there's no system volume
+
+il disco di sistema non c'è
+the system disk is missing
+
+il disco di sistema non ha settori da 512 byte
+the system disk doesn't have 512-byte sectors
+
+il disco di sistema non ha gli slot di justOS
+the system disk doesn't have the justOS slots
+
+BOOT.CTL è danneggiato
+BOOT.CTL is damaged
+
+BOOT.CTL non corrisponde al disco
+BOOT.CTL doesn't match the disk
+
+questo sistema non è partito da uno slot
+this system didn't start from a slot
+
+lo slot in uso non ha un'intestazione valida
+the slot in use has no valid header
+
+lo slot in uso è più grande del suo spazio
+the slot in use is bigger than its space
+
+lo slot in uso è danneggiato sul disco
+the slot in use is damaged on the disk
+
+sto già cambiando gli slot di sistema
+already changing the system slots
+
+questo sistema non è partito da uno slot (un CD, o un disco senza slot)
+this system didn't start from a slot (a CD, or a disk without slots)
+
+questa versione è ancora in prova: riprova tra qualche secondo
+this version is still on trial: try again in a few seconds
+
+non è un'immagine di sistema di justOS
+not a justOS system image
+
+l'immagine di sistema è troncata
+the system image is truncated
+
+l'immagine di sistema è danneggiata
+the system image is damaged
+
+l'immagine ({}) non entra nello slot ({})
+the image ({}) doesn't fit in the slot ({})
+
+lo slot riletto dal disco non corrisponde: il disco ha problemi
+the slot read back from the disk doesn't match: the disk has problems
+
+l'intestazione dello slot non si rilegge
+the slot header can't be read back
+
+non c'è nessun cambio in attesa
+there's no pending change
+
+questa versione è ancora in prova: se non funziona, justOS torna indietro da solo
+this version is still on trial: if it doesn't work, justOS goes back by itself
+
+nell'altro slot non c'è una versione che ha funzionato
+the other slot has no version that worked
+
+La nuova versione non è partita: justOS è tornato alla {}.
+The new version didn't start: justOS went back to {}.
+
+
+# Setup
+
+Scegli la tastiera
+Choose your keyboard
+
+Potrai cambiarla dopo nelle Impostazioni.
+You can change it later in Settings.
+
+justOS cerca da solo la rete.
+justOS looks for the network by itself.
+
+Il tuo account
+Your account
+
+Il nome compare sulla scrivania. La password è facoltativa.
+The name appears on the desktop. The password is optional.
+
+Così il computer si chiama in casa e in rete.
+What the computer is called at home and on the network.
+
+Controlla che l'orologio sia giusto.
+Check that the clock is right.
+
+Privacy e aggiornamenti
+Privacy and updates
+
+Decidi che cosa può fare da solo.
+Decide what it can do by itself.
+
+Tema, dimensioni, barra e sfondo: si cambiano anche dopo.
+Theme, size, bar and wallpaper: you can change them later too.
+
+Abbina il telefono: file, notifiche e chiamate sul computer.
+Pair your phone: files, notifications and calls on the computer.
+
+Scegli i profili
+Choose profiles
+
+Anche più d'uno: i programmi si installano da soli.
+More than one is fine: the programs install by themselves.
+
+Aggiornamenti automatici
+Automatic updates
+
+Le app si aggiornano da sole, senza chiederti ogni volta.
+Apps update by themselves, without asking you every time.
+
+Un breve suono quando appare la scrivania.
+A short sound when the desktop appears.
+
+Widget sulla scrivania
+Desktop widgets
+
+Saluto, calendario e sistema; li sistemi dal menu della scrivania.
+Greeting, calendar and system; arrange them from the desktop menu.
+
+Password debole: più lunga è meglio
+Weak password: longer is better
+
+Password discreta
+Fair password
+
+Password buona
+Good password
+
+Nessuna risposta: il cavo è collegato?
+No answer: is the cable plugged in?
+
+Cerco la rete…
+Looking for the network…
+
+Iniziamo
+Let's Begin
+
+Inizia
+Start
+
+Continua senza rete
+Continue Without Network
+
+Salta
+Skip
+
+Prepariamo il computer in pochi passi.
+Let's set up the computer in a few steps.
+
+Ci vuole meno di un minuto.
+It takes less than a minute.
+
+Layout italiano
+Italian layout
+
+Prova a scrivere qui
+Try typing here
+
+Scrivi qualcosa
+Type something
+
+Ripeti la password
+Repeat the password
+
+Senza password: chiunque può aprire il computer.
+Without a password: anyone can open the computer.
+
+Le password non coincidono.
+The passwords don't match.
+
+Lettere senza accenti, cifre e trattini. Lo vedono il router, gli altri computer e i programmi Linux.
+Letters without accents, digits and hyphens. The router, other computers and Linux programs see it.
+
+Anno
+Year
+
+Ore
+Hours
+
+Minuti
+Minutes
+
+justOS non ha ancora i fusi orari: l'orologio del computer è l'ora locale. Se è sbagliato, correggilo con + e -.
+justOS doesn't have time zones yet: the computer's clock is local time. If it's wrong, fix it with + and -.
+
+Le app del Negozio vedono solo la propria cartella: ti chiedono il permesso quando serve altro (Impostazioni, Privacy).
+Store apps see only their own folder: they ask your permission when they need more (Settings, Privacy).
+
+Tutto pronto, {}!
+All set, {}!
+
+Dispositivo
+Device
+
+Impostata
+Set
+
+Nessuna rete
+No network
+
+Telefono
+Phone
+
+Non abbinato
+Not paired
+
+Profili
+Profiles
+
+Normali
+Normal
+
+Resta in basso; le finestre si fermano sopra di lei.
+Stays at the bottom; windows stop above it.
+
+Si fa da parte sotto una finestra: torna col puntatore in basso.
+Moves aside under a window: comes back with the pointer at the bottom.
+
+Il telefono cerca il computer nella rete di casa: collega il cavo, poi torna qui.
+The phone looks for the computer on the home network: plug in the cable, then come back here.
+
+Scrivi questo codice su «{}»
+Enter this code on “{}”
+
+Così il telefono sa che è proprio questo computer.
+So the phone knows it's really this computer.
+
+File, notifiche e chiamate del telefono arrivano qui.
+The phone's files, notifications and calls arrive here.
+
+Apri JustOS Link sul telefono
+Open JustOS Link on your phone
+
+Tocca «{}» nell'elenco dei computer: qui compare un codice.
+Tap “{}” in the list of computers: a code appears here.
+
+Puoi farlo anche dopo, dalle Impostazioni.
+You can also do it later, from Settings.
+
+Non trovo i profili sul disco: c'è solo il sistema di base.
+Can't find the profiles on the disk: there's only the base system.
+
+Sempre incluso
+Always included
+
+Niente da scaricare: è già tutto sul computer.
+Nothing to download: everything's already on the computer.
+
+1 programma si installerà da solo, in sottofondo.
+1 program will install by itself, in the background.
+
+{} programmi si installeranno da soli, in sottofondo.
+{} programs will install by themselves, in the background.
+
+{} Appena c'è la rete.
+{} As soon as there's a network.
+
+Manca il driver, oppure il computer non ne ha una.
+The driver is missing, or the computer doesn't have one.
+
+Nessuna connessione
+No connection
+
+Internet funziona
+Internet works
+
+Rete locale soltanto
+Local network only
+
+Il Wi-Fi non è ancora supportato: collega un cavo di rete.
+Wi-Fi isn't supported yet: plug in a network cable.
+
+Puoi continuare anche senza rete: la colleghi più tardi.
+You can continue without a network too: connect it later.
+
+Configurazione
+Setup
+
+Benvenuto
+Welcome
+
+Account
+Account
+
+Profilo
+Profile
+
+Scrivi il tuo nome.
+Enter your name.
+
+Le due password non sono uguali.
+The two passwords aren't the same.
+
+Dai un nome al computer.
+Give the computer a name.
+
+Profili pronti
+Profiles ready
+
+Un programma non si è installato
+One program didn't install
+
+{} programmi non si sono installati
+{} programs didn't install
+
+Installo {} di {}
+Installing {} of {}
+
+In attesa: {} di {}
+Waiting: {} of {}
+
+manca il segno =
+the = sign is missing
+
+order non è un numero
+order isn't a number
+
+nome di pacchetto non valido: {}
+invalid package name: {}
+
+id {} già usato
+id {} already used
+
+serve un solo profilo con required=yes
+exactly one profile with required=yes is needed
+
+
+# Network, Wi-Fi
+
+Ricerca della rete…
+Looking for the network…
+
+Verifica della password…
+Checking the password…
+
+nome di rete non valido
+invalid network name
+
+rete non trovata
+network not found
+
+serve la password
+a password is needed
+
+tipo di rete non supportato
+network type not supported
+
+rifiutato dal router (stato {})
+refused by the router (status {})
+
+il router non risponde
+the router isn't responding
+
+disconnesso dal router (motivo {})
+disconnected by the router (reason {})
+
+il certificato del server non è quello atteso
+the server certificate isn't the expected one
+
+il server di autenticazione non risponde come dovrebbe
+the authentication server doesn't respond as it should
+
+
+# Bluetooth
+
+un altro dispositivo audio è già collegato
+another audio device is already connected
+
+il dispositivo non riceve audio (A2DP)
+the device doesn't receive audio (A2DP)
+
+il dispositivo non apre lo stream audio
+the device doesn't open the audio stream
+
+il dispositivo non elenca i suoi stream (codice {})
+the device doesn't list its streams (code {})
+
+il dispositivo non apre lo stream (codice {})
+the device doesn't open the stream (code {})
+
+il controller non si collega (codice {})
+the controller doesn't connect (code {})
+
+il dispositivo non risponde: è acceso e vicino?
+the device isn't responding: is it on and nearby?
+
+collegamento non riuscito (codice {})
+connection failed (code {})
+
+chiave rifiutata: il dispositivo va associato di nuovo
+key refused: the device must be paired again
+
+associazione non riuscita (codice {})
+pairing failed (code {})
+
+il dispositivo si è scollegato
+the device disconnected
+
+cifratura non riuscita
+encryption failed
+
+il dispositivo non ha il servizio HID
+the device has no HID service
+
+manca la mappa dei report HID
+the HID report map is missing
+
+mappa dei report illeggibile (codice {})
+unreadable report map (code {})
+
+il dispositivo non manda input
+the device sends no input
+
+il dispositivo non apre il canale
+the device doesn't open the channel
+
+il dispositivo rifiuta il canale
+the device refuses the channel
+
+il dispositivo non configura il canale
+the device doesn't configure the channel
+
+configurazione del canale rifiutata
+channel configuration refused
+
+il controller non accetta la ricerca
+the controller doesn't accept the search
+
+Bluetooth è occupato con un'altra operazione
+Bluetooth is busy with another operation
+
+Bluetooth è spento
+Bluetooth is off
+
+indirizzo non valido
+invalid address
+
+dispositivo non trovato: cercalo prima
+device not found: search for it first
+
+dispositivo non associato
+device not paired
+
+il dispositivo non risponde
+the device isn't responding
+
+il dispositivo non vuole associarsi
+the device doesn't want to pair
+
+conferma non valida
+invalid confirmation
+
+il dispositivo non regge la sicurezza richiesta
+the device doesn't support the required security
+
+il dispositivo ha già troppe associazioni
+the device already has too many pairings
+
+i numeri non coincidono
+the numbers don't match
+
+la crittografia non funziona su questo sistema
+cryptography doesn't work on this system
+
+chiave pubblica non valida
+invalid public key
+
+verifica della chiave non riuscita
+key verification failed
+
+il dispositivo non dà una chiave
+the device doesn't give a key
+
+cifratura non riuscita (codice {})
+encryption failed (code {})
+
+nessuna chiave: il dispositivo va associato di nuovo
+no key: the device must be paired again
+
+
+# Same words in English (German differs)
+
+Password
+Password
+
+Router
+Router
+
+Monitor
+Monitor
+
+Privacy
+Privacy
+
+Emoji
+Emoji
+
+Bus
+Bus
+
+Audio
+Audio
+
+Thread
+Threads
+
+Shell
+Shell
+
+Link
+Link
+
+Scorciatoie da tastiera
+Keyboard Shortcuts
+
+
+# More texts
+
+richiesta sconosciuta
+unknown request
+
+scarico {}%
+downloading {}%
+
+{}: solo indirizzi http e https
+{}: only http and https addresses
+
+archivio sconosciuto
+unknown archive
+
+nessuno stream SBC libero sul dispositivo
+no free SBC stream on the device
+
+configurazione audio rifiutata (codice {})
+audio configuration refused (code {})
+
+collegamento audio perso
+audio connection lost
+
+Cuffie Bluetooth
+Bluetooth Headphones
+
+autenticazione rifiutata (codice {})
+authentication refused (code {})
+
+tempo scaduto
+timed out
+
+cifratura rifiutata (codice {})
+encryption refused (code {})
+
+collegamento perso
+connection lost
+
+tastiera e mouse
+keyboard and mouse
+
+cuffie o cassa
+headphones or speaker
+
+nessun adattatore Bluetooth
+no Bluetooth adapter
+
+risposta inattesa ({})
+unexpected answer ({})
+
+codice sbagliato
+wrong code
+
+associazione rifiutata (codice {})
+pairing refused (code {})
+
+chiave troppo corta
+key too short
+
+associazione annullata
+pairing cancelled
+
+cifratura: tempo scaduto
+encryption: timed out
+
+nessun telefono connesso
+no phone connected
+
+{} inviato
+{} sent
+
+{} ({} libera)
+{} ({} free)
+
+Batteria {}%{}
+Battery {}%{}
+
+, collegata
+, plugged in
+
+Attivo (UEFI Secure Boot)
+On (UEFI Secure Boot)
+
+justOS {}\nDispositivo: {}\n
+justOS {}\nDevice: {}\n
+
+senza driver
+without driver
+
+Versione {}
+Version {}
+
+Dispositivo: {}
+Device: {}
+
+ · sola lettura
+ · read-only
+
+{} dispositivi, 1 senza driver
+{} devices, 1 without driver
+
+{} dispositivi, {} senza driver
+{} devices, {} without driver
+
+Nessun driver: {}
+No driver: {}
+
+Driver: {}
+Driver: {}
+
+Controllo…
+Checking…
+
+Installa {}
+Install {}
+
+Scarico… {}%
+Downloading… {}%
+
+Installo… {}%
+Installing… {}%
+
+justOS {}, funzionante
+justOS {}, working
+
+Associare {}?
+Pair {}?
+
+I calcoli fatti compaiono qui:
+Your calculations appear here:
+
+Aggiungi (M+)
+Add (M+)
+
+Sottrai (M−)
+Subtract (M−)
+
+Richiama (MR)
+Recall (MR)
+
+Santo Stefano
+St. Stephen's Day
+
+{} alle {}
+{} at {}
+
+altri {}
+{} more
+
+stessa ora
+same time
+
+tra {} min
+in {} min
+
+tra {} h
+in {} h
+
+tra {} h {} min
+in {} h {} min
+
+Qui · {}
+Here · {}
+
+Posticipa ({} min)
+Snooze ({} min)
+
+Fermo · {} giri
+Stopped · {} laps
+
+I giri compaiono qui (L o Invio mentre corre).
+Laps appear here (L or Enter while running).
+
+Giro {}
+Lap {}
+
+Suona alle {}:{}
+Rings at {}:{}
+
+Scegli quanto e premi Avvia
+Choose how long and press Start
+
+Altro: 7:30, 90 o 1:15:00
+Other: 7:30, 90 or 1:15:00
+
+nessuna rete
+no network
+
+ · batteria {}%{}
+ · battery {}%{}
+
+{} (aggiornato)
+{} (updated)
+
+Configuro…
+Configuring…
+
+Leggo i pacchetti…
+Reading the packages…
+
+altri pacchetti
+other packages
+
+Memoria insufficiente.
+Not enough memory.
+
+Preparo…
+Preparing…
+
+Installare «{}»?
+Install “{}”?
+
+Versione {} · occupa {}
+Version {} · takes {}
+
+Rimovibile (USB)
+Removable (USB)
+
+{} · {} · {} · partizioni: {}
+{} · {} · {} · partitions: {}
+
+{}: espulso, puoi scollegarlo
+{}: ejected, you can unplug it
+
+Documento PDF
+PDF document
+
+Programma Windows
+Windows program
+
+Pacchetto Debian
+Debian package
+
+Invio apre · Spazio chiude
+Enter opens · Space closes
+
+Cerco…
+Searching…
+
+{} trovati…
+{} found…
+
+1 risultato
+1 result
+
+{} risultati
+{} results
+
+1 elemento
+1 item
+
+{} elementi
+{} items
+
+Installazione finita.
+Installation finished.
+
+{} app · {} programmi
+{} apps · {} programs
+
+{} app aperte · {} programmi · {} thread
+{} open apps · {} programs · {} threads
+
+1 disco
+1 disk
+
+{} dischi
+{} disks
+
+Terminare «{}»?
+End “{}”?
+
+1 minuto
+1 minute
+
+{} ore e {} minuti
+{} hours and {} minutes
+
+{} minuti
+{} minutes
+
+Nessun brano contiene «{}».
+No song contains “{}”.
+
+Ultimi 7 giorni
+Last 7 days
+
+Ultimi 30 giorni
+Last 30 days
+
+Nessuna nota contiene «{}».
+No note contains “{}”.
+
+Salvataggio…
+Saving…
+
+Eliminare «{}»?
+Delete “{}”?
+
+Salvato: {}
+Saved: {}
+
+ — modificato
+ — edited
+
+{} × {} pixel
+{} × {} pixels
+
+Aggiunta alle Preferite
+Added to Favorites
+
+Tolta dalle Preferite
+Removed from Favorites
+
+1 foto
+1 photo
+
+{} foto
+{} photos
+
+Immagine {}
+Image {}
+
+Indirizzo IP
+IP address
+
+Rete e Wi-Fi
+Network & Wi-Fi
+
+Nessuna scheda Wi-Fi trovata.
+No Wi-Fi adapter found.
+
+Connessa · {}
+Connected · {}
+
+{} · conosciuta
+{} · known
+
+Nessuna rete trovata.
+No networks found.
+
+Nessuna scheda audio trovata.
+No sound card found.
+
+Scarico justOS {}
+Downloading justOS {}
+
+Installo justOS {}
+Installing justOS {}
+
+Nessun adattatore Bluetooth trovato.
+No Bluetooth adapter found.
+
+Nessun dispositivo.
+No devices.
+
+Quelli associati e quelli trovati compaiono qui.
+Paired and discovered devices appear here.
+
+Nessuna app l'ha chiesto.
+No app has asked for it.
+
+Monitor {}
+Monitor {}
+
+Spengo…
+Turning off…
+
+Accendo…
+Turning on…
+
+Trovati {} dispositivi
+Found {} devices
+
+Associo…
+Pairing…
+
+Collego…
+Connecting…
+
+Scollego…
+Disconnecting…
+
+Dimentico…
+Forgetting…
+
+Nessuna impostazione trovata.
+No settings found.
+
+1 completato
+1 completed
+
+{} completati
+{} completed
+
+Tra 7 giorni
+In 7 days
+
+Processore, memoria, versione
+Processor, memory, version
+
+oggi alle {}:{}
+today at {}:{}
+
+{}/{} alle {}:{}
+{}/{} at {}:{}
+
+{} installata
+{} installed
+
+Ultimo controllo: {}
+Last checked: {}
+
+Versione {} (prima {})
+Version {} (before {})
+
+Scarico…
+Downloading…
+
+{} rimossa
+{} removed
+
+Ultima versione {}
+Latest version {}
+
+Vuoi installarla?
+Do you want to install it?
+
+justOS e justScript
+justOS and justScript
+
+Scrivi qui…
+Type here…
+
+Senza titolo.txt
+Untitled.txt
+
+1 sostituzione
+1 replacement
+
+{} sostituzioni
+{} replacements
+
+{} trovati
+{} found
+
+Riga {}, colonna {} · {} {} · {} {} · {} {}
+Line {}, column {} · {} {} · {} {} · {} {}
+
+Trova…
+Find…
+
+Sostituisci…
+Replace…
+
+{} — modificato
+{} — edited
+
+Immagine PNG
+PNG image
+
+Immagine JPEG
+JPEG image
+
+Immagine GIF
+GIF image
+
+Immagine QOI
+QOI image
+
+{} × {} pixel · 
+{} × {} pixels · 
+
+Task Manager (Ctrl+Maiusc+Esc)
+Task Manager (Ctrl+Shift+Esc)
+
+Cronologia appunti (Win+V)
+Clipboard history (Win+V)
+
+Programmi .exe
+.exe programs
+
+Dischi NTFS e chiavette
+NTFS disks and USB sticks
+
+sito web
+website
+
+memoria insufficiente
+not enough memory
+
+circa 1 minuto
+about 1 minute
+
+circa {} minuti
+about {} minutes
+
+1 elemento eliminato.
+1 item deleted.
+
+{} elementi eliminati.
+{} items deleted.
+
+Modifica i widget…
+Edit Widgets…
+
+Just+Sinistra, Destra
+Just+Left, Right
+
+Ingrandisci, ripristina
+Maximize, restore
+
+Negozio…
+Store…
+
+Desktop e finestre (F3)
+Desktops and Windows (F3)
+
+Riavvia…
+Restart…
+
+Spegni…
+Shut Down…
+
+{} righe
+{} lines
+
+Invio incolla · Canc toglie
+Enter pastes · Del removes
+
+{} copiato negli appunti.
+{} copied to the clipboard.
+
+1 app
+1 app
+
+{} app
+{} apps
+
+1 notifica · {}
+1 notification · {}
+
+{} notifiche · {}
+{} notifications · {}
+
+PIN errato
+Wrong PIN
+
+1 notifica
+1 notification
+
+{} notifiche
+{} notifications
+
+I miei dispositivi
+My devices
+
+Nessun adattatore Wi-Fi
+No Wi-Fi adapter
+
+Nessun adattatore Bluetooth
+No Bluetooth adapter
+
+Aggiorno i programmi Windows
+Updating Windows programs
+
+Preparo i programmi Windows
+Preparing Windows programs
+
+«{}» e altri {}
+“{}” and {} more
+
+Puoi riprovare ({})
+You can try again ({})
+
+Annullo…
+Cancelling…
+
+Ultimi ritocchi…
+Finishing touches…
+
+{} rimasti
+{} left
+
+Verso {}
+To {}
+
+Sveglia · {}
+Alarm · {}
+
+Posticipa (9 min)
+Snooze (9 min)
+
+Chiavetta · {}
+USB stick · {}
+
+1 aggiornamento
+1 update
+
+{} aggiornamenti
+{} updates
+
+Liberi {}
+{} free
+
+{} espulsa
+{} ejected
+
+Ora puoi scollegarla.
+You can unplug it now.
+
+Rete {}
+Network {}
+
+{} liberi
+{} free
+
+Altre {}
+{} more
+
+I prossimi eventi
+Upcoming events
+
+dalla chiavetta USB
+from the USB stick
+
+dalla chiavetta
+from the USB stick
+
+dalla scheda
+from the card
+
+nessuna partizione
+no partitions
+
+1 partizione
+1 partition
+
+{} partizioni
+{} partitions
+
+Mancano circa {} minuti
+About {} minutes left
+
+scheda SD
+SD card
+
+Installa justOS sul computer
+Install justOS on the computer
+
+{} · {} · {} liberi
+{} · {} · {} free
+
+Installare accanto?
+Install alongside?
+
+Installo justOS
+Installing justOS
+
+Installa justOS
+Install justOS
+
+Rete cablata {}
+Wired network {}
+
+Rete cablata · {}
+Wired network · {}
+
+Connesso · indirizzo {} (DHCP)
+Connected · address {} (DHCP)
+
+Lingua: Italiano
+Language: Italian
+
+Password (facoltativa)
+Password (optional)
+
+Sfondo · {}
+Wallpaper · {}
+
+Controllo Internet…
+Checking the Internet…
+
+partizione EFI
+EFI partition
+
+{}: percorso vuoto
+{}: empty path
+
+swap Linux
+Linux swap
+
+dati ({} «{}»)
+data ({} “{}”)
+
+dati ({})
+data ({})
+
+contiene {}
+contains {}
+
+contiene {} e {}
+contains {} and {}
+
+troppo piccolo: servono almeno {}
+too small: at least {} is needed
+
+caricatore BIOS
+BIOS loader
+
+Connessione…
+Connecting…
+
+atteso {}
+expected {}
+
+inviarti notifiche
+send you notifications
+
+Disco {}:
+Disk {}:
+
+GitHub ha risposto {}
+GitHub answered {}
+
+riga {}: {}
+line {}: {}
+
+{} senza valore
+{} without a value
+
+{} ripetuto
+{} repeated
+
+order ripetuto
+order repeated
+
+required ripetuto
+required repeated
+
+funzione sconosciuta: {}
+unknown function: {}
+
+chiave sconosciuta: {}
+unknown key: {}
+
+manca {}
+{} is missing
+
+password errata
+wrong password
+
+segnale perso
+signal lost
+
+Lingua
+Language
+
+Menu, finestre e app di justOS
+justOS menus, windows and apps
+
+Lingua cambiata
+Language changed
+
+\nDischi:\n
+\nDisks:\n
+
+\nDispositivi:\n
+\nDevices:\n
+
+Chiedo a GitHub l'ultima versione.
+Asking GitHub for the latest version.
+
+Torna a Privacy
+Back to Privacy
+
+Programmi Linux e Windows dai progetti open source
+Linux and Windows programs from open-source projects
+
+Just+Spazio
+Just+Space
+
+Ctrl+Maiusc+Esc
+Ctrl+Shift+Esc
+
+Just+Maiusc+S
+Just+Shift+S
+
+Maiusc+
+Shift+
+
+{} byte
+{} bytes
+
+required vale yes o no
+required is yes or no
+
+Salvata in Immagini › Rullino
+Saved in Pictures › Camera Roll
+
+In corso · {} giri
+Running · {} laps
+
+ in carica
+ charging
+
+Metti immagini (PNG, JPEG, GIF, QOI) in Immagini, Scrivania o Scaricati.
+Put images (PNG, JPEG, GIF, QOI) in Pictures, Desktop or Downloads.
+
+In rete: {}
+On the network: {}
+
+Salvata in Musica › Registrazioni
+Saved in Music › Recordings
+
+Installazione in corso…
+Installing…
+
+Riavvia in Windows
+Restart into Windows
+
+1 in pausa
+1 paused
+
+In pausa · {}
+Paused · {}
+
+in carica
+charging
+
+Benvenuto in justOS
+Welcome to justOS
+
+Nome in rete: {}
+Network name: {}
+
+connessa
+connected
+
+assente
+none
+
+Layout tedesco
+German layout
+
+
+# JustShare
+
+Condividi
+Share
+
+In attesa…
+Waiting…
+
+Da accettare
+To accept
+
+Invio…
+Sending…
+
+Inviato
+Sent
+
+Ricevuto
+Received
+
+Rifiutato
+Declined
+
+Nessuna rete: collegati a una rete per condividere
+No network: connect to a network to share
+
+Visibile come
+Visible as
+
+Nascosto: gli altri non vedono questo computer
+Hidden: others can't see this computer
+
+Scegli un file, poi un dispositivo. O il contrario.
+Choose a file, then a device. Or the other way round.
+
+Scegli file
+Choose file
+
+{} file pronti da inviare
+{} files ready to send
+
+Cerco dispositivi vicini… Apri JustShare sul telefono o su un altro computer con justOS, sulla stessa rete.
+Looking for devices nearby… Open JustShare on your phone or on another computer with justOS, on the same network.
+
+Computer
+Computer
+
+Testo
+Text
+
+Codice {} {}
+Code {} {}
+
+JustShare per Android e per il browser: share.justapps.it
+JustShare for Android and the browser: share.justapps.it
+
+vuole condividere un testo
+wants to share a text
+
+vuole condividere un file
+wants to share a file
+
+vuole condividere {} file
+wants to share {} files
+
+e altri {}
+and {} more
+
+Accetta solo se l'altro dispositivo mostra lo stesso codice. I file vanno in Scaricati.
+Accept only if the other device shows the same code. Files go to Downloads.
+
+Rifiuta
+Decline
+
+Accetta
+Accept
+
+VICINI
+NEARBY
+
+TRASFERIMENTI
+TRANSFERS
+
+{} vuole inviarti {}
+{} wants to send you {}
+
+{} da {} è in Scaricati
+{} from {} is in Downloads
+
+{} file da {} sono in Scaricati
+{} files from {} are in Downloads
+
+Testo da {} copiato negli appunti
+Text from {} copied to the clipboard
+
+annullato
+cancelled
+
+interrotto
+interrupted
+
+non raggiungibile
+unreachable
+
+Cambia
+Change
+
+Per riavere Firefox: deb get firefox-esr nel Terminale
+To get Firefox back: deb get firefox-esr in the Terminal
+
+Ricevuto {} in Scaricati
+Received {} in Downloads

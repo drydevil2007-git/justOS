@@ -112,6 +112,11 @@ pub struct Source {
     pub uri: String,
     pub suite: String,
     pub components: Vec<String>,
+    /// The keyring its signature is checked with alone (`signed-by=` or
+    /// `Signed-By:`, a file's path): a repository added by a package
+    /// (Google Chrome's) is trusted with its own key, and only for itself.
+    /// None: the system's keys.
+    pub signed_by: Option<String>,
 }
 
 impl Source {
@@ -134,14 +139,17 @@ pub fn sources_list(text: &str) -> Vec<Source> {
         let line = line.split('#').next().unwrap_or("").trim();
         let Some(rest) = line.strip_prefix("deb ").or_else(|| line.strip_prefix("deb\t")) else { continue };
         let mut rest = rest.trim_start();
-        if rest.starts_with('[') {
-            rest = rest.split_once(']').map_or("", |(_, r)| r.trim_start());
+        let mut signed_by = None;
+        if let Some(opts) = rest.strip_prefix('[') {
+            let (o, r) = opts.split_once(']').unwrap_or(("", ""));
+            signed_by = o.split_whitespace().find_map(|kv| kv.strip_prefix("signed-by=")).map(String::from);
+            rest = r.trim_start();
         }
         let mut w = rest.split_whitespace();
         let (Some(uri), Some(suite)) = (w.next(), w.next()) else { continue };
         let components: Vec<String> = w.map(String::from).collect();
         if !components.is_empty() {
-            out.push(Source { uri: String::from(uri), suite: String::from(suite), components });
+            out.push(Source { uri: String::from(uri), suite: String::from(suite), components, signed_by });
         }
     }
     out
@@ -157,9 +165,11 @@ pub fn sources_deb822(text: &str) -> Vec<Source> {
             continue;
         }
         let components: Vec<String> = get("Components").split_whitespace().map(String::from).collect();
+        // A path; a key written out in the field itself is not read.
+        let signed_by = Some(get("Signed-By")).filter(|k| k.starts_with('/') && !k.contains('\n')).map(|k| String::from(k.trim()));
         for uri in get("URIs").split_whitespace() {
             for suite in get("Suites").split_whitespace() {
-                out.push(Source { uri: String::from(uri), suite: String::from(suite), components: components.clone() });
+                out.push(Source { uri: String::from(uri), suite: String::from(suite), components: components.clone(), signed_by: signed_by.clone() });
             }
         }
     }

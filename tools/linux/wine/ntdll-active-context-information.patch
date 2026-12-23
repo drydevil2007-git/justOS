@@ -1,0 +1,30 @@
+--- a/dlls/ntdll/actctx.c
++++ b/dlls/ntdll/actctx.c
+@@ -5931,6 +5931,16 @@
+     return STATUS_SUCCESS;
+ }
+ 
++/******************************************************************
++ *              RtlQueryInformationActiveActivationContext (NTDLL.@)
++ */
++NTSTATUS WINAPI RtlQueryInformationActiveActivationContext( ULONG class, PVOID buffer,
++                                                            SIZE_T buffer_size, SIZE_T *return_length )
++{
++    return RtlQueryInformationActivationContext( QUERY_ACTCTX_FLAG_USE_ACTIVE_ACTCTX, NULL, NULL,
++                                                 class, buffer, buffer_size, return_length );
++}
++
+ /***********************************************************************
+  *		RtlFindActivationContextSectionString (NTDLL.@)
+  *
+--- a/dlls/ntdll/ntdll.spec
++++ b/dlls/ntdll/ntdll.spec
+@@ -950,7 +950,7 @@
+ @ stdcall RtlQueryHeapInformation(long long ptr long ptr)
+ @ stdcall RtlQueryInformationAcl(ptr ptr long long)
+ @ stdcall RtlQueryInformationActivationContext(long long ptr long ptr long ptr)
+-@ stub RtlQueryInformationActiveActivationContext
++@ stdcall RtlQueryInformationActiveActivationContext(long ptr long ptr)
+ @ stub RtlQueryInterfaceMemoryStream
+ @ stdcall RtlQueryPackageIdentity(long ptr ptr ptr ptr ptr)
+ @ stdcall RtlQueryPerformanceCounter(ptr)

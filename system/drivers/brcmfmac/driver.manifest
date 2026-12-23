@@ -1,0 +1,21 @@
+# Broadcom and Cypress FullMAC Wi-Fi cards on PCIe (firmware from
+# system/firmware/brcm). Not yet tried on a card. See README.md.
+name        = brcmfmac
+version     = 0.2.0
+class       = network
+description = Broadcom Wi-Fi card (BCM43602, BCM4350, BCM4356, BCM4366, ...)
+author      = justOS
+match       = pci 14e4:43a3
+match       = pci 14e4:43ec
+match       = pci 14e4:43d3
+match       = pci 14e4:43d9
+match       = pci 14e4:43e9
+match       = pci 14e4:aa31
+match       = pci 14e4:43ba
+match       = pci 14e4:43bb
+match       = pci 14e4:43bc
+match       = pci 14e4:aa52
+match       = pci 14e4:43c3
+match       = pci 14e4:43c4
+match       = pci 14e4:43c5
+match       = pci 14e4:440d

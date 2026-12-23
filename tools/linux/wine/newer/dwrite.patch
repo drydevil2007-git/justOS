@@ -1,0 +1,130 @@
+Wine 11.23's DirectWrite in Wine 10.0: the system fonts are also the files
+in %windir%\fonts that the registry does not name, and the newer interfaces
+are declared the way Wine 10.0's widl reads them.
+
+DirectWrite takes its fonts from the registry's list alone, which names only
+the fonts Wine installs; justOS copies its own (DejaVu, Liberation, Carlito,
+Caladea, its interface typeface) into the folder. Chromium (Electron: Visual
+Studio Code, Discord, Steam) found no family at all and recursed on the
+system font until the stack overflowed.
+
+--- a/dlls/dwrite/main.c	2026-12-21 21:51:54.932300523 +0000
++++ b/dlls/dwrite/main.c	2026-12-21 21:51:54.933892399 +0000
+@@ -1635,6 +1635,35 @@
+         index++;
+     }
+ 
++    /* justOS: the files in %windir%\\fonts, too, that the registry does not
++     * name (those it does come twice, and are skipped later). */
++    {
++        WCHAR folder[MAX_PATH], *path;
++        WIN32_FIND_DATAW data;
++        HANDLE find;
++
++        GetWindowsDirectoryW(folder, ARRAY_SIZE(folder) - 9);
++        wcscat(folder, L"\\fonts\\*");
++        if ((find = FindFirstFileW(folder, &data)) != INVALID_HANDLE_VALUE)
++        {
++            folder[wcslen(folder) - 1] = 0;
++            do
++            {
++                const WCHAR *ext = wcsrchr(data.cFileName, '.');
++
++                if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
++                if (!ext || (wcsicmp(ext, L".ttf") && wcsicmp(ext, L".otf") && wcsicmp(ext, L".ttc")
++                        && wcsicmp(ext, L".otc"))) continue;
++                if (!dwrite_array_reserve((void **)&paths, &capacity, count + 1, sizeof(*paths))) break;
++                if (!(path = malloc((wcslen(folder) + wcslen(data.cFileName) + 1) * sizeof(*path)))) break;
++                wcscpy(path, folder);
++                wcscat(path, data.cFileName);
++                paths[count++] = path;
++            } while (FindNextFileW(find, &data));
++            FindClose(find);
++        }
++    }
++
+     free(value);
+     free(name);
+ 
+--- a/dlls/dwrite/opentype.c	2026-12-21 21:51:54.935600337 +0000
++++ b/dlls/dwrite/opentype.c	2026-12-21 21:51:54.937173250 +0000
+@@ -26,6 +26,9 @@
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(dwrite);
+ 
++/* Not in Wine 10.0's intrin.h. */
++#define __popcnt __builtin_popcount
++
+ #define MS_HEAD_TAG DWRITE_MAKE_OPENTYPE_TAG('h','e','a','d')
+ #define MS_HHEA_TAG DWRITE_MAKE_OPENTYPE_TAG('h','h','e','a')
+ #define MS_OTTO_TAG DWRITE_MAKE_OPENTYPE_TAG('O','T','T','O')
+--- a/include/dwrite_3.idl	2026-12-21 21:51:54.938748461 +0000
++++ b/include/dwrite_3.idl	2026-12-21 21:51:54.940218994 +0000
+@@ -1516,3 +1516,67 @@
+         [out] IDWriteFontCollection3 **collection
+     );
+ }
++
++[
++    local,
++    object,
++    uuid(ee0a7fb5-def4-4c23-a454-c9c7dc878398)
++]
++interface IDWriteFactory8 : IDWriteFactory7
++{
++    HRESULT TranslateColorGlyphRun(
++        [in] D2D1_POINT_2F origin,
++        [in] DWRITE_GLYPH_RUN const *glyph_run,
++        [in] DWRITE_GLYPH_RUN_DESCRIPTION const *glyph_run_desc,
++        [in] DWRITE_GLYPH_IMAGE_FORMATS image_formats,
++        [in] DWRITE_PAINT_FEATURE_LEVEL feature_level,
++        [in] DWRITE_MEASURING_MODE measuring_mode,
++        [in] DWRITE_MATRIX const *world_and_dpi_transform,
++        [in] UINT32 palette_index,
++        [out] IDWriteColorGlyphRunEnumerator1 **enumerator);
++}
++
++typedef struct DWRITE_BITMAP_DATA_BGRA32
++{
++    UINT32 width;
++    UINT32 height;
++    UINT32 *pixels;
++} DWRITE_BITMAP_DATA_BGRA32;
++
++[
++    local,
++    object,
++    uuid(c553a742-fc01-44da-a66e-b8b9ed6c3995)
++]
++interface IDWriteBitmapRenderTarget2 : IDWriteBitmapRenderTarget1
++{
++    HRESULT GetBitmapData([out] DWRITE_BITMAP_DATA_BGRA32 *bitmap_data);
++}
++
++[
++    local,
++    object,
++    uuid(aeec37db-c337-40f1-8e2a-9a41b167b238)
++]
++interface IDWriteBitmapRenderTarget3 : IDWriteBitmapRenderTarget2
++{
++    DWRITE_PAINT_FEATURE_LEVEL GetPaintFeatureLevel();
++    HRESULT DrawPaintGlyphRun(
++        [in] FLOAT origin_x,
++        [in] FLOAT origin_y,
++        [in] DWRITE_MEASURING_MODE measuring_mode,
++        [in] DWRITE_GLYPH_RUN const *run,
++        [in] DWRITE_GLYPH_IMAGE_FORMATS image_format,
++        [in] COLORREF text_color,
++        [in] UINT32 palette_index,
++        [out] RECT *black_box);
++    HRESULT DrawGlyphRunWithColorSupport(
++        [in] FLOAT origin_x,
++        [in] FLOAT origin_y,
++        [in] DWRITE_MEASURING_MODE measuring_mode,
++        [in] DWRITE_GLYPH_RUN const *run,
++        [in] IDWriteRenderingParams *params,
++        [in] COLORREF text_color,
++        [in] UINT32 palette_index,
++        [out] RECT *black_box);
++}

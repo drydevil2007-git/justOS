@@ -15,6 +15,8 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+/// The unit everything here counts in, also on a volume whose sectors are
+/// bigger: `open` turns its numbers into these.
 const SECTOR: usize = 512;
 const EOC: u32 = 0x0FFF_FFFF;
 const MASK: u32 = 0x0FFF_FFFF;
@@ -25,7 +27,7 @@ const ATTR_LONG_NAME: u8 = 0x0F;
 /// The most FAT read into memory.
 const FAT_MAX: u64 = 64 << 20;
 
-/// The volume's sectors, from its first.
+/// The volume in units of 512 bytes, from its first.
 pub trait Io {
     fn read(&mut self, lba: u64, buf: &mut [u8]) -> Result<(), String>;
     fn write(&mut self, lba: u64, buf: &[u8]) -> Result<(), String>;
@@ -94,19 +96,21 @@ impl<I: Io> Fat32<I> {
         let mut b = vec![0u8; SECTOR];
         io.read(0, &mut b)?;
         let bps = le16(&b, 11) as usize;
-        let spc = b[13] as u64;
-        let reserved = le16(&b, 14) as u64;
+        // Units in a sector of the volume.
+        let per = (bps / SECTOR) as u64;
+        let spc = b[13] as u64 * per;
+        let reserved = le16(&b, 14) as u64 * per;
         let fats = b[16] as u64;
         let root_entries = le16(&b, 17);
-        let total = if le16(&b, 19) != 0 { le16(&b, 19) as u64 } else { le32(&b, 32) as u64 };
+        let total = if le16(&b, 19) != 0 { le16(&b, 19) as u64 } else { le32(&b, 32) as u64 } * per;
         let fat16 = le16(&b, 22);
-        let fat_sectors = le32(&b, 36) as u64;
+        let fat_sectors = le32(&b, 36) as u64 * per;
         let root = le32(&b, 44);
-        let fsinfo = le16(&b, 48) as u64;
+        let fsinfo = le16(&b, 48) as u64 * per;
         if b[510] != 0x55 || b[511] != 0xAA || root_entries != 0 || fat16 != 0 || fat_sectors == 0 {
             return Err(String::from("la partizione EFI non è FAT32"));
         }
-        if bps != SECTOR {
+        if !(SECTOR..=4096).contains(&bps) || !bps.is_power_of_two() {
             return Err(format!("la partizione EFI ha settori da {bps} byte"));
         }
         if spc == 0 || !spc.is_power_of_two() || reserved == 0 || !(1..=2).contains(&fats) || total > sectors {
@@ -134,7 +138,7 @@ impl<I: Io> Fat32<I> {
             data_lba,
             clusters,
             root,
-            fsinfo: if fsinfo != 0 && fsinfo != 0xFFFF && fsinfo < reserved { fsinfo } else { 0 },
+            fsinfo: if fsinfo != 0 && fsinfo != 0xFFFF * per && fsinfo < reserved { fsinfo } else { 0 },
             fat,
             dirty: vec![false; fat_sectors as usize],
             sectors: BTreeMap::new(),

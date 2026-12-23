@@ -52,6 +52,21 @@ pub struct ConfigurationTable {
     pub vendor_table: *mut c_void,
 }
 
+/// The firmware's keyboard (`SystemTable::con_in`).
+#[repr(C)]
+pub struct TextInput {
+    pub reset: unsafe extern "efiapi" fn(*mut TextInput, bool) -> Status,
+    pub read_key_stroke: unsafe extern "efiapi" fn(*mut TextInput, *mut InputKey) -> Status,
+    pub wait_for_key: *mut c_void,
+}
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+pub struct InputKey {
+    pub scan_code: u16,
+    pub unicode_char: u16,
+}
+
 #[repr(C)]
 pub struct TextOutput {
     pub reset: unsafe extern "efiapi" fn(*mut TextOutput, bool) -> Status,

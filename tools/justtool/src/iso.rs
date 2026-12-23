@@ -188,9 +188,12 @@ impl Iso {
             h[1] = 0xEF;
             h[2..4].copy_from_slice(&1u16.to_le_bytes());
             c.extend_from_slice(&h);
-            // The count is in 512-byte units and only 16 bits wide; firmware
-            // reads the FAT image's own size for larger ones.
-            c.extend_from_slice(&entry(sector, (bytes / 512).min(0xFFFF) as u16));
+            // The count is in 512-byte units and only 16 bits wide. For a
+            // larger image the count is 1: EDK2 then takes the image to run
+            // to the end of the disc, where a clamped 0xFFFF would cut it to
+            // 32 MiB and fail every read past that.
+            let count = bytes / 512;
+            c.extend_from_slice(&entry(sector, if count > 0xFFFF { 1 } else { count as u16 }));
         }
         c
     }

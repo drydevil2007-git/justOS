@@ -1,0 +1,48 @@
+# Programs that draw text badly or stop: qBittorrent and KeePassXC with Qt
+# 6.11, WinMerge's menu. What DirectWrite and Qt say is printed.
+# download qbit.exe winget:qBittorrent.qBittorrent
+# download keepassxc.msi winget:KeePassXCTeam.KeePassXC
+# download winmerge.exe gh:WinMerge/winmerge:WinMerge-[0-9.]+-x64-Setup\.exe
+serial export WAYLAND_DISPLAY=
+serial export XDG_RUNTIME_DIR=
+serial export WINEDEBUG=-all
+serial cd sys:/usr/lib/wine
+serial ./wine64 wineboot --init
+wait 120
+serial export WAYLAND_DISPLAY=wayland-0
+serial export XDG_RUNTIME_DIR=/home/tmp
+serial export M=inst
+serial ./wine64 cmd /v:on /c "start /wait Z:\home\qbit.exe /S & echo !M!-qbit=!errorlevel!"
+until 600 inst-qbit=
+serial ./wine64 cmd /v:on /c "msiexec /i Z:\home\keepassxc.msi /qn & echo !M!-keepassxc=!errorlevel!"
+until 600 inst-keepassxc=
+serial ./wine64 cmd /v:on /c "start /wait Z:\home\winmerge.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART & echo !M!-winmerge=!errorlevel!"
+until 600 inst-winmerge=
+serial cd sys:/usr/bin
+serial export WINEDEBUG=err+all,fixme+all,warn+dwrite
+serial export QT_FORCE_STDERR_LOGGING=1
+serial export QT_LOGGING_RULES=qt.text.*=true;qt.qpa.fonts*=true
+serial ./sh -c "cd /usr/lib/wine && ./wine64 'C:\Program Files\qBittorrent\qbittorrent.exe' 2>/home/qbit.log" &
+wait 60
+shot qbit
+serial ./sh -c "cd /usr/lib/wine && ./wine64 taskkill /f /im qbittorrent.exe; grep -a -v -E 'winediag|init_peb' /home/qbit.log | sed 's/fixme/fxm/; s/^[0-9a-f]*://; s/0000[0-9A-Fa-f]*/P/g' | cut -c1-230 | sort | uniq -c | sort -rn | head -n 90; echo qbit-listed"
+until 60 qbit-listed
+serial export QT_QPA_PLATFORM=windows:fontengine=gdi
+serial ./sh -c "cd /usr/lib/wine && ./wine64 'C:\Program Files\qBittorrent\qbittorrent.exe' 2>/home/qbit2.log" &
+wait 50
+shot qbit-gdi
+serial ./sh -c "cd /usr/lib/wine && ./wine64 taskkill /f /im qbittorrent.exe"
+serial export QT_QPA_PLATFORM=windows
+wait 5
+serial ./sh -c "cd /usr/lib/wine && ./wine64 'C:\Program Files\KeePassXC\KeePassXC.exe' 2>/home/kp.log" &
+wait 60
+shot keepassxc
+serial ./sh -c "cd /usr/lib/wine && ./wine64 taskkill /f /im KeePassXC.exe; grep -a -v -E 'winediag|init_peb' /home/kp.log | sed 's/fixme/fxm/; s/^[0-9a-f]*://; s/0000[0-9A-Fa-f]*/P/g' | cut -c1-230 | sort | uniq -c | sort -rn | head -n 90; echo kp-listed"
+until 60 kp-listed
+serial ./sh -c "cd /usr/lib/wine && ./wine64 'C:\Program Files\WinMerge\WinMergeU.exe' 2>/home/wm.log" &
+wait 50
+shot winmerge
+serial ./sh -c "cd /usr/lib/wine && ./wine64 taskkill /f /im WinMergeU.exe; grep -a -v -E 'winediag|init_peb' /home/wm.log | sed 's/fixme/fxm/; s/^[0-9a-f]*://; s/0000[0-9A-Fa-f]*/P/g' | cut -c1-230 | sort | uniq -c | sort -rn | head -n 60; echo wm-listed"
+until 60 wm-listed
+serial shutdown
+wait 30

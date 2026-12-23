@@ -1,0 +1,666 @@
+--- a/dlls/shell32/shellole.c
++++ b/dlls/shell32/shellole.c
+@@ -87,6 +87,7 @@
+ 	{&CLSID_ShellImageDataFactory, ShellImageDataFactory_Constructor},
+ 	{&CLSID_FileOperation, IFileOperation_Constructor},
+ 	{&CLSID_ActiveDesktop, ActiveDesktop_Constructor},
++	{&CLSID_VirtualDesktopManager, VirtualDesktopManager_Constructor},
+ 	{NULL, NULL}
+ };
+ 
+--- a/dlls/shell32/shell32_classes.idl
++++ b/dlls/shell32/shell32_classes.idl
+@@ -194,3 +194,9 @@
+     threading(apartment),
+     uuid(9ac9fbe1-e0a2-4ad6-b4ee-e212013ea917)
+ ] coclass ShellItem { interface IShellItem2; }
++
++[
++    helpstring("Virtual Desktop Manager"),
++    threading(both),
++    uuid(aa509086-5ca9-4c25-8f95-589d3c07b48a)
++] coclass VirtualDesktopManager { interface IVirtualDesktopManager; }
+--- a/dlls/shell32/shell32_main.h
++++ b/dlls/shell32/shell32_main.h
+@@ -103,6 +103,7 @@
+ HRESULT WINAPI KnownFolderManager_Constructor(IUnknown *pUnkOuter, REFIID riid, LPVOID *ppv);
+ HRESULT WINAPI IFileOperation_Constructor(IUnknown *outer, REFIID riid, void **out);
+ HRESULT WINAPI ActiveDesktop_Constructor(IUnknown *outer, REFIID riid, void **out);
++HRESULT WINAPI VirtualDesktopManager_Constructor(IUnknown *outer, REFIID riid, void **out);
+ 
+ extern HRESULT CPanel_GetIconLocationW(LPCITEMIDLIST, LPWSTR, UINT, int*);
+ HRESULT WINAPI CPanel_ExtractIconA(LPITEMIDLIST pidl, LPCSTR pszFile, UINT nIconIndex, HICON *phiconLarge, HICON *phiconSmall, UINT nIconSize);
+--- a/dlls/shell32/Makefile.in
++++ b/dlls/shell32/Makefile.in
+@@ -6,6 +6,7 @@
+ 
+ SOURCES = \
+ 	appbar.c \
++	virtualdesktop.c \
+ 	assoc.c \
+ 	autocomplete.c \
+ 	brsfolder.c \
+--- /dev/null
++++ b/dlls/shell32/virtualdesktop.c
+@@ -0,0 +1,132 @@
++/*
++ * Virtual desktop manager
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++/* There is one desktop, and every window is on it. */
++
++#define COBJMACROS
++
++#include "wine/debug.h"
++
++#include "shell32_main.h"
++#include "shobjidl.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(shell);
++
++static const GUID desktop_id = {0x6a757374,0x4f53,0x4000,{0x80,0x00,0x00,0x00,0x00,0x00,0x00,0x01}};
++
++struct desktop_manager
++{
++    IVirtualDesktopManager IVirtualDesktopManager_iface;
++    LONG refcount;
++};
++
++static struct desktop_manager *impl_from_IVirtualDesktopManager(IVirtualDesktopManager *iface)
++{
++    return CONTAINING_RECORD(iface, struct desktop_manager, IVirtualDesktopManager_iface);
++}
++
++static HRESULT WINAPI desktop_manager_QueryInterface(IVirtualDesktopManager *iface, REFIID iid, void **out)
++{
++    TRACE("%p, %s, %p.\n", iface, debugstr_guid(iid), out);
++
++    if (IsEqualGUID(iid, &IID_IUnknown) || IsEqualGUID(iid, &IID_IVirtualDesktopManager))
++    {
++        IVirtualDesktopManager_AddRef(iface);
++        *out = iface;
++        return S_OK;
++    }
++
++    WARN("%s not implemented.\n", debugstr_guid(iid));
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG WINAPI desktop_manager_AddRef(IVirtualDesktopManager *iface)
++{
++    return InterlockedIncrement(&impl_from_IVirtualDesktopManager(iface)->refcount);
++}
++
++static ULONG WINAPI desktop_manager_Release(IVirtualDesktopManager *iface)
++{
++    struct desktop_manager *manager = impl_from_IVirtualDesktopManager(iface);
++    ULONG refcount = InterlockedDecrement(&manager->refcount);
++
++    if (!refcount) free(manager);
++    return refcount;
++}
++
++static HRESULT WINAPI desktop_manager_IsWindowOnCurrentVirtualDesktop(IVirtualDesktopManager *iface,
++        HWND window, BOOL *on_current)
++{
++    TRACE("%p, %p, %p.\n", iface, window, on_current);
++
++    if (!on_current) return E_INVALIDARG;
++    *on_current = FALSE;
++    if (!IsWindow(window)) return TYPE_E_ELEMENTNOTFOUND;
++    *on_current = TRUE;
++    return S_OK;
++}
++
++static HRESULT WINAPI desktop_manager_GetWindowDesktopId(IVirtualDesktopManager *iface, HWND window, GUID *id)
++{
++    TRACE("%p, %p, %p.\n", iface, window, id);
++
++    if (!id) return E_INVALIDARG;
++    memset(id, 0, sizeof(*id));
++    if (!IsWindow(window)) return TYPE_E_ELEMENTNOTFOUND;
++    *id = desktop_id;
++    return S_OK;
++}
++
++static HRESULT WINAPI desktop_manager_MoveWindowToDesktop(IVirtualDesktopManager *iface, HWND window, REFGUID id)
++{
++    DWORD pid = 0;
++
++    TRACE("%p, %p, %s.\n", iface, window, debugstr_guid(id));
++
++    if (!id) return E_INVALIDARG;
++    if (!GetWindowThreadProcessId(window, &pid) || !IsEqualGUID(id, &desktop_id)) return TYPE_E_ELEMENTNOTFOUND;
++    return pid == GetCurrentProcessId() ? S_OK : E_ACCESSDENIED;
++}
++
++static const IVirtualDesktopManagerVtbl desktop_manager_vtbl =
++{
++    desktop_manager_QueryInterface,
++    desktop_manager_AddRef,
++    desktop_manager_Release,
++    desktop_manager_IsWindowOnCurrentVirtualDesktop,
++    desktop_manager_GetWindowDesktopId,
++    desktop_manager_MoveWindowToDesktop,
++};
++
++HRESULT WINAPI VirtualDesktopManager_Constructor(IUnknown *outer, REFIID iid, void **out)
++{
++    struct desktop_manager *manager;
++    HRESULT hr;
++
++    TRACE("%p, %s, %p.\n", outer, debugstr_guid(iid), out);
++
++    *out = NULL;
++    if (outer) return CLASS_E_NOAGGREGATION;
++    if (!(manager = malloc(sizeof(*manager)))) return E_OUTOFMEMORY;
++    manager->IVirtualDesktopManager_iface.lpVtbl = &desktop_manager_vtbl;
++    manager->refcount = 1;
++    hr = IVirtualDesktopManager_QueryInterface(&manager->IVirtualDesktopManager_iface, iid, out);
++    IVirtualDesktopManager_Release(&manager->IVirtualDesktopManager_iface);
++    return hr;
++}
+--- a/include/shobjidl.idl
++++ b/include/shobjidl.idl
+@@ -2125,6 +2125,21 @@
+ }
+ 
+ /*****************************************************************************
++ *    IVirtualDesktopManager interface
++ */
++[
++    object,
++    uuid(a5cd92ff-29be-454c-8d04-d82879fb3f1b),
++    pointer_default(unique)
++]
++interface IVirtualDesktopManager : IUnknown
++{
++    HRESULT IsWindowOnCurrentVirtualDesktop([in] HWND window, [out] BOOL *on_current);
++    HRESULT GetWindowDesktopId([in] HWND window, [out] GUID *id);
++    HRESULT MoveWindowToDesktop([in] HWND window, [in] REFGUID id);
++}
++
++/*****************************************************************************
+  *    ITaskbarList interface
+  */
+ [
+@@ -4018,6 +4033,14 @@
+     }
+ 
+     [
++        uuid(aa509086-5ca9-4c25-8f95-589d3c07b48a)
++    ]
++    coclass VirtualDesktopManager
++    {
++        [default] interface IVirtualDesktopManager;
++    }
++
++    [
+         uuid(3ad05575-8857-4850-9277-11b85bdb8e09)
+     ]
+     coclass FileOperation
+--- a/dlls/windows.ui/Makefile.in
++++ b/dlls/windows.ui/Makefile.in
+@@ -3,6 +3,7 @@
+ 
+ SOURCES = \
+ 	classes.idl \
++	color.c \
+ 	inputpane.c \
+ 	main.c \
+ 	uisettings.c \
+--- a/dlls/windows.ui/classes.idl
++++ b/dlls/windows.ui/classes.idl
+@@ -31,10 +31,10 @@
+ import "windows.foundation.idl";
+ import "windows.system.idl";
+ import "windows.devices.enumeration.idl";
+-import "windows.ui.idl";
+ import "windows.devices.input.idl";
+ 
+ #define DO_NO_IMPORTS
++#include "windows.ui.idl"
+ #include "windows.ui.core.idl"
+ #include "windows.ui.input.idl"
+ #include "windows.ui.viewmanagement.idl"
+--- a/dlls/windows.ui/main.c
++++ b/dlls/windows.ui/main.c
+@@ -47,6 +47,12 @@
+     if (!wcscmp( buffer, RuntimeClass_Windows_UI_ViewManagement_InputPane ))
+         IActivationFactory_QueryInterface( inputpane_factory, &IID_IActivationFactory, (void **)factory );
+ 
++    if (!wcscmp( buffer, RuntimeClass_Windows_UI_ColorHelper ))
++        IActivationFactory_QueryInterface( colorhelper_factory, &IID_IActivationFactory, (void **)factory );
++
++    if (!wcscmp( buffer, RuntimeClass_Windows_UI_Colors ))
++        IActivationFactory_QueryInterface( colors_factory, &IID_IActivationFactory, (void **)factory );
++
+     if (*factory) return S_OK;
+     return CLASS_E_CLASSNOTAVAILABLE;
+ }
+--- a/dlls/windows.ui/private.h
++++ b/dlls/windows.ui/private.h
+@@ -39,6 +39,8 @@
+ extern IActivationFactory *uisettings_factory;
+ extern IActivationFactory *uiviewsettings_factory;
+ extern IActivationFactory *inputpane_factory;
++extern IActivationFactory *colorhelper_factory;
++extern IActivationFactory *colors_factory;
+ 
+ #define DEFINE_IINSPECTABLE_( pfx, iface_type, impl_type, impl_from, iface_mem, expr )             \
+     static inline impl_type *impl_from( iface_type *iface )                                        \
+--- /dev/null
++++ b/dlls/windows.ui/color.c
+@@ -0,0 +1,397 @@
++/* WinRT Windows.UI.ColorHelper and Windows.UI.Colors
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#include "private.h"
++
++#include "wine/debug.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(ui);
++
++/* in the order of IColorsStatics */
++#define ALL_COLORS(X) \
++    X( AliceBlue, 255, 240, 248, 255 ) \
++    X( AntiqueWhite, 255, 250, 235, 215 ) \
++    X( Aqua, 255, 0, 255, 255 ) \
++    X( Aquamarine, 255, 127, 255, 212 ) \
++    X( Azure, 255, 240, 255, 255 ) \
++    X( Beige, 255, 245, 245, 220 ) \
++    X( Bisque, 255, 255, 228, 196 ) \
++    X( Black, 255, 0, 0, 0 ) \
++    X( BlanchedAlmond, 255, 255, 235, 205 ) \
++    X( Blue, 255, 0, 0, 255 ) \
++    X( BlueViolet, 255, 138, 43, 226 ) \
++    X( Brown, 255, 165, 42, 42 ) \
++    X( BurlyWood, 255, 222, 184, 135 ) \
++    X( CadetBlue, 255, 95, 158, 160 ) \
++    X( Chartreuse, 255, 127, 255, 0 ) \
++    X( Chocolate, 255, 210, 105, 30 ) \
++    X( Coral, 255, 255, 127, 80 ) \
++    X( CornflowerBlue, 255, 100, 149, 237 ) \
++    X( Cornsilk, 255, 255, 248, 220 ) \
++    X( Crimson, 255, 220, 20, 60 ) \
++    X( Cyan, 255, 0, 255, 255 ) \
++    X( DarkBlue, 255, 0, 0, 139 ) \
++    X( DarkCyan, 255, 0, 139, 139 ) \
++    X( DarkGoldenrod, 255, 184, 134, 11 ) \
++    X( DarkGray, 255, 169, 169, 169 ) \
++    X( DarkGreen, 255, 0, 100, 0 ) \
++    X( DarkKhaki, 255, 189, 183, 107 ) \
++    X( DarkMagenta, 255, 139, 0, 139 ) \
++    X( DarkOliveGreen, 255, 85, 107, 47 ) \
++    X( DarkOrange, 255, 255, 140, 0 ) \
++    X( DarkOrchid, 255, 153, 50, 204 ) \
++    X( DarkRed, 255, 139, 0, 0 ) \
++    X( DarkSalmon, 255, 233, 150, 122 ) \
++    X( DarkSeaGreen, 255, 143, 188, 143 ) \
++    X( DarkSlateBlue, 255, 72, 61, 139 ) \
++    X( DarkSlateGray, 255, 47, 79, 79 ) \
++    X( DarkTurquoise, 255, 0, 206, 209 ) \
++    X( DarkViolet, 255, 148, 0, 211 ) \
++    X( DeepPink, 255, 255, 20, 147 ) \
++    X( DeepSkyBlue, 255, 0, 191, 255 ) \
++    X( DimGray, 255, 105, 105, 105 ) \
++    X( DodgerBlue, 255, 30, 144, 255 ) \
++    X( Firebrick, 255, 178, 34, 34 ) \
++    X( FloralWhite, 255, 255, 250, 240 ) \
++    X( ForestGreen, 255, 34, 139, 34 ) \
++    X( Fuchsia, 255, 255, 0, 255 ) \
++    X( Gainsboro, 255, 220, 220, 220 ) \
++    X( GhostWhite, 255, 248, 248, 255 ) \
++    X( Gold, 255, 255, 215, 0 ) \
++    X( Goldenrod, 255, 218, 165, 32 ) \
++    X( Gray, 255, 128, 128, 128 ) \
++    X( Green, 255, 0, 128, 0 ) \
++    X( GreenYellow, 255, 173, 255, 47 ) \
++    X( Honeydew, 255, 240, 255, 240 ) \
++    X( HotPink, 255, 255, 105, 180 ) \
++    X( IndianRed, 255, 205, 92, 92 ) \
++    X( Indigo, 255, 75, 0, 130 ) \
++    X( Ivory, 255, 255, 255, 240 ) \
++    X( Khaki, 255, 240, 230, 140 ) \
++    X( Lavender, 255, 230, 230, 250 ) \
++    X( LavenderBlush, 255, 255, 240, 245 ) \
++    X( LawnGreen, 255, 124, 252, 0 ) \
++    X( LemonChiffon, 255, 255, 250, 205 ) \
++    X( LightBlue, 255, 173, 216, 230 ) \
++    X( LightCoral, 255, 240, 128, 128 ) \
++    X( LightCyan, 255, 224, 255, 255 ) \
++    X( LightGoldenrodYellow, 255, 250, 250, 210 ) \
++    X( LightGreen, 255, 144, 238, 144 ) \
++    X( LightGray, 255, 211, 211, 211 ) \
++    X( LightPink, 255, 255, 182, 193 ) \
++    X( LightSalmon, 255, 255, 160, 122 ) \
++    X( LightSeaGreen, 255, 32, 178, 170 ) \
++    X( LightSkyBlue, 255, 135, 206, 250 ) \
++    X( LightSlateGray, 255, 119, 136, 153 ) \
++    X( LightSteelBlue, 255, 176, 196, 222 ) \
++    X( LightYellow, 255, 255, 255, 224 ) \
++    X( Lime, 255, 0, 255, 0 ) \
++    X( LimeGreen, 255, 50, 205, 50 ) \
++    X( Linen, 255, 250, 240, 230 ) \
++    X( Magenta, 255, 255, 0, 255 ) \
++    X( Maroon, 255, 128, 0, 0 ) \
++    X( MediumAquamarine, 255, 102, 205, 170 ) \
++    X( MediumBlue, 255, 0, 0, 205 ) \
++    X( MediumOrchid, 255, 186, 85, 211 ) \
++    X( MediumPurple, 255, 147, 112, 219 ) \
++    X( MediumSeaGreen, 255, 60, 179, 113 ) \
++    X( MediumSlateBlue, 255, 123, 104, 238 ) \
++    X( MediumSpringGreen, 255, 0, 250, 154 ) \
++    X( MediumTurquoise, 255, 72, 209, 204 ) \
++    X( MediumVioletRed, 255, 199, 21, 133 ) \
++    X( MidnightBlue, 255, 25, 25, 112 ) \
++    X( MintCream, 255, 245, 255, 250 ) \
++    X( MistyRose, 255, 255, 228, 225 ) \
++    X( Moccasin, 255, 255, 228, 181 ) \
++    X( NavajoWhite, 255, 255, 222, 173 ) \
++    X( Navy, 255, 0, 0, 128 ) \
++    X( OldLace, 255, 253, 245, 230 ) \
++    X( Olive, 255, 128, 128, 0 ) \
++    X( OliveDrab, 255, 107, 142, 35 ) \
++    X( Orange, 255, 255, 165, 0 ) \
++    X( OrangeRed, 255, 255, 69, 0 ) \
++    X( Orchid, 255, 218, 112, 214 ) \
++    X( PaleGoldenrod, 255, 238, 232, 170 ) \
++    X( PaleGreen, 255, 152, 251, 152 ) \
++    X( PaleTurquoise, 255, 175, 238, 238 ) \
++    X( PaleVioletRed, 255, 219, 112, 147 ) \
++    X( PapayaWhip, 255, 255, 239, 213 ) \
++    X( PeachPuff, 255, 255, 218, 185 ) \
++    X( Peru, 255, 205, 133, 63 ) \
++    X( Pink, 255, 255, 192, 203 ) \
++    X( Plum, 255, 221, 160, 221 ) \
++    X( PowderBlue, 255, 176, 224, 230 ) \
++    X( Purple, 255, 128, 0, 128 ) \
++    X( Red, 255, 255, 0, 0 ) \
++    X( RosyBrown, 255, 188, 143, 143 ) \
++    X( RoyalBlue, 255, 65, 105, 225 ) \
++    X( SaddleBrown, 255, 139, 69, 19 ) \
++    X( Salmon, 255, 250, 128, 114 ) \
++    X( SandyBrown, 255, 244, 164, 96 ) \
++    X( SeaGreen, 255, 46, 139, 87 ) \
++    X( SeaShell, 255, 255, 245, 238 ) \
++    X( Sienna, 255, 160, 82, 45 ) \
++    X( Silver, 255, 192, 192, 192 ) \
++    X( SkyBlue, 255, 135, 206, 235 ) \
++    X( SlateBlue, 255, 106, 90, 205 ) \
++    X( SlateGray, 255, 112, 128, 144 ) \
++    X( Snow, 255, 255, 250, 250 ) \
++    X( SpringGreen, 255, 0, 255, 127 ) \
++    X( SteelBlue, 255, 70, 130, 180 ) \
++    X( Tan, 255, 210, 180, 140 ) \
++    X( Teal, 255, 0, 128, 128 ) \
++    X( Thistle, 255, 216, 191, 216 ) \
++    X( Tomato, 255, 255, 99, 71 ) \
++    X( Transparent, 0, 255, 255, 255 ) \
++    X( Turquoise, 255, 64, 224, 208 ) \
++    X( Violet, 255, 238, 130, 238 ) \
++    X( Wheat, 255, 245, 222, 179 ) \
++    X( White, 255, 255, 255, 255 ) \
++    X( WhiteSmoke, 255, 245, 245, 245 ) \
++    X( Yellow, 255, 255, 255, 0 ) \
++    X( YellowGreen, 255, 154, 205, 50 )
++
++static const struct
++{
++    const WCHAR *name;
++    Color color;
++}
++named_colors[] =
++{
++#define X( name, a, r, g, b ) { L ## #name, { a, r, g, b } },
++    ALL_COLORS(X)
++#undef X
++};
++
++struct color_statics
++{
++    IActivationFactory IActivationFactory_iface;
++    IColorHelperStatics IColorHelperStatics_iface;
++    IColorHelperStatics2 IColorHelperStatics2_iface;
++    IColorsStatics IColorsStatics_iface;
++    BOOL is_colors;
++    LONG ref;
++};
++
++static inline struct color_statics *impl_from_IActivationFactory( IActivationFactory *iface )
++{
++    return CONTAINING_RECORD( iface, struct color_statics, IActivationFactory_iface );
++}
++
++static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
++{
++    struct color_statics *impl = impl_from_IActivationFactory( iface );
++
++    TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
++
++    *out = NULL;
++
++    if (IsEqualGUID( iid, &IID_IUnknown ) ||
++        IsEqualGUID( iid, &IID_IInspectable ) ||
++        IsEqualGUID( iid, &IID_IAgileObject ) ||
++        IsEqualGUID( iid, &IID_IActivationFactory ))
++        *out = &impl->IActivationFactory_iface;
++    else if (impl->is_colors && IsEqualGUID( iid, &IID_IColorsStatics ))
++        *out = &impl->IColorsStatics_iface;
++    else if (!impl->is_colors && IsEqualGUID( iid, &IID_IColorHelperStatics ))
++        *out = &impl->IColorHelperStatics_iface;
++    else if (!impl->is_colors && IsEqualGUID( iid, &IID_IColorHelperStatics2 ))
++        *out = &impl->IColorHelperStatics2_iface;
++
++    if (!*out)
++    {
++        FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
++        return E_NOINTERFACE;
++    }
++
++    IUnknown_AddRef( (IUnknown *)*out );
++    return S_OK;
++}
++
++static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
++{
++    return InterlockedIncrement( &impl_from_IActivationFactory( iface )->ref );
++}
++
++static ULONG WINAPI factory_Release( IActivationFactory *iface )
++{
++    return InterlockedDecrement( &impl_from_IActivationFactory( iface )->ref );
++}
++
++static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
++{
++    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
++{
++    const WCHAR *name = impl_from_IActivationFactory( iface )->is_colors ?
++                        RuntimeClass_Windows_UI_Colors : RuntimeClass_Windows_UI_ColorHelper;
++
++    TRACE( "iface %p, class_name %p.\n", iface, class_name );
++    return WindowsCreateString( name, wcslen( name ), class_name );
++}
++
++static HRESULT WINAPI factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
++{
++    TRACE( "iface %p, trust_level %p.\n", iface, trust_level );
++    *trust_level = BaseTrust;
++    return S_OK;
++}
++
++static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
++{
++    TRACE( "iface %p, instance %p: only static methods.\n", iface, instance );
++    *instance = NULL;
++    return E_NOTIMPL;
++}
++
++static const struct IActivationFactoryVtbl factory_vtbl =
++{
++    factory_QueryInterface,
++    factory_AddRef,
++    factory_Release,
++    /* IInspectable methods */
++    factory_GetIids,
++    factory_GetRuntimeClassName,
++    factory_GetTrustLevel,
++    /* IActivationFactory methods */
++    factory_ActivateInstance,
++};
++
++DEFINE_IINSPECTABLE( helper_statics, IColorHelperStatics, struct color_statics, IActivationFactory_iface )
++
++static HRESULT WINAPI helper_statics_FromArgb( IColorHelperStatics *iface, BYTE a, BYTE r, BYTE g, BYTE b, Color *value )
++{
++    TRACE( "iface %p, a %u, r %u, g %u, b %u, value %p.\n", iface, a, r, g, b, value );
++
++    if (!value) return E_POINTER;
++    value->A = a;
++    value->R = r;
++    value->G = g;
++    value->B = b;
++    return S_OK;
++}
++
++static const struct IColorHelperStaticsVtbl helper_statics_vtbl =
++{
++    helper_statics_QueryInterface,
++    helper_statics_AddRef,
++    helper_statics_Release,
++    /* IInspectable methods */
++    helper_statics_GetIids,
++    helper_statics_GetRuntimeClassName,
++    helper_statics_GetTrustLevel,
++    /* IColorHelperStatics methods */
++    helper_statics_FromArgb,
++};
++
++DEFINE_IINSPECTABLE( helper_statics2, IColorHelperStatics2, struct color_statics, IActivationFactory_iface )
++
++/* the name of the nearest of the named colors, in words */
++static HRESULT WINAPI helper_statics2_ToDisplayName( IColorHelperStatics2 *iface, Color color, HSTRING *value )
++{
++    unsigned int i, best = 0, best_distance = ~0u, len = 0;
++    const WCHAR *p;
++    WCHAR name[64];
++
++    TRACE( "iface %p, color %u,%u,%u,%u, value %p.\n", iface, color.A, color.R, color.G, color.B, value );
++
++    if (!value) return E_POINTER;
++    for (i = 0; i < ARRAY_SIZE(named_colors); i++)
++    {
++        const Color *named = &named_colors[i].color;
++        int r = color.R - named->R, g = color.G - named->G, b = color.B - named->B;
++        unsigned int distance = r * r + g * g + b * b;
++
++        if (!named->A != !color.A) continue;
++        if (distance >= best_distance) continue;
++        best_distance = distance;
++        best = i;
++    }
++    for (p = named_colors[best].name; *p; p++)
++    {
++        if (p != named_colors[best].name && *p >= 'A' && *p <= 'Z') name[len++] = ' ';
++        name[len++] = *p;
++    }
++    return WindowsCreateString( name, len, value );
++}
++
++static const struct IColorHelperStatics2Vtbl helper_statics2_vtbl =
++{
++    helper_statics2_QueryInterface,
++    helper_statics2_AddRef,
++    helper_statics2_Release,
++    /* IInspectable methods */
++    helper_statics2_GetIids,
++    helper_statics2_GetRuntimeClassName,
++    helper_statics2_GetTrustLevel,
++    /* IColorHelperStatics2 methods */
++    helper_statics2_ToDisplayName,
++};
++
++DEFINE_IINSPECTABLE( colors_statics, IColorsStatics, struct color_statics, IActivationFactory_iface )
++
++#define X( name, a, r, g, b ) \
++static HRESULT WINAPI colors_statics_get_ ## name( IColorsStatics *iface, Color *value ) \
++{ \
++    static const Color color = { a, r, g, b }; \
++    if (!value) return E_POINTER; \
++    *value = color; \
++    return S_OK; \
++}
++ALL_COLORS(X)
++#undef X
++
++static const struct IColorsStaticsVtbl colors_statics_vtbl =
++{
++    colors_statics_QueryInterface,
++    colors_statics_AddRef,
++    colors_statics_Release,
++    /* IInspectable methods */
++    colors_statics_GetIids,
++    colors_statics_GetRuntimeClassName,
++    colors_statics_GetTrustLevel,
++    /* IColorsStatics methods */
++#define X( name, a, r, g, b ) .get_ ## name = colors_statics_get_ ## name,
++    ALL_COLORS(X)
++#undef X
++};
++
++static struct color_statics color_helper_statics =
++{
++    {&factory_vtbl},
++    {&helper_statics_vtbl},
++    {&helper_statics2_vtbl},
++    {&colors_statics_vtbl},
++    FALSE,
++    1,
++};
++
++static struct color_statics colors_class_statics =
++{
++    {&factory_vtbl},
++    {&helper_statics_vtbl},
++    {&helper_statics2_vtbl},
++    {&colors_statics_vtbl},
++    TRUE,
++    1,
++};
++
++IActivationFactory *colorhelper_factory = &color_helper_statics.IActivationFactory_iface;
++IActivationFactory *colors_factory = &colors_class_statics.IActivationFactory_iface;

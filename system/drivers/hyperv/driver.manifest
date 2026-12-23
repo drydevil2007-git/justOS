@@ -1,0 +1,9 @@
+# Virtual machines of Microsoft's Hyper-V: the bus between the machine and
+# its host, and the devices on it.
+name        = hyperv
+version     = 1.0.0
+class       = bus
+description = Hyper-V virtual machine bus: disks, network, keyboard, mouse
+author      = justOS
+boot        = yes
+match       = platform vmbus

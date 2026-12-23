@@ -101,6 +101,7 @@ trap_return:
     popq %rcx
     popq %rbx
     popq %rax
+    cli
     testb $3, 24(%rsp)
     jz 2f
     swapgs
@@ -240,7 +241,11 @@ extern "C" fn trap_dispatch(frame: &mut TrapFrame) {
         }
         super::smp::VEC_TIMER => {
             super::apic::eoi();
-            crate::task::ap_tick(frame.is_user());
+            if super::smp::this_cpu() == 0 {
+                crate::task::timer_tick(frame.is_user());
+            } else {
+                crate::task::ap_tick(frame.is_user());
+            }
             crate::user::check_kill(frame);
         }
         super::smp::VEC_TLB => {
@@ -265,7 +270,9 @@ fn exception(frame: &mut TrapFrame) {
     if vector == 14 && frame.error & 3 == 3 && cr2 < crate::user::USER_TOP && crate::linux::mm::copy_on_write(cr2) {
         return;
     }
-    crate::console::panic_screen(format_args!(
+    // (A double fault has a stack of its own, not a thread's.)
+    let irq = vector != 8 && frame.rflags & 1 << 9 != 0;
+    crate::console::panic_screen(irq, format_args!(
         "{} (vector {}, error {:#x})\n  rip {:#018x}  rsp {:#018x}  rflags {:#x}\n  rax {:#018x}  rbx {:#018x}  rcx {:#018x}\n  rdx {:#018x}  rsi {:#018x}  rdi {:#018x}\n  rbp {:#018x}  cr2 {:#018x}  thread {}",
         EXCEPTIONS[vector],
         vector,

@@ -1,0 +1,9 @@
+# Disks of VMware virtual machines (ESXi, Workstation, Fusion) behind the
+# paravirtual SCSI controller.
+name        = pvscsi
+version     = 1.0.0
+class       = storage
+description = VMware paravirtual SCSI controller
+author      = justOS
+boot        = yes
+match       = pci 15ad:07c0

@@ -73,8 +73,11 @@ atl_api_impl() {
     # Fixes to ATL's Java side (ConnectivityManager's callbacks, which apps
     # wait on to know they are online; BitmapFactory decoding through GTK
     # rather than gdk-pixbuf, which has no PNG loader here; TextClock showing
-    # the time), then stubs for missing members.
+    # the time), then stubs for missing members. atl/camera.patch adds
+    # the camera (android.hardware.Camera on /dev/videoN, YuvImage and a
+    # JPEG encoder), with libatl_camera.so below.
     git -C "$src" apply "$HERE/atl/api-impl.patch"
+    git -C "$src" apply "$HERE/atl/camera.patch"
     python3 "$HERE/atl/apistubs.py" "$HERE/atl/api-stubs.java" "$src/src/api-impl"
 
     dev=$OUT/dev
@@ -109,6 +112,10 @@ atl_api_impl() {
         -o "$natives/libatl_extra.so" "$HERE/atl/atl-extra.c" \
         -L"$TREE/usr/lib" -l:libgtk-4.so.1 -l:libgobject-2.0.so.0 -Wl,--allow-shlib-undefined
     nm -D --defined-only "$natives/libatl_extra.so" | grep -q native_1setGravity
+    # libatl_camera.so: Camera's native methods (V4L2), beside it.
+    musl-gcc -shared -fPIC -O2 -fno-stack-protector -nostdlib -I"$jdk/include" -I"$jdk/include/linux" \
+        -o "$natives/libatl_camera.so" "$HERE/atl/atl-camera.c"
+    nm -D --defined-only "$natives/libatl_camera.so" | grep -q Camera_native_1read
     # libatl_preload.so: fixes to ATL's EGL glue (atl-run preloads it).
     musl-gcc -shared -fPIC -O2 -o "$TREE/usr/lib/libatl_preload.so" "$HERE/atl/atl-preload.c"
     nm -D --defined-only "$TREE/usr/lib/libatl_preload.so" | grep -q bionic_eglGetCurrentSurface

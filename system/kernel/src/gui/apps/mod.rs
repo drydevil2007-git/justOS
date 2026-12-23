@@ -6,7 +6,8 @@ pub mod btpair;
 mod calculator;
 pub(crate) mod calendar;
 pub mod clock;
-mod connect;
+pub mod connect;
+pub mod share;
 pub mod debinst;
 mod filefind;
 mod files;
@@ -59,14 +60,14 @@ pub fn open_with(kind: &str, path: &str) -> Option<Box<dyn App>> {
         "files" => Box::new(Files::new(&alloc::format!("{}", p.parent()))),
         "textedit" if !dir => Box::new(textedit::TextEdit::new(Some(path))),
         "photos" | "viewer" if matches!(ext.as_str(), "qoi" | "png" | "jpg" | "jpeg" | "gif") => Box::new(Viewer::new(path)),
-        "music" if ext == "wav" => Box::new(music::Music::with_file(path)),
+        "music" if crate::player::playable(path) => Box::new(music::Music::with_file(path)),
         "paint" if !dir => Box::new(paint::Paint::open(path)),
         _ => return None,
     })
 }
 
 /// The built-in apps: id, name, icon, window kind.
-pub const BUILT_IN: [(&str, &str, &str); 25] = [
+pub const BUILT_IN: [(&str, &str, &str); 26] = [
     ("files", "File", "files"),
     ("textedit", "Editor di testo", "text-editor"),
     ("notes", "Note", "notes"),
@@ -81,6 +82,7 @@ pub const BUILT_IN: [(&str, &str, &str); 25] = [
     ("monitor", "Gestione attività", "activity"),
     ("about", "Info sistema", "info"),
     ("connect", "Link", "connect"),
+    ("share", "JustShare", "share"),
     ("terminal", "Terminale", "terminal"),
     ("trash", "Cestino", "trash"),
     ("viewer", "Anteprima", "image-viewer"),
@@ -93,6 +95,32 @@ pub const BUILT_IN: [(&str, &str, &str); 25] = [
     ("camera", "Fotocamera", "camera"),
     ("welcome", "Da Windows a justOS", "info"),
 ];
+
+/// Other words that find a built-in app in the launcher, in the three
+/// languages: what people call it elsewhere, what it does.
+const KEYWORDS: &[(&str, &str)] = &[
+    ("monitor", "activity monitor processes processi task manager taskmgr aufgaben prozesse"),
+    ("files", "finder explorer esplora documents documenti dateien ordner"),
+    ("textedit", "notepad blocco note texteditor"),
+    ("calculator", "rechner calc"),
+    ("store", "app store shop negozio apps"),
+    ("settings", "preferences preferenze control panel pannello di controllo einstellungen systemsteuerung"),
+    ("terminal", "console shell prompt cmd"),
+    ("about", "about info system"),
+    ("photos", "pictures gallery immagini galleria bilder fotos"),
+    ("music", "songs canzoni lieder audio player"),
+    ("clock", "alarm sveglia timer stopwatch cronometro wecker uhr"),
+    ("trash", "bin recycle papierkorb"),
+    ("connect", "phone telefono android telefon handy connect"),
+    ("share", "airdrop send invia senden"),
+    ("viewer", "preview viewer vorschau"),
+    ("disks", "disk partitions partizioni datenträger"),
+];
+
+/// Do the other words of app `id` start with `q` (lower case)?
+pub fn keyword_matches(id: &str, q: &str) -> bool {
+    !q.is_empty() && KEYWORDS.iter().any(|(k, words)| *k == id && words.split(' ').any(|w| w.starts_with(q)))
+}
 
 /// The just apps, written in justScript and installed with the system:
 /// folder in `JUST_DIR` (a justScript project), name, icon. None for now:
@@ -128,6 +156,7 @@ pub fn open(id: &str) -> Option<Box<dyn App>> {
         "music" => Box::new(music::Music::new()),
         "monitor" => Box::new(monitor::Monitor::new()),
         "connect" => Box::new(connect::Connect::new()),
+        "share" => Box::new(share::Share::new()),
         "osk" => Box::new(osk::Osk::new()),
         "paint" => Box::new(paint::Paint::new()),
         "disks" => Box::new(disks::Disks::new()),
@@ -170,7 +199,7 @@ pub fn kind_of(id: &str) -> &str {
 /// The name shown for a window: the app's, for the built-in ones.
 pub fn app_name(kind: &str, title: &str) -> String {
     match BUILT_IN.iter().find(|(id, _, _)| *id == kind) {
-        Some((_, name, _)) => String::from(*name),
+        Some((_, name, _)) => String::from(justlang::app_name(name)),
         None => String::from(title),
     }
 }
@@ -251,7 +280,7 @@ pub fn catalog() -> Vec<Entry> {
     let mut v: Vec<Entry> = BUILT_IN
         .iter()
         .filter(|(id, _, _)| *id != "viewer")
-        .map(|&(id, name, icon)| Entry { name: name.to_string(), icon: icon.to_string(), launch: Launch::App(id), group: built_in_group(id).to_string() })
+        .map(|&(id, name, icon)| Entry { name: justlang::app_name(name).to_string(), icon: icon.to_string(), launch: Launch::App(id), group: built_in_group(id).to_string() })
         .collect();
     for (dir, name, icon) in JUST_APPS {
         v.push(Entry { name: name.to_string(), icon: icon.to_string(), launch: Launch::Spawn(alloc::format!("{JUST_DIR}/{dir}")), group: String::from("Just Apps") });
@@ -614,11 +643,15 @@ fn has_wine() -> bool {
 /// them with `export WINEDEBUG=...` in the terminal), no offer to
 /// download Mono or Gecko when the system lacks one (they come with it:
 /// [`winprep::missing_addons`]), and no winedbg (its console and dialog on
-/// a crash; the desktop says it).
+/// a crash; the desktop says it). Installers go on past a file of a patch
+/// (.msp) that mspatcha cannot apply: the file stays at its earlier version
+/// and the program works, where Windows Installer would stop with 1603
+/// (WINE_MSI_KEEP_UNPATCHED, see tools/linux/winentdll.sh).
 fn wine_env() -> Vec<String> {
     let missing = winprep::missing_addons();
     let sep = if missing.is_empty() { "" } else { ";" };
     let mut env = alloc::vec![alloc::format!("WINEDLLOVERRIDES={missing}{sep}winedbg.exe=d")];
+    env.push(String::from("WINE_MSI_KEEP_UNPATCHED=1"));
     if !crate::linux::extra_env().iter().any(|v| v.starts_with("WINEDEBUG=")) {
         env.push(String::from("WINEDEBUG=-all"));
     }
@@ -1122,11 +1155,9 @@ pub fn for_file(path: &str) -> Opener {
     if fs::abs(path).is_ok_and(|p| fs::is_dir(&p)) {
         return if mac_bundle(path) { tell(path, MAC, "file") } else { Opener::None };
     }
-    // A macOS installer .pkg goes to the store's installer below, which
-    // unpacks it and says what it found.
     match ext {
         "deb" => return deb(path),
-        "dmg" => return tell(path, MAC, "file"),
+        "dmg" | "pkg" | "mpkg" => return tell(path, MAC, "file"),
         _ => {}
     }
     if crate::store::is_package(&name) {
@@ -1150,7 +1181,7 @@ pub fn for_file(path: &str) -> Opener {
     }
     match ext {
         "qoi" | "png" | "jpg" | "jpeg" | "gif" => Opener::App(Box::new(Viewer::new(path))),
-        "wav" => Opener::App(Box::new(music::Music::with_file(path))),
+        "mp3" | "flac" | "wav" => Opener::App(Box::new(music::Music::with_file(path))),
         "txt" | "md" | "toml" | "json" | "rs" | "c" | "h" | "sh" | "py" | "ini" | "cfg" | "log" | "csv" | "html" | "htm" | "xhtml" | "css" | "js" => {
             Opener::App(Box::new(textedit::TextEdit::new(Some(path))))
         }

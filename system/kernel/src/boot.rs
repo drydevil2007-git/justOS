@@ -14,6 +14,9 @@ pub const LOADER_UEFI: u32 = 2;
 /// The slot is new and not yet known to work: this start used up one of
 /// its tries.
 pub const SLOT_TRIAL: u32 = 0x100;
+/// [`BootInfo::flags`]: Esc or D was pressed as the computer started, and
+/// the kernel shows its log and the shell on the screen, not the desktop.
+pub const FLAG_DEBUG_CONSOLE: u32 = 1;
 /// The active slot had no tries left (or could not be read): the loader
 /// started the other one.
 pub const SLOT_FALLBACK: u32 = 0x200;
@@ -59,7 +62,8 @@ pub struct BootInfo {
     /// known — a CD, or an older loader). The UEFI loader takes it from
     /// BOOT.CTL, which repeats it.
     pub disk_id: u32,
-    pub _pad2: u32,
+    /// [`FLAG_DEBUG_CONSOLE`]; 0 from loaders that do not set it.
+    pub flags: u32,
     /// The firmware's system table (physical), version 2 and later of
     /// the UEFI loader; 0 otherwise.
     pub efi_system_table: u64,

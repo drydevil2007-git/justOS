@@ -1,0 +1,671 @@
+IVisual2 of Windows.UI.Composition: a visual's size and place as a part of its
+parent's (of the root's, the window's), which the Windows App SDK asks its
+containers for. They are laid out again when the window's size changes. And
+ICompositor5, without the shapes: its commit is an action that is over.
+
+diff --git a/include/windows.ui.composition.idl b/include/windows.ui.composition.idl
+--- a/include/windows.ui.composition.idl
++++ b/include/windows.ui.composition.idl
+@@ -875,6 +875,21 @@
+     }
+ 
+     [
++        contract(Windows.Foundation.UniversalApiContract, 3.0),
++        exclusiveto(Windows.UI.Composition.Visual),
++        uuid(3052b611-56c3-4c3e-8bf3-f6e1ad473f06)
++    ]
++    interface IVisual2 : IInspectable
++    {
++        [propget] HRESULT ParentForTransform([out, retval] Windows.UI.Composition.Visual **value);
++        [propput] HRESULT ParentForTransform([in] Windows.UI.Composition.Visual *value);
++        [propget] HRESULT RelativeOffsetAdjustment([out, retval] Windows.Foundation.Numerics.Vector3 *value);
++        [propput] HRESULT RelativeOffsetAdjustment([in] Windows.Foundation.Numerics.Vector3 value);
++        [propget] HRESULT RelativeSizeAdjustment([out, retval] Windows.Foundation.Numerics.Vector2 *value);
++        [propput] HRESULT RelativeSizeAdjustment([in] Windows.Foundation.Numerics.Vector2 value);
++    }
++
++    [
+         contract(Windows.Foundation.UniversalApiContract, 2.0),
+         exclusiveto(Windows.UI.Composition.Visual),
+         uuid(ad0ff93e-b502-4eb5-87b4-9a38a71d0137)
+diff --git a/dlls/dcomp/dcomp_private.h b/dlls/dcomp/dcomp_private.h
+--- a/dlls/dcomp/dcomp_private.h
++++ b/dlls/dcomp/dcomp_private.h
+@@ -94,6 +94,7 @@
+ 
+ HRESULT target_create(IUnknown *device, HWND hwnd, BOOL topmost, IDCompositionTarget **out);
+ void compose_device(IUnknown *device);
++void layout_window(HWND hwnd);
+ 
+ static inline D2D_MATRIX_3X2_F make_matrix(float a, float b, float c, float d, float x, float y)
+ {
+diff --git a/dlls/dcomp/visual.c b/dlls/dcomp/visual.c
+--- a/dlls/dcomp/visual.c
++++ b/dlls/dcomp/visual.c
+@@ -492,6 +492,7 @@
+     HRESULT hr;
+ 
+     if (!GetClientRect(window->hwnd, &rect) || IsRectEmpty(&rect) || !IsWindowVisible(window->hwnd)) return;
++    layout_window(window->hwnd);
+     for (i = 0; i < ARRAY_SIZE(window->targets); ++i)
+     {
+         if (!window->targets[i] || !window->targets[i]->root) continue;
+diff --git a/dlls/dcomp/compositor.c b/dlls/dcomp/compositor.c
+--- a/dlls/dcomp/compositor.c
++++ b/dlls/dcomp/compositor.c
+@@ -45,6 +45,40 @@
+     return debugstr_wn(buffer, length);
+ }
+ 
++/* The part of the shapes is not here, and so neither in the header. */
++typedef struct ICompositor5 ICompositor5;
++struct ICompositor5Vtbl
++{
++    HRESULT (STDMETHODCALLTYPE *QueryInterface)(ICompositor5 *iface, REFIID iid, void **out);
++    ULONG (STDMETHODCALLTYPE *AddRef)(ICompositor5 *iface);
++    ULONG (STDMETHODCALLTYPE *Release)(ICompositor5 *iface);
++    HRESULT (STDMETHODCALLTYPE *GetIids)(ICompositor5 *iface, ULONG *count, IID **iids);
++    HRESULT (STDMETHODCALLTYPE *GetRuntimeClassName)(ICompositor5 *iface, HSTRING *name);
++    HRESULT (STDMETHODCALLTYPE *GetTrustLevel)(ICompositor5 *iface, TrustLevel *level);
++    HRESULT (STDMETHODCALLTYPE *get_Comment)(ICompositor5 *iface, HSTRING *value);
++    HRESULT (STDMETHODCALLTYPE *put_Comment)(ICompositor5 *iface, HSTRING value);
++    HRESULT (STDMETHODCALLTYPE *get_GlobalPlaybackRate)(ICompositor5 *iface, FLOAT *value);
++    HRESULT (STDMETHODCALLTYPE *put_GlobalPlaybackRate)(ICompositor5 *iface, FLOAT value);
++    HRESULT (STDMETHODCALLTYPE *CreateBounceScalarAnimation)(ICompositor5 *iface, void **result);
++    HRESULT (STDMETHODCALLTYPE *CreateBounceVector2Animation)(ICompositor5 *iface, void **result);
++    HRESULT (STDMETHODCALLTYPE *CreateBounceVector3Animation)(ICompositor5 *iface, void **result);
++    HRESULT (STDMETHODCALLTYPE *CreateContainerShape)(ICompositor5 *iface, void **result);
++    HRESULT (STDMETHODCALLTYPE *CreateEllipseGeometry)(ICompositor5 *iface, void **result);
++    HRESULT (STDMETHODCALLTYPE *CreateLineGeometry)(ICompositor5 *iface, void **result);
++    HRESULT (STDMETHODCALLTYPE *CreatePathGeometry)(ICompositor5 *iface, void **result);
++    HRESULT (STDMETHODCALLTYPE *CreatePathGeometryWithPath)(ICompositor5 *iface, void *path, void **result);
++    HRESULT (STDMETHODCALLTYPE *CreatePathKeyFrameAnimation)(ICompositor5 *iface, void **result);
++    HRESULT (STDMETHODCALLTYPE *CreateRectangleGeometry)(ICompositor5 *iface, void **result);
++    HRESULT (STDMETHODCALLTYPE *CreateRoundedRectangleGeometry)(ICompositor5 *iface, void **result);
++    HRESULT (STDMETHODCALLTYPE *CreateShapeVisual)(ICompositor5 *iface, void **result);
++    HRESULT (STDMETHODCALLTYPE *CreateSpriteShape)(ICompositor5 *iface, void **result);
++    HRESULT (STDMETHODCALLTYPE *CreateSpriteShapeWithGeometry)(ICompositor5 *iface, void *geometry, void **result);
++    HRESULT (STDMETHODCALLTYPE *CreateViewBox)(ICompositor5 *iface, void **result);
++    HRESULT (STDMETHODCALLTYPE *RequestCommitAsync)(ICompositor5 *iface, IAsyncAction **action);
++};
++struct ICompositor5 { const struct ICompositor5Vtbl *lpVtbl; };
++DEFINE_GUID(IID_ICompositor5, 0x48ea31ad, 0x7fcd, 0x4076, 0xa7, 0x9c, 0x90, 0xcc, 0x4b, 0x85, 0x2c, 0x9b);
++
+ struct compositor;
+ 
+ struct object
+@@ -85,6 +119,9 @@
+     ICompositor ICompositor_iface;
+     ICompositorInterop ICompositorInterop_iface;
+     ICompositorDesktopInterop ICompositorDesktopInterop_iface;
++    ICompositor5 ICompositor5_iface;
++    HSTRING comment;
++    float rate;
+     struct controller *controller;  /* not a reference */
+     HWND window;                    /* that commits, without a controller */
+     BOOL dirty;
+@@ -115,6 +152,7 @@
+ {
+     struct object object;
+     IVisual IVisual_iface;
++    IVisual2 IVisual2_iface;
+     IContainerVisual IContainerVisual_iface;
+     ISpriteVisual ISpriteVisual_iface;
+     IVisualCollection IVisualCollection_iface;
+@@ -125,8 +163,10 @@
+     INT32 count;
+     struct brush *brush;
+     struct list brush_entry;
+-    Vector2 anchor, size;
+-    Vector3 center, offset, scale, axis;
++    HWND root;                      /* the window it is the root of */
++    IVisual *transform_parent;
++    Vector2 anchor, size, relative_size;
++    Vector3 center, offset, scale, axis, relative_offset;
+     Quaternion orientation;
+     Matrix4x4 matrix;
+     float angle, opacity;
+@@ -144,10 +184,13 @@
+     IDesktopWindowTargetInterop IDesktopWindowTargetInterop_iface;
+     IDCompositionTarget *target;
+     struct sprite *root;
++    struct list entry;
+     HWND hwnd;
+     BOOL topmost;
+ };
+ 
++static struct list window_targets = LIST_INIT(window_targets);
++
+ /* objects */
+ 
+ static HRESULT object_query(struct object *object, REFIID iid, void **out)
+@@ -547,8 +590,39 @@
+ 
+ /* visuals */
+ 
++/* What the parent's size adds counts too: of the root, the window's. */
++static Vector2 sprite_size(const struct sprite *sprite);
++
++static Vector2 parent_size(const struct sprite *sprite)
++{
++    Vector2 size = {0};
++    RECT rect;
++
++    if (sprite->parent) return sprite_size(sprite->parent);
++    if (sprite->root && GetClientRect(sprite->root, &rect))
++    {
++        size.X = rect.right;
++        size.Y = rect.bottom;
++    }
++    return size;
++}
++
++static Vector2 sprite_size(const struct sprite *sprite)
++{
++    Vector2 size = sprite->size, parent;
++
++    if (sprite->relative_size.X || sprite->relative_size.Y)
++    {
++        parent = parent_size(sprite);
++        size.X += sprite->relative_size.X * parent.X;
++        size.Y += sprite->relative_size.Y * parent.Y;
++    }
++    return size;
++}
++
+ static void sprite_fill(struct sprite *sprite)
+ {
++    Vector2 size = sprite_size(sprite);
+     struct brush *brush = sprite->brush;
+     IUnknown *content = NULL;
+     struct fill fill = {0};
+@@ -572,19 +646,20 @@
+                 brush->interpolation == CompositionBitmapInterpolationMode_NearestNeighbor
+                 ? DCOMPOSITION_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR : DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR);
+     }
+-    fill.width = sprite->size.X;
+-    fill.height = sprite->size.Y;
++    fill.width = size.X;
++    fill.height = size.Y;
+     visual_set_fill(sprite->visual, &fill);
+     IDCompositionVisual3_SetContent(sprite->visual, content);
+ }
+ 
+-static void sprite_changed(struct sprite *sprite)
++static void sprite_update(struct sprite *sprite)
+ {
++    Vector2 size = sprite_size(sprite), parent = parent_size(sprite);
+     const Quaternion *q = &sprite->orientation;
+     D2D_MATRIX_3X2_F matrix, part;
+     struct prop rotation = {0};
++    struct sprite *child;
+ 
+-    EnterCriticalSection(&dcomp_cs);
+     matrix = make_matrix(1.0f, 0.0f, 0.0f, 1.0f, -sprite->center.X, -sprite->center.Y);
+     part = make_matrix(sprite->scale.X, 0.0f, 0.0f, sprite->scale.Y, 0.0f, 0.0f);
+     matrix = matrix_multiply(&matrix, &part);
+@@ -604,11 +679,24 @@
+             sprite->matrix.M41, sprite->matrix.M42);
+     matrix = matrix_multiply(&matrix, &part);
+     IDCompositionVisual3_SetTransform(sprite->visual, &matrix);
+-    IDCompositionVisual3_SetOffsetX(sprite->visual, sprite->offset.X - sprite->anchor.X * sprite->size.X);
+-    IDCompositionVisual3_SetOffsetY(sprite->visual, sprite->offset.Y - sprite->anchor.Y * sprite->size.Y);
++    IDCompositionVisual3_SetOffsetX(sprite->visual, sprite->offset.X
++            + sprite->relative_offset.X * parent.X - sprite->anchor.X * size.X);
++    IDCompositionVisual3_SetOffsetY(sprite->visual, sprite->offset.Y
++            + sprite->relative_offset.Y * parent.Y - sprite->anchor.Y * size.Y);
+     IDCompositionVisual3_SetOpacity(sprite->visual, sprite->opacity);
+     IDCompositionVisual3_SetVisible(sprite->visual, sprite->visible);
+     sprite_fill(sprite);
++    LIST_FOR_EACH_ENTRY(child, &sprite->children, struct sprite, entry)
++    {
++        if (child->relative_size.X || child->relative_size.Y || child->relative_offset.X || child->relative_offset.Y)
++            sprite_update(child);
++    }
++}
++
++static void sprite_changed(struct sprite *sprite)
++{
++    EnterCriticalSection(&dcomp_cs);
++    sprite_update(sprite);
+     LeaveCriticalSection(&dcomp_cs);
+     changed(sprite->object.compositor);
+ }
+@@ -701,6 +789,51 @@
+     visual_put_TransformMatrix,
+ };
+ 
++INSPECTABLE_METHODS(visual2, sprite, IVisual2, IVisual2_iface)
++VALUE_METHODS(visual2, IVisual2, RelativeOffsetAdjustment, Vector3, relative_offset, sprite_changed)
++VALUE_METHODS(visual2, IVisual2, RelativeSizeAdjustment, Vector2, relative_size, sprite_changed)
++
++static HRESULT STDMETHODCALLTYPE visual2_get_ParentForTransform(IVisual2 *iface, IVisual **value)
++{
++    if ((*value = visual2_from_iface(iface)->transform_parent)) IVisual_AddRef(*value);
++    return S_OK;
++}
++
++static HRESULT STDMETHODCALLTYPE visual2_put_ParentForTransform(IVisual2 *iface, IVisual *value)
++{
++    struct sprite *sprite = visual2_from_iface(iface);
++    IVisual *old;
++
++    if (value)
++    {
++        FIXME("iface %p, value %p: only kept.\n", iface, value);
++        IVisual_AddRef(value);
++    }
++    old = InterlockedExchangePointer((void **)&sprite->transform_parent, value);
++    if (old) IVisual_Release(old);
++    return S_OK;
++}
++
++static const IVisual2Vtbl sprite_visual2_vtbl =
++{
++    INSPECTABLE_ENTRIES(visual2),
++    visual2_get_ParentForTransform,
++    visual2_put_ParentForTransform,
++    visual2_get_RelativeOffsetAdjustment,
++    visual2_put_RelativeOffsetAdjustment,
++    visual2_get_RelativeSizeAdjustment,
++    visual2_put_RelativeSizeAdjustment,
++};
++
++/* The visuals that follow the window's size, before it is drawn. Called with dcomp_cs held. */
++void layout_window(HWND hwnd)
++{
++    struct window_target *target;
++
++    LIST_FOR_EACH_ENTRY(target, &window_targets, struct window_target, entry)
++        if (target->hwnd == hwnd && target->root) sprite_update(target->root);
++}
++
+ /* the children: an object of its own, that lives with the visual */
+ 
+ static inline struct sprite *children_from_iface(IVisualCollection *iface)
+@@ -780,6 +913,7 @@
+         else if (above) list_add_head(&parent->children, &child->entry);
+         else list_add_tail(&parent->children, &child->entry);
+         child->parent = parent;
++        sprite_update(child);
+         ++parent->count;
+         object_addref(&child->object);
+     }
+@@ -922,6 +1056,7 @@
+     struct sprite *sprite = (struct sprite *)object;
+ 
+     if (IsEqualGUID(iid, &IID_IVisual)) return &sprite->IVisual_iface;
++    if (IsEqualGUID(iid, &IID_IVisual2)) return &sprite->IVisual2_iface;
+     if (IsEqualGUID(iid, &IID_IUnknown) || IsEqualGUID(iid, &IID_IContainerVisual)) return &sprite->IContainerVisual_iface;
+     return NULL;
+ }
+@@ -942,6 +1077,7 @@
+     while (!list_empty(&sprite->children)) detach_child(LIST_ENTRY(list_head(&sprite->children), struct sprite, entry));
+     LeaveCriticalSection(&dcomp_cs);
+     sprite_set_brush(sprite, NULL);
++    if (sprite->transform_parent) IVisual_Release(sprite->transform_parent);
+     IDCompositionVisual3_Release(sprite->visual);
+     free(sprite);
+ }
+@@ -964,6 +1100,7 @@
+     }
+     object_init(&sprite->object, class, compositor);
+     sprite->IVisual_iface.lpVtbl = &sprite_visual_vtbl;
++    sprite->IVisual2_iface.lpVtbl = &sprite_visual2_vtbl;
+     sprite->IContainerVisual_iface.lpVtbl = &container_vtbl;
+     sprite->ISpriteVisual_iface.lpVtbl = &sprite_vtbl;
+     sprite->IVisualCollection_iface.lpVtbl = &children_vtbl;
+@@ -1008,6 +1145,12 @@
+     EnterCriticalSection(&dcomp_cs);
+     old = target->root;
+     target->root = root;
++    if (old) old->root = NULL;
++    if (root)
++    {
++        root->root = target->hwnd;
++        sprite_update(root);
++    }
+     IDCompositionTarget_SetRoot(target->target, root ? (IDCompositionVisual *)root->visual : NULL);
+     LeaveCriticalSection(&dcomp_cs);
+     if (old) object_release(&old->object);
+@@ -1065,6 +1208,10 @@
+ {
+     struct window_target *target = (struct window_target *)object;
+ 
++    EnterCriticalSection(&dcomp_cs);
++    list_remove(&target->entry);
++    if (target->root) target->root->root = NULL;
++    LeaveCriticalSection(&dcomp_cs);
+     IDCompositionTarget_Release(target->target);
+     if (target->root) object_release(&target->root->object);
+     free(target);
+@@ -1279,6 +1426,9 @@
+     target->IDesktopWindowTargetInterop_iface.lpVtbl = &target_interop_vtbl;
+     target->hwnd = hwnd;
+     target->topmost = topmost;
++    EnterCriticalSection(&dcomp_cs);
++    list_add_tail(&window_targets, &target->entry);
++    LeaveCriticalSection(&dcomp_cs);
+     *result = &target->IDesktopWindowTarget_iface;
+     return S_OK;
+ }
+@@ -1295,6 +1445,283 @@
+     desktop_interop_EnsureOnThread,
+ };
+ 
++/* an action that is over: what is asked to be shown has been */
++struct done_action
++{
++    IAsyncAction IAsyncAction_iface;
++    IAsyncInfo IAsyncInfo_iface;
++    LONG refcount;
++    IAsyncActionCompletedHandler *handler;
++};
++
++static inline struct done_action *action_from_iface(IAsyncAction *iface)
++{
++    return CONTAINING_RECORD(iface, struct done_action, IAsyncAction_iface);
++}
++
++static HRESULT STDMETHODCALLTYPE action_QueryInterface(IAsyncAction *iface, REFIID iid, void **out)
++{
++    struct done_action *action = action_from_iface(iface);
++
++    if (IsEqualGUID(iid, &IID_IUnknown) || IsEqualGUID(iid, &IID_IInspectable) || IsEqualGUID(iid, &IID_IAgileObject)
++            || IsEqualGUID(iid, &IID_IAsyncAction))
++        *out = &action->IAsyncAction_iface;
++    else if (IsEqualGUID(iid, &IID_IAsyncInfo)) *out = &action->IAsyncInfo_iface;
++    else
++    {
++        WARN("%s not implemented.\n", debugstr_guid(iid));
++        *out = NULL;
++        return E_NOINTERFACE;
++    }
++    IAsyncAction_AddRef(iface);
++    return S_OK;
++}
++
++static ULONG STDMETHODCALLTYPE action_AddRef(IAsyncAction *iface)
++{
++    return InterlockedIncrement(&action_from_iface(iface)->refcount);
++}
++
++static ULONG STDMETHODCALLTYPE action_Release(IAsyncAction *iface)
++{
++    struct done_action *action = action_from_iface(iface);
++    ULONG refcount = InterlockedDecrement(&action->refcount);
++
++    if (!refcount)
++    {
++        if (action->handler) IAsyncActionCompletedHandler_Release(action->handler);
++        free(action);
++    }
++    return refcount;
++}
++
++static HRESULT STDMETHODCALLTYPE action_GetIids(IAsyncAction *iface, ULONG *count, IID **iids)
++{
++    return object_get_iids(count, iids);
++}
++
++static HRESULT STDMETHODCALLTYPE action_GetRuntimeClassName(IAsyncAction *iface, HSTRING *name)
++{
++    static const WCHAR class[] = L"Windows.Foundation.IAsyncAction";
++
++    return WindowsCreateString(class, ARRAY_SIZE(class) - 1, name);
++}
++
++static HRESULT STDMETHODCALLTYPE action_GetTrustLevel(IAsyncAction *iface, TrustLevel *level)
++{
++    *level = BaseTrust;
++    return S_OK;
++}
++
++static HRESULT STDMETHODCALLTYPE action_put_Completed(IAsyncAction *iface, IAsyncActionCompletedHandler *handler)
++{
++    struct done_action *action = action_from_iface(iface);
++
++    if (action->handler) return E_ILLEGAL_DELEGATE_ASSIGNMENT;
++    if (!(action->handler = handler)) return S_OK;
++    IAsyncActionCompletedHandler_AddRef(handler);
++    return IAsyncActionCompletedHandler_Invoke(handler, iface, Completed);
++}
++
++static HRESULT STDMETHODCALLTYPE action_get_Completed(IAsyncAction *iface, IAsyncActionCompletedHandler **handler)
++{
++    if ((*handler = action_from_iface(iface)->handler)) IAsyncActionCompletedHandler_AddRef(*handler);
++    return S_OK;
++}
++
++static HRESULT STDMETHODCALLTYPE action_GetResults(IAsyncAction *iface)
++{
++    return S_OK;
++}
++
++static const IAsyncActionVtbl action_vtbl =
++{
++    INSPECTABLE_ENTRIES(action),
++    action_put_Completed,
++    action_get_Completed,
++    action_GetResults,
++};
++
++static inline IAsyncAction *action_from_info(IAsyncInfo *iface)
++{
++    return &CONTAINING_RECORD(iface, struct done_action, IAsyncInfo_iface)->IAsyncAction_iface;
++}
++
++static HRESULT STDMETHODCALLTYPE info_QueryInterface(IAsyncInfo *iface, REFIID iid, void **out)
++{
++    return action_QueryInterface(action_from_info(iface), iid, out);
++}
++
++static ULONG STDMETHODCALLTYPE info_AddRef(IAsyncInfo *iface)
++{
++    return action_AddRef(action_from_info(iface));
++}
++
++static ULONG STDMETHODCALLTYPE info_Release(IAsyncInfo *iface)
++{
++    return action_Release(action_from_info(iface));
++}
++
++static HRESULT STDMETHODCALLTYPE info_GetIids(IAsyncInfo *iface, ULONG *count, IID **iids)
++{
++    return object_get_iids(count, iids);
++}
++
++static HRESULT STDMETHODCALLTYPE info_GetRuntimeClassName(IAsyncInfo *iface, HSTRING *name)
++{
++    return action_GetRuntimeClassName(action_from_info(iface), name);
++}
++
++static HRESULT STDMETHODCALLTYPE info_GetTrustLevel(IAsyncInfo *iface, TrustLevel *level)
++{
++    *level = BaseTrust;
++    return S_OK;
++}
++
++static HRESULT STDMETHODCALLTYPE info_get_Id(IAsyncInfo *iface, UINT32 *id)
++{
++    *id = 1;
++    return S_OK;
++}
++
++static HRESULT STDMETHODCALLTYPE info_get_Status(IAsyncInfo *iface, AsyncStatus *status)
++{
++    *status = Completed;
++    return S_OK;
++}
++
++static HRESULT STDMETHODCALLTYPE info_get_ErrorCode(IAsyncInfo *iface, HRESULT *code)
++{
++    *code = S_OK;
++    return S_OK;
++}
++
++static HRESULT STDMETHODCALLTYPE info_Cancel(IAsyncInfo *iface)
++{
++    return S_OK;
++}
++
++static HRESULT STDMETHODCALLTYPE info_Close(IAsyncInfo *iface)
++{
++    return S_OK;
++}
++
++static const IAsyncInfoVtbl info_vtbl =
++{
++    INSPECTABLE_ENTRIES(info),
++    info_get_Id,
++    info_get_Status,
++    info_get_ErrorCode,
++    info_Cancel,
++    info_Close,
++};
++
++static HRESULT done_action_create(IAsyncAction **out)
++{
++    struct done_action *action;
++
++    if (!(action = calloc(1, sizeof(*action)))) return E_OUTOFMEMORY;
++    action->IAsyncAction_iface.lpVtbl = &action_vtbl;
++    action->IAsyncInfo_iface.lpVtbl = &info_vtbl;
++    action->refcount = 1;
++    *out = &action->IAsyncAction_iface;
++    return S_OK;
++}
++
++INSPECTABLE_METHODS(compositor5, compositor, ICompositor5, ICompositor5_iface)
++
++static HRESULT STDMETHODCALLTYPE compositor5_get_Comment(ICompositor5 *iface, HSTRING *value)
++{
++    return WindowsDuplicateString(compositor5_from_iface(iface)->comment, value);
++}
++
++static HRESULT STDMETHODCALLTYPE compositor5_put_Comment(ICompositor5 *iface, HSTRING value)
++{
++    struct compositor *compositor = compositor5_from_iface(iface);
++    HSTRING copy;
++    HRESULT hr;
++
++    if (FAILED(hr = WindowsDuplicateString(value, &copy))) return hr;
++    WindowsDeleteString(InterlockedExchangePointer((void **)&compositor->comment, copy));
++    return S_OK;
++}
++
++static HRESULT STDMETHODCALLTYPE compositor5_get_GlobalPlaybackRate(ICompositor5 *iface, FLOAT *value)
++{
++    *value = compositor5_from_iface(iface)->rate;
++    return S_OK;
++}
++
++static HRESULT STDMETHODCALLTYPE compositor5_put_GlobalPlaybackRate(ICompositor5 *iface, FLOAT value)
++{
++    /* Animations are at their end at once. */
++    compositor5_from_iface(iface)->rate = value;
++    return S_OK;
++}
++
++#define STUB5(name) static HRESULT STDMETHODCALLTYPE compositor5_##name(ICompositor5 *iface, void **result) \
++{ \
++    return not_implemented(#name, result); \
++}
++STUB5(CreateBounceScalarAnimation)
++STUB5(CreateBounceVector2Animation)
++STUB5(CreateBounceVector3Animation)
++STUB5(CreateContainerShape)
++STUB5(CreateEllipseGeometry)
++STUB5(CreateLineGeometry)
++STUB5(CreatePathGeometry)
++STUB5(CreatePathKeyFrameAnimation)
++STUB5(CreateRectangleGeometry)
++STUB5(CreateRoundedRectangleGeometry)
++STUB5(CreateShapeVisual)
++STUB5(CreateSpriteShape)
++STUB5(CreateViewBox)
++
++static HRESULT STDMETHODCALLTYPE compositor5_CreatePathGeometryWithPath(ICompositor5 *iface, void *path, void **result)
++{
++    return not_implemented("CreatePathGeometryWithPath", result);
++}
++
++static HRESULT STDMETHODCALLTYPE compositor5_CreateSpriteShapeWithGeometry(ICompositor5 *iface, void *geometry, void **result)
++{
++    return not_implemented("CreateSpriteShapeWithGeometry", result);
++}
++
++static HRESULT STDMETHODCALLTYPE compositor5_RequestCommitAsync(ICompositor5 *iface, IAsyncAction **action)
++{
++    struct compositor *compositor = compositor5_from_iface(iface);
++
++    TRACE("iface %p, action %p.\n", iface, action);
++    /* With a controller it is the program that commits. */
++    if (!compositor->controller) commit(compositor);
++    return done_action_create(action);
++}
++
++static const struct ICompositor5Vtbl compositor5_vtbl =
++{
++    INSPECTABLE_ENTRIES(compositor5),
++    compositor5_get_Comment,
++    compositor5_put_Comment,
++    compositor5_get_GlobalPlaybackRate,
++    compositor5_put_GlobalPlaybackRate,
++    compositor5_CreateBounceScalarAnimation,
++    compositor5_CreateBounceVector2Animation,
++    compositor5_CreateBounceVector3Animation,
++    compositor5_CreateContainerShape,
++    compositor5_CreateEllipseGeometry,
++    compositor5_CreateLineGeometry,
++    compositor5_CreatePathGeometry,
++    compositor5_CreatePathGeometryWithPath,
++    compositor5_CreatePathKeyFrameAnimation,
++    compositor5_CreateRectangleGeometry,
++    compositor5_CreateRoundedRectangleGeometry,
++    compositor5_CreateShapeVisual,
++    compositor5_CreateSpriteShape,
++    compositor5_CreateSpriteShapeWithGeometry,
++    compositor5_CreateViewBox,
++    compositor5_RequestCommitAsync,
++};
++
+ static void *compositor_query(struct object *object, REFIID iid)
+ {
+     struct compositor *compositor = (struct compositor *)object;
+@@ -1302,6 +1729,7 @@
+     if (IsEqualGUID(iid, &IID_IUnknown) || IsEqualGUID(iid, &IID_ICompositor)) return &compositor->ICompositor_iface;
+     if (IsEqualGUID(iid, &IID_ICompositorInterop)) return &compositor->ICompositorInterop_iface;
+     if (IsEqualGUID(iid, &IID_ICompositorDesktopInterop)) return &compositor->ICompositorDesktopInterop_iface;
++    if (IsEqualGUID(iid, &IID_ICompositor5)) return &compositor->ICompositor5_iface;
+     return NULL;
+ }
+ 
+@@ -1317,6 +1745,7 @@
+         /* it is of the thread that made the compositor */
+         PostMessageW(compositor->window, WM_CLOSE, 0, 0);
+     }
++    WindowsDeleteString(compositor->comment);
+     free(compositor);
+ }
+ 
+@@ -1332,6 +1761,8 @@
+     compositor->ICompositor_iface.lpVtbl = &compositor_vtbl;
+     compositor->ICompositorInterop_iface.lpVtbl = &interop_vtbl;
+     compositor->ICompositorDesktopInterop_iface.lpVtbl = &desktop_interop_vtbl;
++    compositor->ICompositor5_iface.lpVtbl = &compositor5_vtbl;
++    compositor->rate = 1.0f;
+     if (!(compositor->controller = controller)) compositor->window = create_commit_window(compositor);
+     return compositor;
+ }
+@@ -1356,7 +1787,9 @@
+ 
+ static HRESULT STDMETHODCALLTYPE controller_EnsurePreviousCommitCompletedAsync(ICompositorController *iface, IAsyncAction **action)
+ {
+-    return not_implemented("EnsurePreviousCommitCompletedAsync", (void **)action);
++    TRACE("iface %p, action %p.\n", iface, action);
++    /* A commit is drawn when it returns. */
++    return done_action_create(action);
+ }
+ 
+ static HRESULT STDMETHODCALLTYPE controller_add_CommitNeeded(ICompositorController *iface,

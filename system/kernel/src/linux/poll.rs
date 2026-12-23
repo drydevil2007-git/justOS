@@ -14,7 +14,7 @@
 //! at every few milliseconds.
 
 use super::fd::{self, Desc, Kind};
-use super::{err, user_bytes};
+use super::{err, user_bytes, user_bytes_mut};
 use crate::sync::IrqLock;
 use crate::task::WaitQueue;
 use alloc::collections::BTreeMap;
@@ -82,7 +82,7 @@ pub fn sys_poll(ptr: u64, n: u64, timeout_ms: i64) -> i64 {
     if n > 4096 {
         return -err::EINVAL;
     }
-    let fds = match user_bytes(ptr, n * 8) {
+    let fds = match user_bytes_mut(ptr, n * 8) {
         Ok(b) => b,
         Err(e) => return e,
     };
@@ -127,7 +127,7 @@ fn timespec_ms(ptr: u64) -> Result<i64, i64> {
     let b = user_bytes(ptr, 16)?;
     let s = i64::from_le_bytes(b[0..8].try_into().unwrap());
     let ns = i64::from_le_bytes(b[8..16].try_into().unwrap());
-    Ok(s.saturating_mul(1000) + ns / 1_000_000 + if ns % 1_000_000 != 0 { 1 } else { 0 })
+    Ok(s.saturating_mul(1000).saturating_add(ns / 1_000_000).saturating_add(if ns % 1_000_000 != 0 { 1 } else { 0 }))
 }
 
 pub fn sys_ppoll(ptr: u64, n: u64, ts: u64) -> i64 {
@@ -182,7 +182,7 @@ pub fn sys_select(n: u64, rd: u64, wr: u64, ex: u64, timeout_ms: i64) -> i64 {
     let (count, r1, w1) = r.unwrap_or((0, alloc::vec![0; bytes], alloc::vec![0; bytes]));
     for (p, v) in [(rd, &r1), (wr, &w1), (ex, &alloc::vec![0u8; bytes])] {
         if p != 0 {
-            if let Ok(b) = user_bytes(p, bytes as u64) {
+            if let Ok(b) = user_bytes_mut(p, bytes as u64) {
                 b.copy_from_slice(v);
             }
         }
@@ -200,7 +200,7 @@ pub fn sys_select_tv(n: u64, rd: u64, wr: u64, ex: u64, tv: u64) -> i64 {
                 let us = i64::from_le_bytes(b[8..16].try_into().unwrap());
                 // Rounded up, as for ppoll: a timeout under a millisecond
                 // still waits.
-                s.saturating_mul(1000).saturating_add((us.max(0) + 999) / 1000)
+                s.saturating_mul(1000).saturating_add(us.max(0).saturating_add(999) / 1000)
             }
             Err(e) => return e,
         }
@@ -235,7 +235,27 @@ pub struct Epoll {
     wq: Arc<WaitQueue>,
 }
 
+const EPOLL_MAX_DEPTH: u8 = 4;
+const ELOOP: i64 = 40;
+
 impl Epoll {
+    /// Checks whether adding `target` to `ep` would create a cycle or exceed
+    /// the maximum epoll nesting depth.
+    fn check_loop(ep: &Arc<Desc>, target: &Arc<Desc>, depth: u8) -> Result<(), i64> {
+        if Arc::ptr_eq(ep, target) {
+            return Err(-ELOOP);
+        }
+        let Kind::Epoll(sub) = &target.kind else { return Ok(()) };
+        if depth >= EPOLL_MAX_DEPTH {
+            return Err(-ELOOP);
+        }
+        let children: Vec<Arc<Desc>> = sub.watches.lock().values().filter_map(|x| x.desc.upgrade()).collect();
+        for c in children {
+            Self::check_loop(ep, &c, depth + 1)?;
+        }
+        Ok(())
+    }
+
     /// What wakes a wait on this set: its own queue (the set changed) and
     /// what wakes a wait on each armed descriptor in it.
     pub fn waits(&self, w: &mut fd::Waits, depth: u32) {
@@ -248,13 +268,16 @@ impl Epoll {
 
     /// Whether a wait would report something; it reports nothing itself,
     /// so one-shot entries stay armed for the wait that follows.
-    pub fn any_ready(&self) -> bool {
-        !self.collect(1, false).is_empty()
+    pub fn any_ready(&self, depth: u8) -> bool {
+        depth <= EPOLL_MAX_DEPTH && !self.collect(1, false, depth).is_empty()
     }
 
     /// The events to report (at most `max`); `report` disarms the entries
     /// that go quiet once reported.
-    fn collect(&self, max: usize, report: bool) -> Vec<(u32, u64)> {
+    fn collect(&self, max: usize, report: bool, depth: u8) -> Vec<(u32, u64)> {
+        if depth > EPOLL_MAX_DEPTH {
+            return Vec::new();
+        }
         let trace = report && super::traced(232);
         let list: Vec<(i32, Arc<Desc>, u32, u64, Option<u64>)> = self
             .watches
@@ -275,7 +298,7 @@ impl Epoll {
             if edges.is_some() && edges == seen {
                 continue;
             }
-            let (r, w, h) = fd::readiness(&d);
+            let (r, w, h) = fd::readiness_depth(&d, depth);
             let mut ev = 0;
             if r && want & EPOLLIN != 0 {
                 ev |= EPOLLIN;
@@ -315,6 +338,14 @@ pub fn sys_epoll_ctl(epfd: i32, op: u32, fd_: i32, ev: u64) -> i64 {
     let Some(ep) = fd::get(epfd) else { return -err::EBADF };
     let Kind::Epoll(e) = &ep.kind else { return -err::EINVAL };
     let Some(target) = fd::get(fd_) else { return -err::EBADF };
+    if op == ADD {
+        if epfd == fd_ || Arc::ptr_eq(&ep, &target) {
+            return -err::EINVAL;
+        }
+        if let Err(err) = Epoll::check_loop(&ep, &target, 0) {
+            return err;
+        }
+    }
     let (events, data) = if op == DEL {
         (0, 0)
     } else {
@@ -360,13 +391,13 @@ pub fn sys_epoll_wait(epfd: i32, out: u64, max: i32, timeout_ms: i64) -> i64 {
     let Kind::Epoll(e) = &ep.kind else { return -err::EINVAL };
     let max = (max as usize).min(1024);
     let got = match wait(&[&ep], timeout_ms, || {
-        let v = e.collect(max, true);
+        let v = e.collect(max, true, 0);
         (!v.is_empty()).then_some(v)
     }) {
         Ok(v) => v.unwrap_or_default(),
         Err(x) => return x,
     };
-    let buf = match user_bytes(out, (got.len() * 12) as u64) {
+    let buf = match user_bytes_mut(out, (got.len() * 12) as u64) {
         Ok(b) => b,
         Err(e) => return e,
     };

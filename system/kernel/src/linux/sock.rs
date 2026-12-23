@@ -11,7 +11,7 @@
 
 use super::fd::{self, Desc, Kind, O_NONBLOCK, O_RDWR};
 use super::netlink::{self, Netlink};
-use super::{err, unix, user_bytes};
+use super::{err, unix, user_bytes, user_bytes_mut};
 use crate::net::tcp::{self, Conn, Read};
 use crate::net::{self, Ip};
 use crate::sync::IrqLock;
@@ -144,11 +144,11 @@ fn write_addr(ptr: u64, lenp: u64, ip: Ip, port: u16, v6: bool) -> i64 {
     };
     sa[2..4].copy_from_slice(&port.to_be_bytes());
     let n = cap.min(size);
-    match user_bytes(ptr, n as u64) {
+    match user_bytes_mut(ptr, n as u64) {
         Ok(b) => b.copy_from_slice(&sa[..n]),
         Err(e) => return e,
     }
-    if let Ok(b) = user_bytes(lenp, 4) {
+    if let Ok(b) = user_bytes_mut(lenp, 4) {
         b.copy_from_slice(&(size as u32).to_le_bytes());
     }
     0
@@ -633,7 +633,7 @@ pub fn sys_recvfrom(fd: i32, ptr: u64, len: u64, flags: u64, addr: u64, lenp: u6
         Ok(d) => d,
         Err(e) => return e,
     };
-    let buf = match user_bytes(ptr, len) {
+    let buf = match user_bytes_mut(ptr, len) {
         Ok(b) => b,
         Err(e) => return e,
     };
@@ -704,10 +704,20 @@ pub fn sys_sendmsg(fd: i32, msg: u64, flags: u64) -> i64 {
 }
 
 fn gather(iov: u64, count: u64, mut f: impl FnMut(&[u8])) -> Result<(), i64> {
-    let v = user_bytes(iov, count.saturating_mul(16))?.to_vec();
+    const MAX_IOV: u64 = 1024;
+    const MAX_GATHER: u64 = 16 << 20;
+    if count > MAX_IOV {
+        return Err(-err::EINVAL);
+    }
+    let v = user_bytes(iov, count * 16)?.to_vec();
+    let mut total = 0u64;
     for c in v.chunks(16) {
         let base = u64::from_le_bytes(c[..8].try_into().unwrap());
         let len = u64::from_le_bytes(c[8..].try_into().unwrap());
+        total = total.checked_add(len).ok_or(-err::EINVAL)?;
+        if total > MAX_GATHER {
+            return Err(-err::EMSGSIZE);
+        }
         if len > 0 {
             f(user_bytes(base, len)?);
         }
@@ -722,12 +732,18 @@ pub fn sys_recvmsg(fd: i32, msg: u64, flags: u64) -> i64 {
     };
     let rd = |o: usize| u64::from_le_bytes(m[o..o + 8].try_into().unwrap());
     let (name, iov, iovlen) = (rd(0), rd(16), rd(24));
+    if iovlen > 1024 {
+        return -err::EINVAL;
+    }
     let d = match socket_of(fd) {
         Ok(d) => d,
         Err(e) => return e,
     };
-    let total: u64 = match user_bytes(iov, iovlen.saturating_mul(16)) {
-        Ok(v) => v.chunks(16).map(|c| u64::from_le_bytes(c[8..].try_into().unwrap())).sum(),
+    let total: u64 = match user_bytes(iov, iovlen * 16) {
+        Ok(v) => match v.chunks(16).try_fold(0u64, |acc, c| acc.checked_add(u64::from_le_bytes(c[8..].try_into().unwrap()))) {
+            Some(t) => t,
+            None => return -err::EINVAL,
+        },
         Err(e) => return e,
     };
     let cap = total.min(1 << 20) as usize;
@@ -754,7 +770,7 @@ pub fn sys_recvmsg(fd: i32, msg: u64, flags: u64) -> i64 {
             if link(&d).unwrap().passcred.load(core::sync::atomic::Ordering::Relaxed) {
                 if let Ok(h) = user_bytes(msg + 32, 16) {
                     let (control, room) = (u64::from_le_bytes(h[0..8].try_into().unwrap()), u64::from_le_bytes(h[8..16].try_into().unwrap()));
-                    match user_bytes(control, 32) {
+                    match user_bytes_mut(control, 32) {
                         Ok(c) if control != 0 && room >= 32 => {
                             c.fill(0);
                             c[0..8].copy_from_slice(&28u64.to_le_bytes()); // cmsg_len
@@ -766,7 +782,7 @@ pub fn sys_recvmsg(fd: i32, msg: u64, flags: u64) -> i64 {
                     }
                 }
             }
-            if let Ok(b) = user_bytes(msg + 40, 16) {
+            if let Ok(b) = user_bytes_mut(msg + 40, 16) {
                 b[0..8].copy_from_slice(&controllen.to_le_bytes()); // msg_controllen
                 b[8..12].copy_from_slice(&mflags.to_le_bytes()); // msg_flags
             }
@@ -790,7 +806,7 @@ pub fn sys_recvmsg(fd: i32, msg: u64, flags: u64) -> i64 {
     }
     if local(&d).is_none() {
         // No control data, no flags.
-        if let Ok(b) = user_bytes(msg + 40, 16) {
+        if let Ok(b) = user_bytes_mut(msg + 40, 16) {
             b[0..8].copy_from_slice(&0u64.to_le_bytes()); // msg_controllen
             b[8..12].copy_from_slice(&0u32.to_le_bytes()); // msg_flags
         }
@@ -809,7 +825,7 @@ fn scatter(iov: u64, iovlen: u64, tmp: &[u8]) {
         let base = u64::from_le_bytes(c[..8].try_into().unwrap());
         let len = u64::from_le_bytes(c[8..].try_into().unwrap()) as usize;
         let k = len.min(tmp.len() - off);
-        if let Ok(b) = user_bytes(base, k as u64) {
+        if let Ok(b) = user_bytes_mut(base, k as u64) {
             b.copy_from_slice(&tmp[off..off + k]);
         }
         off += k;
@@ -937,32 +953,28 @@ pub fn sys_getsockopt(fd: i32, level: u64, name: u64, val: u64, lenp: u64) -> i6
         Ok(d) => d,
         Err(e) => return e,
     };
-    if let Some(u) = local(&d) {
-        let v = if level == SOL_SOCKET { u.option(name) } else { None };
-        let v = v.unwrap_or_else(|| Vec::from(0u32.to_le_bytes()));
+    let write_opt = |bytes: &[u8]| {
         if val != 0 {
             let cap = user_bytes(lenp, 4).map(|b| u32::from_le_bytes(b[..4].try_into().unwrap()) as usize).unwrap_or(0);
-            let k = cap.min(v.len());
-            if let Ok(b) = user_bytes(val, k as u64) {
-                b.copy_from_slice(&v[..k]);
+            let k = cap.min(bytes.len());
+            if let Ok(b) = user_bytes_mut(val, k as u64) {
+                b.copy_from_slice(&bytes[..k]);
             }
-            if let Ok(b) = user_bytes(lenp, 4) {
+            if let Ok(b) = user_bytes_mut(lenp, 4) {
                 b.copy_from_slice(&(k as u32).to_le_bytes());
             }
         }
+    };
+    if let Some(u) = local(&d) {
+        let v = if level == SOL_SOCKET { u.option(name) } else { None };
+        let v = v.unwrap_or_else(|| Vec::from(0u32.to_le_bytes()));
+        write_opt(&v);
         return 0;
     }
     if link(&d).is_some() {
         // SO_TYPE: SOCK_RAW; anything else 0.
         let v: i32 = if (level, name) == (SOL_SOCKET, SO_TYPE) { 3 } else { 0 };
-        if val != 0 {
-            if let Ok(b) = user_bytes(val, 4) {
-                b.copy_from_slice(&v.to_le_bytes());
-            }
-            if let Ok(b) = user_bytes(lenp, 4) {
-                b.copy_from_slice(&4u32.to_le_bytes());
-            }
-        }
+        write_opt(&v.to_le_bytes());
         return 0;
     }
     let s = sock(&d);
@@ -973,14 +985,7 @@ pub fn sys_getsockopt(fd: i32, level: u64, name: u64, val: u64, lenp: u64) -> i6
         let mut tv = [0u8; 16];
         tv[..8].copy_from_slice(&((ms / 1000) as i64).to_le_bytes());
         tv[8..].copy_from_slice(&(((ms % 1000) * 1000) as i64).to_le_bytes());
-        if val != 0 {
-            if let Ok(b) = user_bytes(val, 16) {
-                b.copy_from_slice(&tv);
-            }
-            if let Ok(b) = user_bytes(lenp, 4) {
-                b.copy_from_slice(&16u32.to_le_bytes());
-            }
-        }
+        write_opt(&tv);
         return 0;
     }
     // TCP_INFO: only tcpi_state, its first byte. Wine's wineserver lists
@@ -996,16 +1001,7 @@ pub fn sys_getsockopt(fd: i32, level: u64, name: u64, val: u64, lenp: u64) -> i6
         };
         let mut info = [0u8; 232];
         info[0] = state;
-        if val != 0 {
-            let cap = user_bytes(lenp, 4).map(|b| u32::from_le_bytes(b[..4].try_into().unwrap()) as usize).unwrap_or(0);
-            let k = cap.min(info.len());
-            if let Ok(b) = user_bytes(val, k as u64) {
-                b.copy_from_slice(&info[..k]);
-            }
-            if let Ok(b) = user_bytes(lenp, 4) {
-                b.copy_from_slice(&(k as u32).to_le_bytes());
-            }
-        }
+        write_opt(&info);
         return 0;
     }
     let v: i32 = match (level, name) {
@@ -1022,13 +1018,6 @@ pub fn sys_getsockopt(fd: i32, level: u64, name: u64, val: u64, lenp: u64) -> i6
         }
         _ => 0,
     };
-    if val != 0 {
-        if let Ok(b) = user_bytes(val, 4) {
-            b.copy_from_slice(&v.to_le_bytes());
-        }
-        if let Ok(b) = user_bytes(lenp, 4) {
-            b.copy_from_slice(&4u32.to_le_bytes());
-        }
-    }
+    write_opt(&v.to_le_bytes());
     0
 }

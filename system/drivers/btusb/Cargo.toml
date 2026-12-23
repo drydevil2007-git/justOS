@@ -6,6 +6,13 @@ edition.workspace = true
 publish.workspace = true
 authors.workspace = true
 
+# The Intel, MediaTek and Qualcomm firmware logic (src/intel.rs, src/mtk.rs, src/qca.rs): a library, so that it is tested on the build
+# machine.
+[lib]
+name = "bt_intel"
+path = "src/intel.rs"
+test = true
+
 [[bin]]
 name = "btusb"
 path = "src/main.rs"

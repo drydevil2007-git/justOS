@@ -45,6 +45,35 @@ pub fn table(file: &[u8], offset: usize, size: usize) -> Option<Table> {
     Some(Table { path, aid, regs })
 }
 
+/// The tables of a chip whose firmware file carries none (the 8852A):
+/// rtw89's C tables turned into a blob, "R52T", the number of tables, then
+/// for each its element id, radio path and entry count, then its
+/// (address, value) pairs; little-endian 32-bit words throughout.
+pub fn blob_tables(blob: &[u8]) -> Vec<(u32, Table)> {
+    let w = |i: usize| blob.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let mut out = Vec::new();
+    if blob.get(..4) != Some(b"R52T") {
+        return out;
+    }
+    let Some(n) = w(4) else { return out };
+    let mut at = 8;
+    for _ in 0..n {
+        let (Some(id), Some(path), Some(count)) = (w(at), w(at + 4), w(at + 8)) else { break };
+        at += 12;
+        let len = count as usize * 8;
+        let Some(body) = blob.get(at..at + len) else { break };
+        let regs = body
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|c| (u32::from_le_bytes([c[0], c[1], c[2], c[3]]), u32::from_le_bytes([c[4], c[5], c[6], c[7]])))
+            .collect();
+        out.push((id, Table { path: path as u8, aid: 0, regs }));
+        at += len;
+    }
+    out
+}
+
 const COND_IF: u32 = 0x8;
 const COND_ELIF: u32 = 0x9;
 const COND_ELSE: u32 = 0xA;
@@ -274,6 +303,26 @@ mod tests {
         assert_eq!(chan_idx(40), 2 << 4 | 2);
         assert_eq!(chan_idx(140), 4 << 4 | 4);
         assert_eq!(chan_idx(165), 5 << 4 | 8);
+    }
+
+    #[test]
+    fn rtl8852a_tables() {
+        let blob = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/firmware/rtw8852a_tables.bin")).unwrap();
+        let t = blob_tables(&blob);
+        let ids: Vec<u32> = t.iter().map(|(id, _)| *id).collect();
+        assert_eq!(ids, [ELM_BB_REG, ELM_RADIO_A, ELM_RADIO_B, ELM_RF_NCTL]);
+        assert_eq!(t[2].1.path, 1);
+        assert_eq!(t[0].1.regs.len(), 1267);
+        // RFE types the 8852A's radio headlines name, cuts B and C.
+        for (_, tbl) in &t {
+            for rfe in [1, 2, 3, 0x25, 0x26, 0x32, 0x36] {
+                for cv in [1, 2] {
+                    let s = select(&tbl.regs, rfe, cv).unwrap();
+                    assert!(!s.is_empty() && s.len() < tbl.regs.len() + 1);
+                }
+            }
+        }
+        assert!(blob_tables(b"nope").is_empty());
     }
 
     #[test]

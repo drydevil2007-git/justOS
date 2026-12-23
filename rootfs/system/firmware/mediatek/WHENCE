@@ -1,0 +1,37 @@
+Firmware for MediaTek Wi-Fi 6, 6E and 7 cards (MT7921, MT7922, MT7920,
+MT7925),
+loaded by the mt7921e driver (system/drivers/mt7921e), and for their
+Bluetooth half (BT_RAM_CODE_*), loaded by btusb.
+
+Source: linux-firmware, https://gitlab.com/kernel-firmware/linux-firmware
+Branch: main, fetched 2026-12-16 (mt7925/: 2026-12-19; BT_RAM_CODE_*:
+2026-12-20, from the git.kernel.org mirror). Files not
+modified.
+Licence: LICENCE.mediatek
+
+File: mediatek/WIFI_MT7922_patch_mcu_1_1_hdr.bin
+  sha256 88170a049a9447da71597d4130517a696936c70b58f1b3075aadfd0bc9483397
+File: mediatek/WIFI_MT7961_patch_mcu_1_2_hdr.bin
+  sha256 66adf9aef58a44ae8d3b572f81eb8d9c7ca7a67e72d2367ae9c2972a080d7935
+File: mediatek/WIFI_MT7961_patch_mcu_1a_2_hdr.bin
+  sha256 a766c4e39815e554c80ce5b1596095ff283a60db93356679fecd6494f71cee23
+File: mediatek/WIFI_RAM_CODE_MT7922_1.bin
+  sha256 c9ec89b9c819998d1a90542ca8d4ef623edcf73404eb250744f71cea438cef85
+File: mediatek/WIFI_RAM_CODE_MT7961_1.bin
+  sha256 2a4718927c29a557463a42b7cb79172dac985bf4a2d9889c61c8c1defece48b8
+File: mediatek/WIFI_RAM_CODE_MT7961_1a.bin
+  sha256 3edec74ffe341b917e7fa4ddb2b68851411f2416555f10619a5900fa4b141e6c
+File: mediatek/mt7925/WIFI_MT7925_PATCH_MCU_1_1_hdr.bin
+  sha256 c880a125a2928087fe3ac8a57798aff22a26ea2c57cf55f8c8cea4f1410354e5
+File: mediatek/mt7925/WIFI_RAM_CODE_MT7925_1_1.bin
+  sha256 968a760775503fdc695b8e62b8a82251feb3fa791b9feda38486b6c6a6c24a07
+File: mediatek/BT_RAM_CODE_MT7902_1_1_hdr.bin
+  sha256 4f53b5e02fbd933172e18caf952bda410a877eaad00561781528cb4aff58dc38
+File: mediatek/BT_RAM_CODE_MT7922_1_1_hdr.bin
+  sha256 b81fe935fc9ab7be192c63b24b1885d9d028258f11eda9fa9c49d9dfd3c45427
+File: mediatek/BT_RAM_CODE_MT7961_1_2_hdr.bin
+  sha256 9005c275a688648a0f25f31a0922b0e90caeeb920b7647a1dfc89877273a1e9e
+File: mediatek/BT_RAM_CODE_MT7961_1a_2_hdr.bin
+  sha256 671d18fd594a73bc4747c1922b17271878c8bb26fa8fd122238e797d52e337e9
+File: mediatek/mt7925/BT_RAM_CODE_MT7925_1_1_hdr.bin
+  sha256 0216cdfa5661c35497b416e71cf308aadce42fedb66a2acc5a83ac103ec3b6f9

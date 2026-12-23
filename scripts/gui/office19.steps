@@ -1,0 +1,55 @@
+# Office (Click-to-Run) installed from a local copy of its files with the
+# Office Deployment Tool, once, and the disk kept (KEEP=<disk>) for the
+# tests of Office's windows that follow (office20.steps). Through QEMU's
+# emulated network the web installer downloads at a few dozen KiB/s; the
+# files are fetched on the host and put on the disk instead:
+#
+# download odt.exe http://officecdn.microsoft.com/pr/wsus/setup.exe
+# download Office/Data/... from
+#   http://officecdn.microsoft.com/pr/492350f6-3a01-4f97-b9c0-c7c6ddf67d60/Office/Data/
+#   v64.cab, v64_<build>.cab and, in <build>/: i640.cab, i641040.cab,
+#   s640.cab, s641040.cab, stream.x64.x-none.dat(.cat),
+#   stream.x64.it-it.dat(.cat)   (3.3 GB for 16.0.20326.20468)
+# justtool fs <disk> put ... /home/odt.exe, /home/config.xml and the files
+#   under /home/officesrc/Office/Data/; the image needs SIZE=20G, and the
+#   settings file with setup=done.
+# config.xml:
+#   <Configuration>
+#     <Add OfficeClientEdition="64" SourcePath="Z:\home\officesrc"
+#          Version="16.0.20326.20468" AllowCdnFallback="False">
+#       <Product ID="O365ProPlusRetail"><Language ID="it-it" />
+#         <ExcludeApp ID="Groove" /><ExcludeApp ID="Lync" />
+#         <ExcludeApp ID="OneDrive" /><ExcludeApp ID="Teams" /></Product>
+#     </Add>
+#     <Property Name="SharedComputerLicensing" Value="1" />
+#     <Updates Enabled="FALSE" />
+#     <Display Level="None" AcceptEULA="TRUE" />
+#   </Configuration>
+#
+# The install takes about two hours without KVM. It is over when the
+# Click-to-Run log says so: odt.exe itself may stay running afterwards, and
+# Office stopped before the end (in its integration) does not start Word.
+wait 30
+serial export WAYLAND_DISPLAY=
+serial export XDG_RUNTIME_DIR=
+serial export WINEDEBUG=-all
+serial cd sys:/usr/lib/wine
+serial ./wine64 wineboot --init
+wait 120
+serial export WAYLAND_DISPLAY=wayland-0
+serial export XDG_RUNTIME_DIR=/home/tmp
+serial ./wine64 Z:\home\odt.exe /configure Z:\home\config.xml &
+wait 300
+shot installing1
+serial cd sys:/usr/bin
+serial ./sh -c "n=0; while ! cat /home/.wine/drive_c/users/root/AppData/Local/Temp/*.log 2>/dev/null | tr -d '\000' | grep -q 'StandaloneStartupBehavior::Start - Exit with error code 0' && [ $n -lt 200 ]; do sleep 60; n=$((n+1)); done; echo office-$(echo installed) $n"
+serial cd sys:/usr/lib/wine
+until 12500 office-installed
+wait 60
+shot office-installed
+serial ./wine64 taskkill /f /t /im odt.exe
+wait 20
+serial ./wine64 wineboot --shutdown
+wait 60
+serial shutdown
+wait 30

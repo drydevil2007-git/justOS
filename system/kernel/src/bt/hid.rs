@@ -94,6 +94,9 @@ fn decode(h: &mut HidIn, data: &[u8]) -> Vec<Ev> {
         if r.wheel != 0 {
             out.push((INPUT_REL, AXIS_WHEEL, -r.wheel));
         }
+        if r.hwheel != 0 {
+            out.push((INPUT_REL, justdk::AXIS_HWHEEL, r.hwheel));
+        }
         if let Some(x) = r.abs_x {
             out.push((INPUT_ABS, AXIS_X, x));
         }

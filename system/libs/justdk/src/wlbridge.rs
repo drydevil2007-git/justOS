@@ -20,10 +20,11 @@ pub const DEVICE: &str = "/dev/justos/wayland";
 /// [`DEVICE`].
 pub const COMPOSITOR: &str = "/usr/libexec/justos/justwl";
 
-/// `[client pid, width, height, parent, title ptr, title len, app id ptr,
-/// app id len]` -> the window's handle: a window of the client's (its icon
-/// is the program's), content `width` x `height` units, kept above window
-/// `parent` (0: none). It shows once it has a frame.
+/// `[client pid, width, height, parent, title ptr, title len | app id len
+/// << 32, app id ptr, place]` -> the window's handle: a window of the
+/// client's (its icon is the program's), content `width` x `height` units,
+/// kept above window `parent` (0: none), at `place` over it (see
+/// [`PLACE`]). It shows once it has a frame.
 pub const CREATE: u64 = 0x4a57_0001;
 /// `[handle, pixels ptr, width, height, scale, dirty x | y << 32, dirty w |
 /// h << 32]`: a frame of `width` x `height` pixels of 0xAARRGGBB at `scale`
@@ -68,6 +69,19 @@ pub const CLIP_MAX: u64 = 16 << 20;
 /// (the arrow stays where it is and movements come as [`EV_RELATIVE`]: games,
 /// 3D programs) or [`POINTER_CONFINED`] (the arrow stays on the content).
 pub const CONSTRAIN: u64 = 0x4a57_000e;
+/// `[handle, on]`: the client asked for the window to be minimised
+/// (`xdg_toplevel.set_minimized`; [`EV_RESTORE`] tells it when it comes
+/// back), or (on 0) restored itself and is to be shown again.
+pub const MINIMIZE: u64 = 0x4a57_000f;
+/// `[handle, parent, place]`: the window belongs to window `parent` (0:
+/// none), with its top left corner at `place` from that one's: `x | y <<
+/// 32` (units), or [`NO_PLACE`] (in the middle of it when it opens, where
+/// it is when it is open already).
+pub const PLACE: u64 = 0x4a57_0010;
+pub const NO_PLACE: u64 = 0x8000_0000_8000_0000;
+/// `[handle, width, height]`: the program made its window's content this
+/// size by itself (units).
+pub const RESIZE: u64 = 0x4a57_0011;
 pub const POINTER_FREE: u64 = 0;
 pub const POINTER_LOCKED: u64 = 1;
 pub const POINTER_CONFINED: u64 = 2;
@@ -108,7 +122,8 @@ pub const EV_LEAVE: u64 = 3;
 /// A key: a is its code as `WIN_EV_KEY` has it (a character or a
 /// `KEY_*`, with `MOD_*` bits), b the modifiers held now (`MOD_*`).
 pub const EV_KEY: u64 = 4;
-/// The wheel turned a lines (signed; down is positive).
+/// The wheel turned a lines (signed; down is positive), the horizontal
+/// one b columns (right is positive).
 pub const EV_SCROLL: u64 = 5;
 /// The window shows its content at a x b units now.
 pub const EV_RESIZE: u64 = 6;
@@ -120,6 +135,8 @@ pub const EV_DRAWN: u64 = 8;
 pub const EV_CLOSE: u64 = 9;
 /// The pointer, locked, moved by (a, b) units (signed).
 pub const EV_RELATIVE: u64 = 10;
+/// The window, minimised, came back (from the dock or the taskbar).
+pub const EV_RESTORE: u64 = 11;
 
 /// evdev button codes.
 pub const BTN_LEFT: u64 = 0x110;

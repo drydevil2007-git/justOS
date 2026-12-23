@@ -1,0 +1,27 @@
+[package]
+name = "hyperv"
+description = "justOS driver: Hyper-V's VMBus with its disks, network, keyboard and mouse"
+version = "1.0.0"
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+
+# Messages and rings: a library, so that they are tested on the build
+# machine.
+[lib]
+name = "hyperv_proto"
+path = "src/proto.rs"
+test = true
+
+[[bin]]
+name = "hyperv"
+path = "src/main.rs"
+test = false
+bench = false
+
+[target.'cfg(target_os = "none")'.dependencies]
+justdrv.workspace = true
+justscsi.workspace = true
+
+[lints]
+workspace = true

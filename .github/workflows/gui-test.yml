@@ -46,7 +46,7 @@ on:
 jobs:
   gui:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 200
     steps:
       - uses: actions/checkout@v4
 
@@ -101,7 +101,13 @@ jobs:
           rm -rf build/qemu-venus/src/*/build
 
       - name: Build
-        run: make image IMAGE=build/justos-gui.img SIZE=${{ inputs.size }}
+        run: |
+          # "# live cd" in the steps: the live CD instead, without the setup.
+          if grep -q '^# live cd' "scripts/gui/${{ inputs.steps }}.steps"; then
+            make iso ISO=build/justos-gui.img SECURE_BOOT=0
+          else
+            make image IMAGE=build/justos-gui.img SIZE=${{ inputs.size }}
+          fi
 
       - name: Test data
         if: inputs.testdata != ''
@@ -119,8 +125,8 @@ jobs:
       # Public programs a script needs: lines "# download <name> <source>" in
       # its .steps file, where the source is a URL or gh:<owner>/<repo>:<regex>
       # (the first asset whose name matches, of the repository's last ten releases),
-      # or cc:<file.c> for a test program of this repository, built with MinGW
-      # (32-bit when the name ends in 32.exe). Each goes in /home/<name>; a
+      # winget:<id> for the newest installer of a winget package, or cc:<file.c> for a test program of this repository, built with MinGW
+      # (32-bit when the name ends in 32.exe; a .cs is a .NET library). Each goes in /home/<name>; a
       # name ending in / is a zip archive, unpacked in that folder.
       - name: Downloads
         env:
@@ -137,8 +143,23 @@ jobs:
                     [ -n "$url" ] || url=$(gh api "repos/$repo/releases/latest" --jq '.assets[].browser_download_url' | grep -E "/${spec#*:}\$" | head -1)
                     [ -n "$url" ] || gh api "repos/$repo/releases/latest" --jq '"  assets of " + .tag_name + ": " + ([.assets[].name] | join(" "))'
                     [ -n "$url" ] && curl -fsSL --retry 3 -o "build/dl/$name" "$url" ;;
+              # winget:<PackageIdentifier>: the installer of the package's
+              # newest version in Microsoft's winget manifests (the x64 one, else the first).
+              winget:*) id=${src#winget:}; first=$(printf %s "${id:0:1}" | tr A-Z a-z)
+                    mp="manifests/$first/${id//.//}"
+                    ver=$(gh api "repos/microsoft/winget-pkgs/contents/$mp" --jq '.[] | select(.type == "dir") | .name | select(test("^v?[0-9]"))' | sort -V | tail -1)
+                    url=$(curl -fsSL "https://raw.githubusercontent.com/microsoft/winget-pkgs/master/$mp/$ver/$id.installer.yaml" | tr -d "'\"\r" | awk '/Architecture: *x64/ {x=1} /InstallerUrl:/ {u=$2; if (!f) f=u; if (x && !g) g=u; x=0} END {print (g ? g : f)}')
+                    echo "winget $id $ver: $url"
+                    [ -n "$url" ] && curl -fsSL --retry 3 -o "build/dl/$name" "$url" ;;
+              # A library for .NET, compiled with the SDK's C# compiler.
+              cc:*.cs) command -v dotnet > /dev/null || sudo apt-get install -y dotnet-sdk-8.0 > /dev/null
+                    sdk=$(ls -d "$(dirname "$(readlink -f "$(which dotnet)")")"/sdk/* | sort -V | tail -1)
+                    refs=$(ls -d "$(dirname "$(dirname "$sdk")")"/packs/Microsoft.NETCore.App.Ref/8*/ref/net8.0 | tail -1)
+                    dotnet "$sdk/Roslyn/bincore/csc.dll" -nologo -target:library -optimize -nostdlib $(ls "$refs"/*.dll | sed 's/^/-r:/') -out:"build/dl/$name" "${src#cc:}" ;;
               cc:*) case "$name" in *32.exe) cc=i686-w64-mingw32-gcc ;; *) cc=x86_64-w64-mingw32-gcc ;; esac
-                    $cc -O2 -o "build/dl/$name" "${src#cc:}" -lws2_32 -liphlpapi -ldbghelp -lpsapi -ldwrite -ld3d9 -ld3d11 -ldxgi -lopengl32 -lgdi32 -luuid ;;
+                    # C++ for the interfaces MinGW has no C declarations of (Direct2D's effects).
+                    case "$src" in *.cpp) sudo apt-get install -y g++-mingw-w64-x86-64 > /dev/null; cc="x86_64-w64-mingw32-g++ -static -fpermissive -w" ;; esac
+                    $cc -O2 -o "build/dl/$name" "${src#cc:}" -lws2_32 -liphlpapi -ldbghelp -lpsapi -ldwrite -ld3d9 -ld3d11 -ldxgi -lopengl32 -lgdi32 -lole32 -luuid ;;
               *) curl -fsSL --retry 3 -o "build/dl/$name" "$src" ;;
             esac || { echo "::warning::not downloaded: $name ($src)"; continue; }
             if [ -n "$dir" ]; then
@@ -162,6 +183,10 @@ jobs:
       - name: Run
         run: |
           cat "scripts/gui/${{ inputs.setup }}.steps" "scripts/gui/${{ inputs.steps }}.steps" > build/gui.steps
+          if grep -q '^# live cd' build/gui.steps; then
+            cp "scripts/gui/${{ inputs.steps }}.steps" build/gui.steps
+            export CDROM=1
+          fi
           mkdir -p build/gui-shots
           SCREEN="${{ inputs.screen }}"
           # The session's disk, kept for collect (gui-shots works on a copy).
@@ -180,7 +205,7 @@ jobs:
             export QEMU_OPTS="${QEMU_OPTS:-} -L /usr/share/qemu -L /usr/share/seabios -L /usr/lib/ipxe/qemu -display egl-headless \
               -object memory-backend-memfd,id=mem,size=8G,share=on -machine memory-backend=mem"
           fi
-          UEFI=1 SCREEN="$SCREEN" timeout 6000 python3 scripts/gui-shots.py build/justos-gui.img build/gui.steps build/gui-shots \
+          UEFI=1 SCREEN="$SCREEN" timeout 10200 python3 scripts/gui-shots.py build/justos-gui.img build/gui.steps build/gui-shots \
             -m 8G -smp 4 -enable-kvm -cpu host -vga none -device "$DISPLAY_DEV" | tee build/gui-shots/shots.txt
           grep -a -E 'FATAL|breakpoint at|Check failed' build/gui-shots/serial.log | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' | cut -c1-300 | head -20 || true
 
@@ -222,7 +247,7 @@ jobs:
         if: always()
         run: |
           echo "::group::serial"
-          sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' build/gui-shots/serial.log 2>/dev/null | tr -d '\r' | grep -a -v -E '^\s*$|:fixme:' | cut -c1-300 | tail -1500 || true
+          sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' build/gui-shots/serial.log 2>/dev/null | tr -d '\r' | grep -a -v -E '^\s*$|:fixme:' | awk '{ print substr($0, 1, /stack:/ ? 3000 : 300) }' | tail -1500 || true
           echo "::endgroup::"
           pip install -q --user --break-system-packages pillow 2>/dev/null || true
           for f in build/gui-shots/*.png; do

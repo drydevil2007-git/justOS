@@ -929,6 +929,9 @@ fn lznt1(src: &[u8], size: usize) -> Result<Vec<u8>> {
         i += n;
         let start = out.len();
         if h & 0x8000 == 0 {
+            if out.len() + chunk.len() > size {
+                return Err(Error::Corrupt);
+            }
             out.extend_from_slice(chunk);
         } else {
             let mut j = 0;
@@ -940,6 +943,9 @@ fn lznt1(src: &[u8], size: usize) -> Result<Vec<u8>> {
                         break 'chunk;
                     }
                     if tags & (1 << bit) == 0 {
+                        if out.len() - start >= 4096 || out.len() >= size {
+                            return Err(Error::Corrupt);
+                        }
                         out.push(chunk[j]);
                         j += 1;
                         continue;
@@ -950,7 +956,7 @@ fn lznt1(src: &[u8], size: usize) -> Result<Vec<u8>> {
                     let t = le16(chunk, j) as usize;
                     j += 2;
                     let pos = out.len() - start;
-                    if pos == 0 {
+                    if pos == 0 || pos >= 4096 {
                         return Err(Error::Corrupt);
                     }
                     // The longer the chunk so far, the more bits for the
@@ -963,7 +969,7 @@ fn lznt1(src: &[u8], size: usize) -> Result<Vec<u8>> {
                     }
                     let len = (t & (0x0FFF >> lg)) + 3;
                     let back = (t >> (12 - lg)) + 1;
-                    if back > pos {
+                    if back > pos || pos + len > 4096 || out.len() + len > size {
                         return Err(Error::Corrupt);
                     }
                     for _ in 0..len {
@@ -976,7 +982,7 @@ fn lznt1(src: &[u8], size: usize) -> Result<Vec<u8>> {
         // A chunk stands for 4096 bytes; what it leaves out is zeros.
         let got = out.len() - start;
         if got < 4096 && i + 2 <= src.len() && le16(src, i) != 0 {
-            out.resize(start + 4096, 0);
+            out.resize((start + 4096).min(size), 0);
         }
     }
     out.resize(size, 0);
@@ -1047,5 +1053,25 @@ mod tests {
         let out = lznt1(&src, 8192).unwrap();
         assert_eq!(&out[..30], b"abcabcabcabcabcabcabcabcabcabc");
         assert!(out[30..].iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn lznt1_rejects_chunk_overflow() {
+        // A crafted compressed chunk that tries to emit > 4096 bytes via
+        // back-references (which previously overflowed pos >= 4096 and
+        // underflowed 12 - lg).
+        let mut c = Vec::new();
+        // 1 literal 'a', then 7 back-refs of max length (4098 bytes at pos=1,
+        // or repeated copies pushing pos past 4096).
+        c.push(0b1111_1110);
+        c.push(b'a');
+        for _ in 0..7 {
+            let t: u16 = 0x0FFF; // back = 1, max len
+            c.extend_from_slice(&t.to_le_bytes());
+        }
+        let h: u16 = 0xB000 | (c.len() as u16 - 1);
+        let mut src = h.to_le_bytes().to_vec();
+        src.extend_from_slice(&c);
+        assert_eq!(lznt1(&src, 65536), Err(Error::Corrupt));
     }
 }

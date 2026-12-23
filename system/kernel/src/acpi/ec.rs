@@ -21,6 +21,7 @@ static DATA: AtomicU16 = AtomicU16::new(0);
 static COMMAND: AtomicU16 = AtomicU16::new(0);
 /// Transfers that timed out (a stuck controller is not waited on forever).
 static TIMEOUTS: AtomicU32 = AtomicU32::new(0);
+static EC_LOCK: crate::sync::Mutex<()> = crate::sync::Mutex::new(());
 
 pub fn set_ports(data: u16, command: u16) {
     DATA.store(data, Ordering::Relaxed);
@@ -81,6 +82,7 @@ fn read_data() -> Option<u8> {
 
 /// Reads a register of the controller.
 pub fn read(addr: u8) -> Option<u8> {
+    let _guard = EC_LOCK.lock();
     if !present() {
         return None;
     }
@@ -95,12 +97,14 @@ pub fn read(addr: u8) -> Option<u8> {
 }
 
 pub fn write(addr: u8, v: u8) -> bool {
+    let _guard = EC_LOCK.lock();
     present() && command(WR_EC) && write_data(addr) && write_data(v) && wait(IBF, false)
 }
 
 /// Asks which event is waiting: the number of the `_Qxx` method to run,
 /// or None when there is none.
 pub fn query() -> Option<u8> {
+    let _guard = EC_LOCK.lock();
     if !present() || !command(QR_EC) {
         return None;
     }

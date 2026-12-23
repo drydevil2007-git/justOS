@@ -1,0 +1,9 @@
+# NVIDIA graphics, Kepler to Blackwell: it keeps the firmware's screen under
+# the card's real name and, up to Ampere, sets the monitors' modes. NVIDIA has too many device ids to
+# list, so the rule takes every NVIDIA display device (not its HDMI audio).
+name        = nvgpu
+version     = 0.5.0
+class       = display
+description = NVIDIA graphics
+author      = justOS
+match       = pci-vendor 10de 03

@@ -64,6 +64,9 @@ pub fn has_key() -> bool {
 pub fn digest(parts: &[(u64, u64)]) -> [u8; 32] {
     let mut h = Sha256::new();
     for &(addr, len) in parts {
+        if len == 0 {
+            continue;
+        }
         // SAFETY: the caller loaded `len` bytes (and zero padding) there.
         h.update(unsafe { core::slice::from_raw_parts(addr as *const u8, len as usize) });
     }

@@ -66,6 +66,9 @@ pub enum Kind {
     Storage,
     /// A folder of the launchpad: its apps, to open from the desktop.
     Folder(FolderName),
+    /// An app's own widget, by its app id: what the app writes in its
+    /// `widget.json` (see `docs/widget.md`).
+    App(FolderName),
 }
 
 impl Kind {
@@ -86,6 +89,19 @@ impl Kind {
         FolderName::new(name).map(Kind::Folder)
     }
 
+    /// An app's widget (`app_id`, as `dev.justos.meteo`).
+    pub fn app(app_id: &str) -> Option<Kind> {
+        FolderName::new(app_id).map(Kind::App)
+    }
+
+    /// The app id, if it is an app's widget.
+    pub fn app_id(&self) -> Option<&str> {
+        match self {
+            Kind::App(n) => Some(n.as_str()),
+            _ => None,
+        }
+    }
+
     /// The folder it shows, if it is a folder's.
     pub fn folder_name(&self) -> Option<&str> {
         match self {
@@ -99,11 +115,15 @@ impl Kind {
     pub fn key(self) -> String {
         match self {
             Kind::Folder(n) => alloc::format!("folder={}", n.as_str()),
+            Kind::App(n) => alloc::format!("app={}", n.as_str()),
             k => String::from(k.id()),
         }
     }
 
     pub fn from_key(key: &str) -> Option<Kind> {
+        if let Some(id) = key.strip_prefix("app=") {
+            return Kind::app(id);
+        }
         match key.strip_prefix("folder=") {
             Some(name) => Kind::folder(name),
             None => Kind::from_id(key),
@@ -123,6 +143,7 @@ impl Kind {
             Kind::Battery => "battery",
             Kind::Storage => "storage",
             Kind::Folder(_) => "folder",
+            Kind::App(_) => "app",
         }
     }
 
@@ -143,6 +164,7 @@ impl Kind {
             Kind::Battery => "Batteria",
             Kind::Storage => "Spazio",
             Kind::Folder(_) => "Cartella",
+            Kind::App(_) => "App",
         }
     }
 
@@ -158,6 +180,7 @@ impl Kind {
             Kind::Battery => "La carica della batteria",
             Kind::Storage => "Lo spazio libero dei dischi",
             Kind::Folder(_) => "Le app di una cartella del launchpad",
+            Kind::App(_) => "Il widget di un'app",
         }
     }
 
@@ -174,6 +197,7 @@ impl Kind {
             Kind::Battery => "battery-medium",
             Kind::Storage => "hard-drive",
             Kind::Folder(_) => "folder",
+            Kind::App(_) => "app-window",
         }
     }
 
@@ -184,7 +208,7 @@ impl Kind {
             Kind::Calendar => &[Size::Small, Size::Large],
             Kind::System | Kind::Music | Kind::Battery | Kind::Storage => &[Size::Small, Size::Medium],
             Kind::Notes | Kind::Reminders | Kind::Events => &[Size::Medium, Size::Large],
-            Kind::Folder(_) => &[Size::Small, Size::Medium, Size::Large],
+            Kind::Folder(_) | Kind::App(_) => &[Size::Small, Size::Medium, Size::Large],
         }
     }
 
@@ -192,7 +216,7 @@ impl Kind {
     pub fn first_size(self) -> Size {
         match self {
             Kind::Calendar => Size::Large,
-            Kind::System | Kind::Music | Kind::Folder(_) => Size::Medium,
+            Kind::System | Kind::Music | Kind::Folder(_) | Kind::App(_) => Size::Medium,
             _ => self.sizes()[0],
         }
     }
@@ -643,6 +667,15 @@ mod tests {
         let back = Layout::parse(&l.to_setting(), &g);
         assert_eq!(back, l);
         assert!(l.to_setting().contains("folder=Giochi:m:"));
+    }
+
+    #[test]
+    fn an_apps_widget_keeps_its_app_id() {
+        let k = Kind::app("dev.justos.meteo").unwrap();
+        assert_eq!(k.key(), "app=dev.justos.meteo");
+        assert_eq!(Kind::from_key("app=dev.justos.meteo"), Some(k));
+        assert_eq!(k.app_id(), Some("dev.justos.meteo"));
+        assert_eq!(Kind::from_key("app="), None);
     }
 
     #[test]

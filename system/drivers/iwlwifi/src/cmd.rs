@@ -283,7 +283,7 @@ mod tests {
         let m = mcc_get_current();
         assert_eq!((m.len(), m[0], m[1], m[2]), (28, b'Z', b'Z', 0x10));
         assert_eq!(mcc_response(&[0, 0, 0, 0, b'T', b'I']), Some((0, *b"IT")));
-        let soc = soc_config(&crate::TransCfg { integrated: true, low_latency_xtal: true, xtal_latency: 12000, ltr_delay: 2 });
+        let soc = soc_config(&crate::TransCfg { integrated: true, low_latency_xtal: true, xtal_latency: 12000, ltr_delay: 2, ..Default::default() });
         assert_eq!((w32(&soc, 0), w32(&soc, 4)), (2 | 2 << 2, 12000));
     }
 }

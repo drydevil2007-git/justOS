@@ -18,7 +18,7 @@ after their version, when their chrome_proxy.exe or msedge_proxy.exe is;
 only its browser process (no --type= on its command line) gets the
 switches, which it passes on. Visual Studio Code keeps Chromium's files in
 a folder named after its build (c1c08d4bc3\v8_context_snapshot.bin): a
-folder of the program's own folder with the snapshot counts as well. A program started with --disable-gpu by hand
+folder of the program's own folder named after a build (hexadecimal digits only) with the snapshot counts as well; AutoCAD's installer, whose native programs sit next to ui-launcher, its Electron UI, does not, or they stopped on --disable-gpu. A program started with --disable-gpu by hand
 still gets --in-process-gpu: without it its window stays black.
 Joplin stops on any switch it does not know ("Unknown flag:
 --disable-gpu-compositing") but --disable-gpu, and stops reading them at
@@ -27,13 +27,27 @@ written with a slash, which Chromium takes on Windows.
 
 --- a/dlls/ntdll/loader.c
 +++ b/dlls/ntdll/loader.c
-@@ -4318,6 +4318,139 @@
+@@ -4318,6 +4318,152 @@
  #endif
  }
  
 +/* justOS: Visual Studio Code keeps Chromium's files in a folder named after
 + * its build, next to Code.exe (c1c08d4bc3\v8_context_snapshot.bin): a
 + * folder of the program's own folder with the V8 snapshot counts too. */
++/* A folder named after a build: hexadecimal digits only (c1c08d4bc3). A
++ * folder with another name (AutoCAD's installer keeps its Electron UI in
++ * ui-launcher, next to its own native programs) does not count. */
++static BOOL hex_name( const WCHAR *name, ULONG len )
++{
++    ULONG i;
++
++    if (len < 6 || len > 64) return FALSE;
++    for (i = 0; i < len; i++)
++        if (!((name[i] >= '0' && name[i] <= '9') || (name[i] >= 'a' && name[i] <= 'f') || (name[i] >= 'A' && name[i] <= 'F')))
++            return FALSE;
++    return TRUE;
++}
++
 +static BOOL chromium_in_subfolder( const WCHAR *image, SIZE_T dir )
 +{
 +    static const WCHAR snapshot[] = L"\\v8_context_snapshot.bin";
@@ -71,8 +85,7 @@ written with a slash, which Chromium takes on Windows.
 +            for (pos = 0; !found && count < 64; pos += info->NextEntryOffset)
 +            {
 +                info = (FILE_DIRECTORY_INFORMATION *)(buffer + pos);
-+                if ((info->FileAttributes & FILE_ATTRIBUTE_DIRECTORY) && info->FileName[0] != '.'
-+                    && info->FileNameLength / sizeof(WCHAR) < MAX_PATH)
++                if ((info->FileAttributes & FILE_ATTRIBUTE_DIRECTORY) && hex_name( info->FileName, info->FileNameLength / sizeof(WCHAR) ))
 +                {
 +                    count++;
 +                    memcpy( path + 4 + dir, info->FileName, info->FileNameLength );
@@ -167,7 +180,7 @@ written with a slash, which Chromium takes on Windows.
  /******************************************************************
   *		loader_init
   *
-@@ -4363,6 +4496,7 @@
+@@ -4363,6 +4509,7 @@
              InitializeListHead( &hash_table[i] );
  
          init_user_process_params();

@@ -46,6 +46,36 @@ const HISR0: usize = 0x01A4;
 const SYS_PW_CTRL: usize = 0x0004;
 const SYS_SDIO_CTRL: usize = 0x0070;
 const HCI_OPT_CTRL: usize = 0x0074;
+const SYS_CFG1: usize = 0x00F0;
+// The 8852C (pci.h *_V1).
+const PCIE_PHY_RATE_C: usize = 0x300C;
+const PCIE_EXP_CTRL_C: usize = 0x303C;
+const PCIE_PS_CTRL_C: usize = 0x3008;
+const PCIE_DMA_STOP2: usize = 0x11C0;
+const PCIE_DMA_BUSY2_C: usize = 0x11C8;
+const TXBD_RWPTR_CLR2_C: usize = 0x11C4;
+const RXBD_RWPTR_CLR_C: usize = 0x1200;
+const RX_BUSY_CFG_C: usize = 0x1204;
+const PCIE_RX_BUSY_C: usize = 0x1208;
+const PCIE_HIMR_IND_C: usize = 0x30B0;
+const PCIE_HISR_IND_C: usize = 0x30B4;
+const HAXI_HIMR00: usize = 0x10B0;
+const HAXI_HISR00: usize = 0x10B4;
+const HIMR1: usize = 0x01A8;
+const HISR1: usize = 0x01AC;
+/// Every TX channel but CH10/11 (PCIE_DMA_STOP1 bits 8-18).
+const TX_STOP1_MASK_C: u32 = 0x7FF << 8;
+// The 8852A's second stop, busy and index-clear registers (CH10/11), and
+// its latency tolerance reporting.
+const PCIE_DMA_STOP2_A: usize = 0x1310;
+const TXBD_RWPTR_CLR2_A: usize = 0x1314;
+const PCIE_DMA_BUSY2_A: usize = 0x131C;
+const LTR_CTRL_0: usize = 0x8410;
+const LTR_CTRL_1: usize = 0x8414;
+const LTR_IDLE_LATENCY: usize = 0x8418;
+const LTR_ACTIVE_LATENCY: usize = 0x841C;
+const RAC_ANA24: u8 = 0x24;
+const RAC_ANA26: u8 = 0x26;
 
 // PCIE_INIT_CFG1
 const RST_BDRAM: u32 = bit(3);
@@ -90,6 +120,43 @@ pub const ACH3: TxCh = TxCh { num: 0x102A, idx: 0x1064, bdram: 0x120C, desa: 0x1
 pub const CH8: TxCh = TxCh { num: 0x1034, idx: 0x1078, bdram: 0x1220, desa: 0x1150, ram: (20, 4, 1) };
 pub const CH9: TxCh = TxCh { num: 0x1036, idx: 0x107C, bdram: 0x1224, desa: 0x1158, ram: (24, 4, 1) };
 pub const CH12: TxCh = TxCh { num: 0x1038, idx: 0x1080, bdram: 0x1228, desa: 0x1160, ram: (28, 4, 1) };
+
+// The 8852C's channels (pci.h *_V1 registers, rtw89_bd_ram_table_dual).
+const fn ach_c(i: usize) -> TxCh {
+    TxCh {
+        num: 0x1024 + 2 * i,
+        idx: 0x1058 + 4 * i,
+        bdram: 0x1300 + 4 * i,
+        desa: 0x1230 + 8 * i,
+        ram: (5 * i as u32, 5, 2),
+    }
+}
+pub const ACH_C: [TxCh; 8] = [ach_c(0), ach_c(1), ach_c(2), ach_c(3), ach_c(4), ach_c(5), ach_c(6), ach_c(7)];
+pub const CH8_C: TxCh = TxCh { num: 0x1034, idx: 0x1078, bdram: 0x1320, desa: 0x1270, ram: (40, 5, 1) };
+pub const CH9_C: TxCh = TxCh { num: 0x1036, idx: 0x107C, bdram: 0x1324, desa: 0x1278, ram: (45, 5, 1) };
+pub const CH10_C: TxCh = TxCh { num: 0x1438, idx: 0x11D0, bdram: 0x1420, desa: 0x1458, ram: (50, 5, 1) };
+pub const CH11_C: TxCh = TxCh { num: 0x143A, idx: 0x11D4, bdram: 0x1424, desa: 0x1460, ram: (55, 5, 1) };
+pub const CH12_C: TxCh = TxCh { num: 0x1038, idx: 0x1080, bdram: 0x1328, desa: 0x1280, ram: (60, 4, 1) };
+pub const RXQ_C: RxCh = RxCh { num: 0x1210, idx: 0x1218, desa: 0x1220 };
+
+// The 8852A's channels: the 8852B's registers for ACH0-3, CH8, CH9, CH12,
+// more of them for ACH4-7 and CH10/11, the dual BD RAM table.
+const fn ach_a(i: usize) -> TxCh {
+    TxCh {
+        num: 0x1024 + 2 * i,
+        idx: 0x1058 + 4 * i,
+        bdram: 0x1200 + 4 * i,
+        desa: 0x1110 + 8 * i,
+        ram: (5 * i as u32, 5, 2),
+    }
+}
+pub const ACH_A: [TxCh; 8] = [ach_a(0), ach_a(1), ach_a(2), ach_a(3), ach_a(4), ach_a(5), ach_a(6), ach_a(7)];
+pub const CH8_A: TxCh = TxCh { num: 0x1034, idx: 0x1078, bdram: 0x1220, desa: 0x1150, ram: (40, 5, 1) };
+pub const CH9_A: TxCh = TxCh { num: 0x1036, idx: 0x107C, bdram: 0x1224, desa: 0x1158, ram: (45, 5, 1) };
+pub const CH10_A: TxCh = TxCh { num: 0x1338, idx: 0x137C, bdram: 0x1320, desa: 0x1358, ram: (50, 5, 1) };
+pub const CH11_A: TxCh = TxCh { num: 0x133A, idx: 0x1380, bdram: 0x1324, desa: 0x1360, ram: (55, 5, 1) };
+pub const CH12_A: TxCh = TxCh { num: 0x1038, idx: 0x1080, bdram: 0x1228, desa: 0x1160, ram: (60, 4, 1) };
+pub const RPQ_C: RxCh = RxCh { num: 0x1212, idx: 0x121C, desa: 0x1228 };
 
 pub struct RxCh {
     pub num: usize,
@@ -202,11 +269,46 @@ pub struct Rings {
     pub idle: Vec<TxRing>,
     pub rxq: RxRing,
     pub rpq: RxRing,
+    /// The 8852C: other registers, more channels, the short command
+    /// descriptor.
+    pub c: bool,
 }
 
 impl Rings {
-    pub fn new() -> Option<Rings> {
+    pub fn new(c: bool, a: bool) -> Option<Rings> {
         let mut idle = Vec::new();
+        if a {
+            static IDLE_A: [&TxCh; 10] =
+                [&ACH_A[1], &ACH_A[2], &ACH_A[3], &ACH_A[4], &ACH_A[5], &ACH_A[6], &ACH_A[7], &CH9_A, &CH10_A, &CH11_A];
+            for ch in IDLE_A {
+                idle.push(TxRing::new(ch, 16, 0)?);
+            }
+            return Some(Rings {
+                ach0: TxRing::new(&ACH_A[0], 64, 64)?,
+                mgmt: TxRing::new(&CH8_A, 64, 64)?,
+                fwcmd: TxRing::new(&CH12_A, 32, 32)?,
+                idle,
+                rxq: RxRing::new(&RXQ, 128)?,
+                rpq: RxRing::new(&RPQ, 64)?,
+                c,
+            });
+        }
+        if c {
+            static IDLE_C: [&TxCh; 10] =
+                [&ACH_C[1], &ACH_C[2], &ACH_C[3], &ACH_C[4], &ACH_C[5], &ACH_C[6], &ACH_C[7], &CH9_C, &CH10_C, &CH11_C];
+            for ch in IDLE_C {
+                idle.push(TxRing::new(ch, 16, 0)?);
+            }
+            return Some(Rings {
+                ach0: TxRing::new(&ACH_C[0], 64, 64)?,
+                mgmt: TxRing::new(&CH8_C, 64, 64)?,
+                fwcmd: TxRing::new(&CH12_C, 32, 32)?,
+                idle,
+                rxq: RxRing::new(&RXQ_C, 128)?,
+                rpq: RxRing::new(&RPQ_C, 64)?,
+                c,
+            });
+        }
         for ch in [&ACH1, &ACH2, &ACH3, &CH9] {
             idle.push(TxRing::new(ch, 16, 0)?);
         }
@@ -217,6 +319,7 @@ impl Rings {
             idle,
             rxq: RxRing::new(&RXQ, 128)?,
             rpq: RxRing::new(&RPQ, 64)?,
+            c,
         })
     }
 
@@ -242,6 +345,12 @@ impl Rings {
             chip.w32(r.ch.desa, r.bd.phys() as u32);
             chip.w32(r.ch.desa + 4, (r.bd.phys() >> 32) as u32);
         }
+        if self.c {
+            // The RX BD RAM of the 8852C (rtw89_pci_reset_trx_rings).
+            for i in (0..16).step_by(4) {
+                chip.w32(0x1334 + i, i as u32 | (i as u32 + 1) << 8 | (i as u32 + 2) << 16 | (i as u32 + 3) << 24);
+            }
+        }
     }
 
     /// Sends a firmware command, or a piece of the firmware (`fw_dl`):
@@ -261,14 +370,19 @@ impl Rings {
         }
         let slot = ring.wp as usize;
         let buf = &ring.bufs[slot];
-        let n = desc::WD_BODY_LEN + data.len();
+        let dl = if self.c { desc::FWCMD_DESC_LEN_V1 } else { desc::WD_BODY_LEN };
+        let n = dl + data.len();
         if n > TX_BUF {
             return Err(Fail("a firmware command too long", n as u32));
         }
         let b = buf.as_mut_slice();
-        b[..desc::WD_BODY_LEN].fill(0);
-        desc::TxDesc::fwcmd(data.len(), fw_dl).fill(b);
-        b[desc::WD_BODY_LEN..n].copy_from_slice(data);
+        b[..dl].fill(0);
+        if self.c {
+            b[..dl].copy_from_slice(&desc::fwcmd_v1(data.len(), fw_dl));
+        } else {
+            desc::TxDesc::fwcmd(data.len(), fw_dl).fill(b);
+        }
+        b[dl..n].copy_from_slice(data);
         let phys = buf.phys();
         ring.push(chip, n, phys);
         Ok(())
@@ -288,7 +402,7 @@ impl Chip {
     /// A byte of the PCI configuration space through the card's DBI window
     /// (rtw89_dbi_read8; the kernel's configuration access stops at 256).
     pub(crate) fn dbi_read8(&self, addr: u16) -> Result<u8, Fail> {
-        let a = (addr & 0xFFC) as u16;
+        let a = addr & 0xFFC;
         self.r.write16(PCIE_DBI_FLAG, a);
         self.r.write8(PCIE_DBI_FLAG + 2, 2);
         self.poll8("the DBI read", PCIE_DBI_FLAG + 2, 2, |v| v == 0)?;
@@ -385,6 +499,12 @@ impl Chip {
     /// the firmware download, the DMA stopped while the rings are given
     /// to the card, then the firmware command channel opened.
     pub(crate) fn pci_pre_init(&self, pci: &justdrv::Pci, rings: &mut Rings) -> Result<(), Fail> {
+        if self.c {
+            return self.pci_pre_init_c(pci, rings);
+        }
+        if self.a {
+            return self.pci_pre_init_a(rings);
+        }
         self.clr32(PCIE_PS_CTRL, bit(5));
         self.clr32(SYS_PW_CTRL, bit(14));
         self.set32(SYS_SDIO_CTRL, bit(15));
@@ -426,10 +546,187 @@ impl Chip {
         Ok(())
     }
 
+    /// rtw89_pci_ops_mac_pre_init_ax for the 8852A: no PHY delay or
+    /// reference clock steps, but the RX prefetch off, the PHY's deglitch
+    /// and RX enable latency cleared, every one of its 13 TX channels.
+    fn pci_pre_init_a(&self, rings: &mut Rings) -> Result<(), Fail> {
+        self.set32(PCIE_INIT_CFG1, bit(2));
+        self.clr32(PCIE_PS_CTRL, bit(5));
+        for gen2 in [false, true] {
+            self.mdio_mask(RAC_ANA24, 0xF << 8, 0, gen2)?;
+        }
+        for gen2 in [false, true] {
+            self.mdio_mask(RAC_ANA26, 0x3 << 14, 0, gen2)?;
+        }
+        self.clr32(SYS_PW_CTRL, bit(14));
+        self.set32(SYS_SDIO_CTRL, bit(15));
+        self.clr32(SYS_SDIO_CTRL, bit(14));
+        self.set32(HCI_OPT_CTRL, bit(5));
+        self.clr32(PCIE_EXP_CTRL, bit(4));
+        let v = self.r32(LBC_WATCHDOG) & !(0xF << 4) | 8 << 4 | bit(1) | bit(0);
+        self.w32(LBC_WATCHDOG, v);
+        self.set32(LBC_WATCHDOG, bit(1) | bit(0));
+        self.set32(PCIE_DBG_CTRL, bit(1) | bit(0));
+        self.set32(PCIE_EXP_CTRL, bit(20));
+        self.set32(PCIE_INIT_CFG1, TXRST_KEEP_REG | RXRST_KEEP_REG);
+        self.set32(PCIE_DMA_STOP1, STOP_WPDMA);
+        self.ctrl_dma_all(false);
+        self.poll("the PCIe DMA to stop (TX)", PCIE_DMA_BUSY1, 2, |v| v & TX_STOP1_MASK_C == 0)?;
+        self.poll("the PCIe DMA to stop (CH10/11)", PCIE_DMA_BUSY2_A, 2, |v| v & 0x3 == 0)?;
+        self.poll("the PCIe DMA to stop (RX)", PCIE_DMA_BUSY1, 2, |v| v & (bit(0) | bit(1)) == 0)?;
+        self.set32(TXBD_RWPTR_CLR1, 0x7FF);
+        self.set32(TXBD_RWPTR_CLR2_A, bit(0) | bit(1));
+        self.set32(RXBD_RWPTR_CLR, bit(0) | bit(1));
+        // Mode: truncated BDs written only on cut C, packet RX BDs, burst
+        // sizes, tags, write-back intervals.
+        if self.cv == 2 {
+            self.set32(PCIE_INIT_CFG1, bit(5) | bit(4));
+        }
+        self.clr32(PCIE_INIT_CFG1, RXBD_MODE);
+        self.mask32(PCIE_INIT_CFG1, 0x7 << 8, 7);
+        self.mask32(PCIE_INIT_CFG1, 0x7 << 14, 3);
+        self.set32(PCIE_INIT_CFG1, LATENCY_CONTROL);
+        self.mask32(PCIE_EXP_CTRL, 0x7 << 16, 7);
+        self.mask32(PCIE_INIT_CFG2, 0xF << 24, 1);
+        self.mask32(PCIE_INIT_CFG2, 0xF << 16, 1);
+        self.set32(TX_ADDRESS_INFO_MODE, bit(0));
+        self.clr32(PKTIN_SETTING, bit(1));
+        rings.reset(self);
+        self.set32(PCIE_INIT_CFG1, RST_BDRAM);
+        self.poll("the BD RAM reset", PCIE_INIT_CFG1, 2, |v| v & RST_BDRAM == 0)?;
+        self.set32(PCIE_DMA_STOP1, TX_STOP1_MASK_C);
+        self.set32(PCIE_DMA_STOP2_A, bit(0) | bit(1));
+        self.clr32(PCIE_DMA_STOP1, STOP_CH12);
+        self.ctrl_dma_all(true);
+        Ok(())
+    }
+
+    /// rtw89_pci_ltr_set(true) and the 8852A's software trigger: skipped
+    /// when a register reads as an error value.
+    fn ltr_a(&self) {
+        let bad = |v: u32| v == 0xFFFF_FFFF || v == 0xEAEA_EAEA;
+        if [LTR_CTRL_0, LTR_CTRL_1, LTR_IDLE_LATENCY, LTR_ACTIVE_LATENCY].iter().any(|&r| bad(self.r32(r))) {
+            justdrv::warn!("latency tolerance registers unreadable: LTR left off");
+            return;
+        }
+        self.set32(LTR_CTRL_0, bit(0) | bit(1) | bit(6));
+        self.mask32(LTR_CTRL_0, 0x3 << 12, 2);
+        self.mask32(LTR_CTRL_0, 0x7 << 8, 7);
+        self.mask32(LTR_CTRL_1, 0xFFF, 0x28);
+        self.mask32(LTR_CTRL_1, 0xFFF << 16, 0x28);
+        self.w32(LTR_IDLE_LATENCY, 0x9003_9003);
+        self.w32(LTR_ACTIVE_LATENCY, 0x880B_880B);
+        self.set32(LTR_CTRL_0, bit(5));
+    }
+
+    /// rtw89_pci_disable_eq (8852C): the PCIe PHY's equaliser held, with
+    /// its offset taken from the link's generation.
+    fn disable_eq_c(&self, pci: &justdrv::Pci) -> Result<(), Fail> {
+        if self.r.read16(0x3812) & (1 << 4) != 0 && self.r.read16(0x3892) & (1 << 4) != 0 {
+            return Ok(());
+        }
+        let backup = self.r32(PCIE_PHY_RATE_C);
+        self.clr32(PCIE_PHY_RATE_C, 0x3 << 16);
+        let gen = pci.read8(CFG_LINK_STATUS) & 0x3;
+        let off = match gen {
+            1 => 0x3800,
+            2 => 0x3880,
+            _ => return Err(Fail("a PCIe link speed of generation 1 or 2", gen as u32)),
+        };
+        self.set16(off + 0x1A, 1 << 6);
+        self.r.write16(off + 0x20, 0x3C4);
+        self.set16(off + 0x32, 1 << 2);
+        let oobs = (self.r.read16(off + 0x3E) >> 8) & 0x1F;
+        for r in [0x3806, 0x3886] {
+            let v = self.r.read16(r) & !(0x1F << 1) | oobs << 1;
+            self.r.write16(r, v);
+        }
+        self.set16(0x3812, 1 << 4);
+        self.set16(0x3892, 1 << 4);
+        self.w32(PCIE_PHY_RATE_C, backup);
+        Ok(())
+    }
+
+    /// The 8852C's ctrl_dma_all: HAXI DMA stop, TX and RX HCI v1.
+    fn ctrl_dma_all_c(&self, enable: bool) {
+        if enable {
+            self.clr32(PCIE_INIT_CFG1, bit(17));
+            self.set32(PCIE_INIT_CFG1, bit(7) | bit(15));
+        } else {
+            self.set32(PCIE_INIT_CFG1, bit(17));
+            self.clr32(PCIE_INIT_CFG1, bit(7) | bit(15));
+        }
+    }
+
+    /// rtw89_pci_ops_mac_pre_init_ax for the 8852C.
+    fn pci_pre_init_c(&self, pci: &justdrv::Pci, rings: &mut Rings) -> Result<(), Fail> {
+        // rtw89_pci_rxdma_prefth / l1off_pwroff / deglitch_setting.
+        self.clr16(0x3848, 0xF << 8);
+        self.clr16(0x38C8, 0xF << 8);
+        self.disable_eq_c(pci)?;
+        self.clr32(SYS_SDIO_CTRL, bit(15));
+        self.set32(HCI_OPT_CTRL, bit(5));
+        self.set32(PCIE_EXP_CTRL_C, bit(4));
+        self.clr32(PCIE_EXP_CTRL_C, bit(4));
+        if (self.r32(SYS_CFG1) >> 12) & 0xF == 0 {
+            self.set32(SYS_SDIO_CTRL, bit(13));
+        }
+        self.clr32(PCIE_PS_CTRL_C, bit(2));
+        self.set32(PCIE_PS_CTRL_C, bit(6));
+        // rtw89_pci_set_io_rcy: 72000 cycles on each timer.
+        for (t, e) in [(0x3104, 0x3100), (0x3110, 0x310C), (0x311C, 0x3118)] {
+            self.w32(t, 72000);
+            self.set32(e, bit(3));
+        }
+        self.clr32(0x3124, bit(3));
+        self.set32(PCIE_DMA_STOP1, STOP_WPDMA);
+        self.ctrl_dma_all_c(false);
+        self.poll("the PCIe DMA to stop (TX)", PCIE_DMA_BUSY1, 2, |v| v & TX_STOP1_MASK_C == 0)?;
+        self.poll("the PCIe DMA to stop (CH10/11)", PCIE_DMA_BUSY2_C, 2, |v| v & 0x3 == 0)?;
+        self.poll("the PCIe DMA to stop (RX)", PCIE_RX_BUSY_C, 2, |v| v & 0x3 == 0)?;
+        self.set32(TXBD_RWPTR_CLR1, 0x7FF);
+        self.set32(TXBD_RWPTR_CLR2_C, bit(0) | bit(1));
+        self.set32(RXBD_RWPTR_CLR_C, bit(0) | bit(1));
+        // Mode: separate BDs, burst sizes, write-back intervals.
+        self.clr32(PCIE_INIT_CFG1, bit(14));
+        self.mask32(PCIE_INIT_CFG1, 0x3, 2);
+        self.mask32(PCIE_INIT_CFG1, 0x3 << 8, 1);
+        self.mask32(RX_BUSY_CFG_C, 0x7, 7);
+        self.mask32(PCIE_INIT_CFG1, 0xF << 28, 1);
+        self.mask32(PCIE_INIT_CFG1, 0xF << 24, 1);
+        self.set32(TX_ADDRESS_INFO_MODE, bit(0));
+        self.clr32(PKTIN_SETTING, bit(1));
+        rings.reset(self);
+        self.set32(PCIE_INIT_CFG1, RST_BDRAM);
+        self.poll("the BD RAM reset", PCIE_INIT_CFG1, 2, |v| v & RST_BDRAM == 0)?;
+        self.set32(PCIE_DMA_STOP1, TX_STOP1_MASK_C);
+        self.set32(PCIE_DMA_STOP2, bit(0) | bit(1));
+        self.clr32(PCIE_DMA_STOP1, STOP_CH12);
+        self.ctrl_dma_all_c(true);
+        Ok(())
+    }
+
     /// rtw89_pci_ops_mac_post_init_ax for the 8852B: every transmit
     /// channel opened. (rtw89 also sets the latency tolerance values when
     /// the device's LTR is on; this driver leaves them.)
     pub(crate) fn pci_post_init(&self) {
+        if self.c {
+            self.set32(TX_ADDRESS_INFO_MODE, bit(0));
+            self.clr32(PKTIN_SETTING, bit(1));
+            self.clr32(PCIE_DMA_STOP1, TX_STOP1_MASK_C);
+            self.clr32(PCIE_DMA_STOP2, bit(0) | bit(1));
+            self.clr32(PCIE_DMA_STOP1, STOP_WPDMA | STOP_PCIEIO);
+            return;
+        }
+        if self.a {
+            self.ltr_a();
+            self.set32(TX_ADDRESS_INFO_MODE, bit(0));
+            self.clr32(PKTIN_SETTING, bit(1));
+            self.clr32(PCIE_DMA_STOP1, TX_STOP1_MASK_C);
+            self.clr32(PCIE_DMA_STOP2_A, bit(0) | bit(1));
+            self.clr32(PCIE_DMA_STOP1, STOP_WPDMA | STOP_PCIEIO);
+            return;
+        }
         self.set32(TX_ADDRESS_INFO_MODE, bit(0));
         self.clr32(PKTIN_SETTING, bit(1));
         self.clr32(PCIE_DMA_STOP1, TX_STOP1_MASK);
@@ -440,6 +737,13 @@ impl Chip {
     /// the firmware's halt, receive and release DMA, the stuck and
     /// overflow warnings.
     pub(crate) fn irq_enable(&self) {
+        if self.c {
+            self.w32(PCIE_HIMR_IND_C, bit(29) | bit(25) | bit(24));
+            self.w32(HIMR0, bit(21) | bit(22));
+            self.w32(HAXI_HIMR00, bit(17) | bit(0) | bit(1) | bit(2) | bit(18) | bit(19) | bit(20));
+            self.w32(HIMR1, bit(2));
+            return;
+        }
         self.w32(HIMR0, bit(21));
         self.w32(
             PCIE_HIMR00,
@@ -449,6 +753,10 @@ impl Chip {
     }
 
     pub(crate) fn irq_disable(&self) {
+        if self.c {
+            self.w32(PCIE_HIMR_IND_C, 0);
+            return;
+        }
         self.w32(HIMR0, 0);
         self.w32(PCIE_HIMR00, 0);
         self.w32(PCIE_HIMR10, 0);
@@ -457,6 +765,23 @@ impl Chip {
     /// Reads and clears the causes (rtw89_pci_recognize_intrs): the
     /// firmware's, the PCIe ones.
     pub(crate) fn irq_causes(&self) -> (u32, u32) {
+        if self.c {
+            // rtw89_pci_recognize_intrs_v1: the indicator says which
+            // groups have causes.
+            let ind = self.r32(PCIE_HISR_IND_C) & self.r32(PCIE_HIMR_IND_C);
+            let read = |on: bool, isr: usize, imr: usize| {
+                if !on {
+                    return 0;
+                }
+                let v = self.r32(isr) & self.r32(imr);
+                self.w32(isr, v);
+                v
+            };
+            let isr0 = read(ind & bit(24) != 0, HISR0, HIMR0);
+            let haxi = read(ind & bit(29) != 0, HAXI_HISR00, HAXI_HIMR00);
+            let _ = read(ind & bit(25) != 0, HISR1, HIMR1);
+            return (isr0, haxi);
+        }
         let isr0 = self.r32(HISR0) & self.r32(HIMR0);
         let isr00 = self.r32(PCIE_HISR00) & self.r32(PCIE_HIMR00);
         let isr10 = self.r32(PCIE_HISR10) & self.r32(PCIE_HIMR10);

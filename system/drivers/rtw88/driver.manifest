@@ -1,0 +1,69 @@
+# Realtek Wi-Fi: the PCIe cards RTL8821CE, RTL8822BE, RTL8822CE (802.11ac)
+# and RTL8723DE (802.11n), and the USB dongles with the same chips
+# (RTL8821CU/RTL8811CU, RTL8822BU, RTL8822CU, RTL8723DU). Firmware from
+# system/firmware/rtw88. Not yet tried on hardware. See README.md.
+name        = rtw88
+version     = 0.1.0
+class       = network
+description = Realtek Wi-Fi 5 and Wi-Fi 4 card or USB dongle (RTL8821C, RTL8822B, RTL8822C, RTL8723D)
+author      = justOS
+match       = pci 10ec:b821
+match       = pci 10ec:c821
+match       = pci 10ec:b822
+match       = pci 10ec:c822
+match       = pci 10ec:c82f
+match       = pci 10ec:d723
+# RTL8821CU/RTL8811CU USB dongles
+match       = usb 0bda:2006
+match       = usb 0bda:8731
+match       = usb 0bda:8811
+match       = usb 0bda:b820
+match       = usb 0bda:b82b
+match       = usb 0bda:c80c
+match       = usb 0bda:c811
+match       = usb 0bda:c820
+match       = usb 0bda:c821
+match       = usb 0bda:c82a
+match       = usb 0bda:c82b
+match       = usb 2001:331d
+match       = usb 7392:c811
+match       = usb 7392:d811
+# RTL8822BU USB dongles
+match       = usb 0bda:b812
+match       = usb 0bda:b82c
+match       = usb 0bda:2102
+match       = usb 0bda:b81a
+match       = usb 7392:b822
+match       = usb 7392:c822
+match       = usb 7392:d822
+match       = usb 7392:e822
+match       = usb 7392:f822
+match       = usb 0b05:1841
+match       = usb 0b05:184c
+match       = usb 0b05:19aa
+match       = usb 0b05:1870
+match       = usb 0b05:1874
+match       = usb 2001:331e
+match       = usb 2001:331c
+match       = usb 2001:331f
+match       = usb 13b1:0043
+match       = usb 13b1:0045
+match       = usb 2357:012d
+match       = usb 2357:0138
+match       = usb 2357:0115
+match       = usb 2357:012e
+match       = usb 2357:0116
+match       = usb 2357:0117
+match       = usb 0846:9055
+match       = usb 0e66:0025
+match       = usb 04ca:8602
+match       = usb 20f4:808a
+# RTL8822CU USB dongles
+match       = usb 0bda:c82c
+match       = usb 0bda:c812
+match       = usb 0bda:c82e
+match       = usb 0bda:d820
+match       = usb 0bda:d82b
+# RTL8723DU USB dongles
+match       = usb 0bda:d723
+match       = usb 7392:d611

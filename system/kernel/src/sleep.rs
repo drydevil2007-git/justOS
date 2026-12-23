@@ -28,7 +28,7 @@
 //! I/O, the firmware, a redraw.
 
 use crate::acpi::sleep::{self as acpi_sleep, Outcome};
-use crate::arch::{apic, cpu, pic, pit, smp};
+use crate::arch::{apic, cpu, pic, smp, tick};
 use crate::dev::{self, pm};
 use alloc::format;
 use alloc::string::String;
@@ -239,7 +239,7 @@ fn ram(saved: &[dev::pci::SavedConfig], wake_after: Option<u64>) -> Result<u64, 
     dev::pci::restore_config(saved);
     apic::resume();
     pic::resume();
-    pit::init();
+    tick::resume();
     crate::console::serial::resume();
     acpi_sleep::after_wake(&plan);
     cpu::enable_irq();
@@ -292,6 +292,7 @@ fn idle(saved: &[dev::pci::SavedConfig], wake_after: Option<u64>) -> Result<u64,
     acpi_sleep::arm_idle(&plan, alarm);
     let before = seen(&wake);
     IDLE.store(true, Ordering::Release);
+    tick::pause();
     // The mouse shares the PS/2 controller's output with the keyboard: it
     // is served (its bytes would hold up the keyboard's) but wakes nothing.
     pic::only(lines | 1 << 12);
@@ -313,6 +314,7 @@ fn idle(saved: &[dev::pci::SavedConfig], wake_after: Option<u64>) -> Result<u64,
     }
     pic::restore();
     IDLE.store(false, Ordering::Release);
+    tick::resume();
 
     let slept = crate::time::resync();
     crate::time::recalibrate();

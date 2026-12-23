@@ -1,6 +1,7 @@
 //! Terminale: the system shell, in a window. It shows the console's cells
 //! (the shell and the programs it runs write there) and passes the keys
-//! typed into it on to them.
+//! typed into it on to them. The output can be scrolled with the mouse wheel
+//! or Shift+PageUp/Shift+PageDown.
 //!
 //! On the left the shell's commands, by kind (File, Sistema, Rete, App,
 //! Altro) with what each does, and a field to look for one: a click writes
@@ -57,6 +58,9 @@ enum Hot {
 pub struct Terminal {
     cells: Vec<console::Cell>,
     seen: u64,
+    /// Rows above the live screen currently shown in the output pane.
+    output_back: usize,
+    seen_scrolls: u64,
     blink: bool,
     ticks: u32,
     /// The cells as they are on the screen, columns and rows: only the rows
@@ -69,6 +73,8 @@ pub struct Terminal {
     search: LineEdit,
     searching: bool,
     scroll: i32,
+    /// Last pointer position in screen coordinates, for routing wheel input.
+    pointer: Option<(i32, i32)>,
     hot: Option<Hot>,
     /// The text selected: from and to (column, row), as dragged.
     sel: Option<((usize, usize), (usize, usize))>,
@@ -84,6 +90,8 @@ impl Terminal {
         Terminal {
             cells: Vec::new(),
             seen: u64::MAX,
+            output_back: 0,
+            seen_scrolls: 0,
             blink: true,
             ticks: 0,
             shown: Vec::new(),
@@ -93,6 +101,7 @@ impl Terminal {
             search: LineEdit::new("", 30),
             searching: false,
             scroll: 0,
+            pointer: None,
             hot: None,
             sel: None,
             selecting: false,
@@ -210,6 +219,7 @@ impl Terminal {
     }
 
     fn type_text(&mut self, s: &str) {
+        self.output_back = 0;
         for ch in s.chars() {
             let key = if ch == '\n' { Key::Enter } else { Key::Char(ch) };
             input::inject(KeyEvent { key, ctrl: false, alt: false, shift: false });
@@ -259,6 +269,31 @@ impl Terminal {
         let text = self.text_of(0, cols * rows - 1);
         ui::copy(text.trim_end());
         self.note = Some(("Schermo copiato", crate::time::uptime_ms()));
+    }
+
+    /// Keep a scrolled-back view anchored when new rows arrive.
+    fn follow_output(&mut self) -> bool {
+        let (available, total) = console::scrollback_state();
+        let mut changed = false;
+        if total < self.seen_scrolls {
+            if self.output_back != 0 {
+                self.output_back = 0;
+                self.sel = None;
+                changed = true;
+            }
+        } else if self.output_back > 0 && total > self.seen_scrolls {
+            let moved = (total - self.seen_scrolls).min(usize::MAX as u64) as usize;
+            self.output_back = self.output_back.saturating_add(moved).min(available);
+            self.sel = None;
+            changed = true;
+        }
+        self.seen_scrolls = total;
+        if self.output_back > available {
+            self.output_back = available;
+            self.sel = None;
+            changed = true;
+        }
+        changed
     }
 
     fn draw_sidebar(&self, c: &mut Canvas, area: Rect) {
@@ -346,6 +381,7 @@ impl App for Terminal {
     }
 
     fn draw(&mut self, c: &mut Canvas, area: Rect, _blur: &Canvas, focused: bool) {
+        self.follow_output();
         self.last = area;
         self.full = false;
         let max = (self.content_h() - Self::list_rect(area).h).max(0);
@@ -359,7 +395,7 @@ impl App for Terminal {
         }
         let panel = Self::main(area).grow(-6);
         c.fill_round(panel, 16, 0xF214_1019);
-        let (cols, rows, ccol, crow, cursor) = console::snapshot(&mut self.cells);
+        let (cols, rows, ccol, crow, cursor) = console::snapshot_scrollback(&mut self.cells, self.output_back);
         self.seen = console::generation();
         if self.shown_size != (cols, rows) {
             self.shown_size = (cols, rows);
@@ -452,6 +488,7 @@ impl App for Terminal {
             }
             Some(Hot::Clear) => {
                 self.sel = None;
+                self.output_back = 0;
                 // The shell's Ctrl+L: clears and writes the line again.
                 input::inject(KeyEvent { key: Key::Char('l'), ctrl: true, alt: false, shift: false });
             }
@@ -518,6 +555,7 @@ impl App for Terminal {
     }
 
     fn hover(&mut self, at: Option<(i32, i32)>, area: Rect) -> bool {
+        self.pointer = at.map(|(x, y)| (area.x + x, area.y + y));
         let h = at.and_then(|(x, y)| self.hot_at(area, area.x + x, area.y + y));
         let changed = h != self.hot
             && (matches!(h, Some(Hot::Cmd(_) | Hot::Clear | Hot::Copy)) || matches!(self.hot, Some(Hot::Cmd(_) | Hot::Clear | Hot::Copy)));
@@ -529,6 +567,20 @@ impl App for Terminal {
     }
 
     fn scroll(&mut self, lines: i32) -> bool {
+        let over_output = self.pointer.is_some_and(|(x, y)| Self::main(self.last).contains(x, y));
+        if over_output {
+            let followed = self.follow_output();
+            let (available, _) = console::scrollback_state();
+            let old = self.output_back;
+            let amount = lines.unsigned_abs() as usize;
+            self.output_back = if lines > 0 { old.saturating_sub(amount) } else { old.saturating_add(amount).min(available) };
+            let changed = old != self.output_back;
+            if changed {
+                self.sel = None;
+                self.full = true;
+            }
+            return changed || followed;
+        }
         let old = self.scroll;
         let max = (self.content_h() - Self::list_rect(self.last).h).max(0);
         self.scroll = (self.scroll + lines * CMD_ROW).clamp(0, max);
@@ -583,8 +635,25 @@ impl App for Terminal {
             self.full = true;
             return Action::Redraw;
         }
+        if ev.shift && !ev.ctrl && !ev.alt && matches!(ev.key, Key::PageUp | Key::PageDown) {
+            self.follow_output();
+            let (available, _) = console::scrollback_state();
+            let old = self.output_back;
+            let step = self.shown_size.1.saturating_sub(1).max(1);
+            self.output_back = if ev.key == Key::PageUp { old.saturating_add(step).min(available) } else { old.saturating_sub(step) };
+            if old != self.output_back {
+                self.sel = None;
+                self.full = true;
+                return Action::Redraw;
+            }
+            return Action::None;
+        }
         if self.sel.is_some() {
             self.sel = None;
+            self.full = true;
+        }
+        if self.output_back != 0 {
+            self.output_back = 0;
             self.full = true;
         }
         input::inject(ev);
@@ -608,6 +677,10 @@ impl App for Terminal {
     }
 
     fn tick(&mut self) -> bool {
+        let followed = self.follow_output();
+        if followed {
+            self.full = true;
+        }
         self.ticks += 1;
         let blink = self.ticks.is_multiple_of(6);
         if blink {
@@ -620,7 +693,7 @@ impl App for Terminal {
                 return true;
             }
         }
-        blink || console::generation() != self.seen
+        blink || console::generation() != self.seen || followed
     }
 
     /// New text (the shell's answer to a key, a program's output) is shown
@@ -631,16 +704,23 @@ impl App for Terminal {
     }
 
     fn frame(&mut self) -> bool {
+        if self.follow_output() {
+            self.full = true;
+        }
         self.seen = console::generation();
         true
     }
 
     /// The rows whose cells or caret differ from the screen.
     fn changed(&mut self, area: Rect) -> Option<Rect> {
+        if self.follow_output() {
+            self.full = true;
+            return None;
+        }
         if self.full {
             return None;
         }
-        let (cols, rows, ccol, crow, cursor) = console::snapshot(&mut self.cells);
+        let (cols, rows, ccol, crow, cursor) = console::snapshot_scrollback(&mut self.cells, self.output_back);
         if self.shown_size != (cols, rows) {
             return None;
         }

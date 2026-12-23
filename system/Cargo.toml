@@ -3,7 +3,7 @@ resolver = "2"
 members = ["kernel", "libs/*", "drivers/*", "apps/*", "store/*"]
 
 [workspace.package]
-version = "0.18.0"
+version = "0.18.1"
 edition = "2021"
 publish = false
 authors = ["Matthias Peterlini"]
@@ -22,13 +22,16 @@ justdrv = { path = "libs/justdrv" }
 justrt = { path = "libs/justrt" }
 justusb = { path = "libs/justusb" }
 justvirtio = { path = "libs/justvirtio" }
+justscsi = { path = "libs/justscsi" }
 justdex = { path = "libs/justdex" }
+justaudio = { path = "libs/justaudio" }
 justaml = { path = "libs/justaml" }
 justdeb = { path = "libs/justdeb" }
 justwifi = { path = "libs/justwifi" }
 justshell = { path = "libs/justshell" }
 justsbc = { path = "libs/justsbc" }
 justkit = { path = "libs/justkit" }
+justlang = { path = "libs/justlang" }
 justsetup = { path = "libs/justsetup" }
 # justScript (scripts/sync-justscript.sh).
 arcc-core = { path = "libs/arcc-core" }
@@ -36,6 +39,8 @@ arc-vm = { path = "libs/arc-vm" }
 justfat = { path = "libs/justfat" }
 justntfs = { path = "libs/justntfs" }
 justi2c = { path = "libs/justi2c" }
+justnic = { path = "libs/justnic" }
+justpart = { path = "libs/justpart" }
 
 [workspace.lints.rust]
 rust_2018_idioms = { level = "warn", priority = -1 }

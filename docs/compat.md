@@ -58,6 +58,7 @@ busybox ls -la             un programma installato (vedi "Installare programmi")
 | file e cartelle | i volumi montati: il "/" di Linux è la radice del volume corrente, così `/home/x` è `<volume>:/home/x` |
 | memoria | `brk` e `mmap` anonimo (il programma alloca e libera normalmente) |
 | memoria condivisa | `memfd_create` (con i sigilli di `F_ADD_SEALS`), `shm_open` in `/dev/shm`, `MAP_SHARED` anonimo: chi la mappa vede le stesse pagine, anche tra processi diversi dopo `fork` o passandosi il descrittore su un socket; anche un `MAP_SHARED` di un file: le stesse pagine per tutti i processi, che `read` e `write` vedono e che tornano nel file (con `msync`, `fsync` e quando l'ultima mappatura se ne va) |
+| lock dei file | `flock` (anche in attesa) e quelli di `fcntl` a intervalli di byte, del processo (con `F_GETLK` che dice di chi sono, e `EDEADLK` se due si aspettano a vicenda) o del file aperto (`F_OFD_SETLK`): due programmi con lo stesso database SQLite non si pestano i piedi |
 | orologio | `clock_gettime`, `gettimeofday`, `nanosleep`; `timerfd` (una volta o periodico, anche a un'ora assoluta), che `poll` ed `epoll` aspettano |
 | TLS | `arch_prctl(ARCH_SET_FS)` imposta la base del segmento FS del thread |
 | casualità | `getrandom` |
@@ -635,8 +636,32 @@ vuole `D3D_ALWAYS_SOFTWARE=1`. Risultati (`scripts/gui/gpu.steps`,
 «Virtio-GPU Venus» e il triangolo di d3dtest esce giusto con Direct3D 9, 11
 e 12; eglinfo dice «zink Vulkan 1.4 (Virtio-GPU Venus)» con OpenGL 4.6;
 es2gears fa 60 fotogrammi al secondo con la sincronia e circa 600 senza.
-Manca: i driver per le schede vere (Intel, AMD, NVIDIA) fuori da una
-macchina virtuale, e i buffer dma-buf senza copie.
+
+**Grafica Intel integrata (i915).** `linux/i915.rs` mostra una GPU Intel ai
+programmi come `/dev/dri/renderD129`, con gli ioctl del driver i915 di Linux
+che usano iris (OpenGL) e anv (Vulkan) di Mesa: oggetti GEM nella memoria
+del computer, VM con indirizzi scelti dal programma (softpin), EXECBUFFER2,
+sync object binari e a linea temporale, sync file, query della topologia.
+Il lavoro lo fa il driver `intelgpu` (vedi `docs/driver.md`). Per le prove
+senza scheda, `gpu intel-prova` nella shell registra una Tiger Lake finta (con
+`1616` una Broadwell, con `5a84` una Apollo Lake) che
+dà ogni batch per finito senza eseguirlo:
+`scripts/gui/intel1.steps` la prova con vulkaninfo ed eglinfo.
+
+**Grafica AMD (amdgpu).** `linux/amdgpu.rs` fa lo stesso per le AMD RX Vega, RX 5000, 6000 e 7000 e i Ryzen con grafica da 2000 a 9000 e AI 9,
+come `/dev/dri/renderD130`, con gli ioctl del driver amdgpu di Linux (DRM
+3.46) che usano radeonsi (OpenGL) e radv (Vulkan): buffer nella memoria video
+o del computer, GEM_VA, contesti, CS sul ring grafico, fence. Il lavoro lo fa
+il driver `amdgpu`. Le parti comuni a i915 (sync object, dma-buf) sono in
+`linux/drm_core.rs`. `gpu amd-prova` registra una Navi 21 finta che non
+esegue nulla. Su di essa Mesa 25.2 (pacchetti di Ubuntu 24.04) apre il
+dispositivo, compila gli shader, invia il lavoro e ne aspetta la fine con
+radv e con radeonsi; che i disegni escano giusti può dirlo solo una scheda
+vera. `scripts/linux/amdgpu-test.c` (in `scripts/test-linux.sh`) controlla
+gli ioctl di entrambe le interfacce.
+
+Manca: l'accelerazione per NVIDIA (`nvgpu` accende solo i monitor), la prova di `intelgpu` e `amdgpu` su computer veri,
+e i buffer dma-buf senza copie.
 
 `make test-win3d` (a mano, non nelle 14 suite: vuole l'immagine con Wine
 e ci mette circa 8 minuti) avvia `scripts/compat/d3dtest.c`, un programma
@@ -749,7 +774,7 @@ raccolta solo dall'elenco dei caratteri del registro, che nomina i soli
 caratteri di Wine, e Chromium, non trovando né quello né un ripiego,
 richiedeva il carattere di sistema all'infinito finché lo stack finiva
 (0xC00000FD all'apertura della prima finestra). Con
-`tools/linux/wine/dwrite-fonts-folder.patch` la raccolta prende anche i
+`tools/linux/wine/newer/dwrite.patch` la raccolta prende anche i
 caratteri copiati in `C:\windows\Fonts` (DejaVu, Liberation, Carlito,
 Caladea, Allo): Electron com'è pubblicato apre la sua finestra, e Visual
 Studio Code (l'installatore per utente, `/VERYSILENT`) si installa e apre
@@ -807,6 +832,19 @@ richiesta di accesso (`scripts/gui/office18.steps`). Resta da provare
 l'accesso con un account Microsoft 365 aziendale; i piani personali non
 hanno questa modalità.
 
+Le finestre di Office hanno la cornice di justOS e nessun'altra. Le
+finestre principali di Word, Excel e PowerPoint disegnano la loro barra
+del titolo: la cornice prende il suo colore e sotto il contenuto non c'è il
+pannello del desktop, che negli angoli (più arrotondati di quelli del
+pannello) si vedeva come un arco grigio. L'installatore e le altre
+finestre di Wine senza barra del titolo perdono la cornice 3D di Windows
+(una riga chiara a sinistra e in alto, tre scure a destra e in basso), che
+justwl riconosce dai colori di `winelook.py`; i segni invisibili di
+direzione del testo che Office mette nei titoli (U+202A, U+202C) non
+compaiono più come «?» (`scripts/gui/office20.steps`). Senza KVM
+l'installatore web scarica troppo lentamente: `scripts/gui/office19.steps`
+installa da una copia locale dei file con l'Office Deployment Tool.
+
 **Firefox, Thunderbird, Brave, Krita, Everything, Java, Node.js, OBS Studio.** Gli
 installatori ufficiali (gli MSI di Mozilla con `/qn`, gli altri con `/S`)
 finiscono senza errori; Firefox apre il suo benvenuto, Thunderbird la
@@ -850,7 +888,8 @@ funziona.
 con `/VERYSILENT` e apre la pagina iniziale con Documento, Foglio di
 calcolo, Presentazione e PDF (`scripts/gui/winapps45.steps`). HandBrake
 (WPF) chiede il runtime desktop di .NET 10: con quello installato
-(`/install /quiet`) apre la sua finestra principale. Joplin (Electron)
+(`/install /quiet`) apre la sua finestra principale, nel suo aspetto scuro
+(il prefisso dice a Windows che il tema è scuro, `winelook.py`). Joplin (Electron)
 rifiuta gli switch che non conosce ("Unknown flag:
 --disable-gpu-compositing"), tranne `--disable-gpu`, e smette di leggerli
 alla prima parola senza trattino: `ntdll-chromium-nogpu.patch` gli passa
@@ -874,6 +913,54 @@ l'accesso con e-mail, password e codice QR, e apre Firefox per il passaggio
 dal browser (`scripts/gui/winapps31.steps`). L'installatore con `--silent`
 ha un errore noto anche su Windows ("InconsistentInstallerState"): Discord si
 avvia comunque con `Discord.exe --squirrel-firstrun`.
+
+**Direct2D e DirectWrite.** Sono quelli di Wine 11.23, costruiti dentro Wine
+10.0, con quello che nessun Wine fa (`tools/linux/wine/newer/`): i 64 effetti
+di Windows 10 (sfocature, ombre, luci, matrici di colore, trasformazioni,
+fusioni, istogramma, tabelle di colore 3D) e quelli del programma, con i suoi
+shader di pixel e di calcolo; i livelli con maschera; i modi di fusione e di
+composizione; i gradienti in spazio lineare, i pennelli su maschere e reti di
+triangoli; le linee tratteggiate con punte e giunzioni; unione, intersezione,
+differenza, contorno e allargamento delle forme; i profili ICC dei contesti
+di colore. Mancano ancora l'inchiostro, le reti di sfumatura, l'SVG, i
+metafile e la stampa. `scripts/gui/src/d2deffects.cpp` li prova uno per uno,
+guardando i pixel. Con questo DirectWrite i programmi con Qt 6.11 (KeePassXC
+2.8) mostrano il testo.
+
+**Finestre minimizzate.** Il driver Wayland di Wine 10 non chiedeva mai di
+minimizzare una finestra: una finestra minimizzata dal suo programma (il
+suo pulsante, `ShowWindow(SW_MINIMIZE)`, o `start /min`) restava sullo
+schermo come la sua barra del titolo ridotta, una cornice vuota di 160x24
+(WinMerge, Paint.NET, Epic Games Launcher).
+`winewayland-minimize.patch` la minimizza sul desktop
+(`xdg_toplevel.set_minimized`); dal dock torna com'era, e il programma lo
+sa (`SC_RESTORE`). Una finestra aperta già minimizzata prende la misura del
+programma quando torna; una che il programma ripristina da sé (dall'icona
+nella barra) torna sul desktop.
+
+**Programmi solo per Windows.**
+
+| Programma | Su justOS |
+|---|---|
+| 7-Zip, Notepad++, WinSCP, PuTTY | si installano e si aprono, bordi giusti |
+| ShareX, Flow Launcher, ScreenToGif (WPF, .NET 8) | si aprono; ScreenToGif e Flow Launcher disegnano la propria barra del titolo (`OWN_TITLE`) |
+| PowerShell 7 | la console funziona |
+| Paint.NET 5.2 | chiede Windows 10 21H2: Wine dice ora 22H2 (`windows10-22h2.patch`); disegna la sua interfaccia con gli effetti di Direct2D e le animazioni di Windows (`uianimation-animate.patch`), e la tela con Windows.UI.Composition (`winui3-windows-ui-composition.patch`): si apre, con la tela e le finestre degli strumenti, ognuna al suo posto sopra la principale (`scripts/gui/paintnet.steps`) |
+| WinMerge 2.16 | si apre, con titolo e menu disegnati da sé |
+| Rainmeter | si installa e mostra il benvenuto e le skin |
+| Ditto | si installa |
+| OBS Studio 31 | mostra "Rilevato Wine" (OBS lo dice da sé); "Avvia comunque" va avanti |
+| iTunes 12.13 (64 bit) | `iTunes64Setup.exe /quiet` si ferma (-1): estratto (`cabextract`), `iTunes64.msi` si installa da solo (`AppleMobileDeviceSupport64.msi` no: 1603, sono driver di dispositivo) e iTunes si apre sulla licenza |
+| Epic Games Launcher | si installa; senza rete verso i server di Epic resta sulla finestra iniziale |
+| Autodesk Fusion | con WebView2 installato prima (offline: l'installatore completo lancia quello di Edge, che fallisce con 0x80040c01) si installa; parte e mostra «Inizializzazione – Autodesk Fusion» con la barra. Usa la sua ICU (`icuuc.dll` con le funzioni C++: Wine ora preferisce quella del programma) e `bcp47langs.GetUserLanguages` (`bcp47langs-user-languages.patch`); poi la finestra si chiude durante l'inizializzazione |
+| Windows Terminal | esce subito: vuole XAML di WinRT |
+| PowerToys 0.103 | si installa e parte, poi dice di non riuscire a caricare un suo modulo (`PowerToys.FindMyMouse.dll`): in prova (`scripts/gui/winapps53.steps`) |
+| UniGetUI | si installa e apre la sua finestra; non trova sorgenti di pacchetti (niente winget), quindi l'elenco resta vuoto (`scripts/gui/winapps52.steps`) |
+| Rufus 4.16 | si apre; non vede chiavette (0 dispositivi), scriverne una non è provato |
+| KeePassXC 2.8, qBittorrent 5.3 (Qt 6.11) | si aprono e scrivono il loro testo (`scripts/gui/winapps51.steps`) |
+
+Una finestra di un programma che si chiude male (KeePassXC) non resta più
+sul desktop: justwl guarda ogni due secondi se il processo c'è ancora.
 
 ## Programmi Java e app Android
 
@@ -1056,6 +1143,15 @@ sorgenti di ATL prima di compilarli) e in `atl.sh`:
   permessi dall'installazione, tranne fotocamera e microfono: Organic
   Maps restava fermo sulla schermata iniziale. `Environment` risponde
   anche alle domande sulle cartelle esterne.
+- **Fotocamera.** `android.hardware.Camera` (la prima API di Android) usa
+  le webcam del sistema da `/dev/videoN` (V4L2): anteprima disegnata sulla
+  `SurfaceView`, immagini NV21 a `onPreviewFrame` (anche con i buffer
+  dell'app), `takePicture` in JPEG, `YuvImage.compressToJpeg`. Il codice
+  è in `tools/linux/atl/camera.patch` (Java, con un codificatore JPEG) e
+  `tools/linux/atl/atl-camera.c` (`libatl_camera.so`). Il sistema chiede
+  il permesso la prima volta che l'app apre la fotocamera. La nuova API
+  (`camera2`, usata da CameraX) non c'è ancora. `scripts/uvcemu.py
+  --ean13` fa vedere un codice a barre alla webcam emulata.
 - `atl-run --exec programma` esegue un programma qualsiasi nel contenitore
   (per le diagnosi); `busybox --install` ci mette i comandi di base.
 
@@ -1131,7 +1227,6 @@ sottofondo, con una notifica alla fine (`system/kernel/src/store.rs`,
 |---|---|
 | `.deb` (Debian, Ubuntu) | lo installa `dpkg`, in una finestra di justOS: vedi "Pacchetti Debian" qui sotto |
 | `.tar.gz`, `.tgz`, `.tar.xz`, `.txz`, `.tar`, `.zip`, `.gz` | il primo programma Linux statico o Windows x64 dentro si installa |
-| `.pkg` (macOS) | si apre l'archivio `xar`, poi il `Payload` (cpio, compresso gzip o, nei pacchetti recenti, `pbzx`: blocchi xz/LZMA2); i file vanno in `sys:/home/Applicazioni macOS/<nome>` |
 
 Il decompressore xz è di justOS (`justzip::unxz`, `system/libs/justzip/src/xz.rs`):
 legge il formato `.xz` con il filtro LZMA2 (quello che `xz` usa di serie) e
@@ -1173,9 +1268,63 @@ deb install hello.deb      installa, con gli stessi controlli della finestra; se
                            «Continuare? [s/N]» (con -y o --si non chiede)
 deb get cowsay             installa un pacchetto dell'archivio, per nome
 deb update                 scarica di nuovo l'indice dell'archivio
-deb remove hello           lo toglie (dpkg --purge); quelli del sistema restano
+deb remove hello           lo toglie (dpkg --purge), con i pacchetti arrivati solo
+                           per lui che non servono più a nessuno (come apt
+                           autoremove); quelli del sistema restano
 install hello.deb          come deb install
 ```
+
+Nell'app File un `.deb` ha la sua icona (una scatola con la fascia «DEB»,
+`application-x-deb.png` nel tema ticly-sequoia) e il tipo «Pacchetto
+Debian»; la finestra d'installazione usa la stessa icona. Il giornale
+intero dell'ultimo `dpkg` è in `/home/.cache/debinst/dpkg.log`.
+
+**Come su Debian.** I pacchetti presi dall'archivio solo perché servivano
+a un altro sono segnati in `/var/lib/apt/extended_states`
+(`Auto-Installed: 1`, il file di apt, `justdeb::auto`); quello chiesto no.
+`deb remove` toglie anche quelli segnati che nessun pacchetto rimasto
+richiede (`Depends`, `Pre-Depends`, anche attraverso le alternative e i
+`Provides`). `ca-certificates` resta sempre (anche a mano non si toglie):
+toglierlo cancellerebbe `/etc/ssl/certs/ca-certificates.crt`, che justOS ha
+di suo e che leggono tutti i programmi che usano TLS. Gli script dei pacchetti di terze parti trovano quello che
+danno per scontato su Debian: `apt-config` (`rootfs/usr/bin/apt-config`,
+che risponde a `shell` e `dump` con i valori di apt), le cartelle
+`/etc/apt/sources.list.d`, `/etc/apt/keyrings`, `/var/lib/apt` e
+`/usr/local/*`. Un archivio aggiunto da un pacchetto con la sua chiave
+(`Signed-By:` nel formato deb822 o `[signed-by=…]` in una riga `deb`) si
+controlla solo con quella chiave, come fa apt. `xdg-open` di justOS (che
+passa file e indirizzi al desktop) è protetto da una diversione di dpkg
+(`/var/lib/dpkg/diversions`): se un pacchetto porta `xdg-utils`, il suo
+`xdg-open` va in `/usr/bin/xdg-open.debian`.
+
+**Google Chrome** (`google-chrome-stable_current_amd64.deb`, 159) si
+installa con 16 dipendenze dall'archivio; il suo script aggiunge
+`/etc/apt/sources.list.d/google-chrome.sources` con la chiave di Google, e
+`deb update` legge poi anche l'indice firmato di `dl.google.com`.
+`deb remove google-chrome-stable` lo toglie con le sue dipendenze.
+Lo script che lo avvia passa dei file con `<(…)` di bash: `/dev/fd/N` (e
+`/proc/self/fd/N`) aprono il descrittore N. La sandbox di Chrome usa gli
+spazi dei nomi utente; prima controlla di avere un thread solo contando i
+collegamenti di `/proc/self/task` (`st_nlink` 3): le cartelle virtuali di
+`/proc` hanno ora 2 collegamenti più uno per sottocartella, e
+`/proc/self/task` elenca i thread del processo. `fstatat` relativo a una
+cartella di `/proc` aperta (`self/task/` da `/proc`) trova i file virtuali,
+`eventfd2` rifiuta i flag sconosciuti (Chrome lo prova con tutti i bit per
+sapere se c'è) e `/etc/machine-id` ha un identificativo (fatto a caso la
+prima volta e tenuto). Così la sandbox di Chrome (spazi dei nomi utente) e
+il suo canale tra processi partono. La sua memoria condivisa: un memfd
+riaperto da `/proc/self/fd/N` in sola lettura è un descrittore nuovo in sola
+lettura (non una copia di quello scrivibile), e una mappa condivisa
+scrivibile di un memfd aperto in sola lettura risponde `EACCES`, come su
+Linux. Un thread finito non c'è più in `/proc/self/task/<tid>` (la sandbox
+lo aspetta dopo averne fermato uno). Chrome si apre, dal launcher, con la
+sandbox, e mostra i termini di servizio del primo avvio e, accettati, il
+benvenuto, poi la sua finestra con le pagine («Accedi a Chrome»). Le pagine
+partono perché una pagina resa di sola lettura da `mprotect` resta tale
+anche dopo `fork` (il bit `READ_ONLY` delle tabelle delle pagine: prima la
+copia alla prima scrittura la rendeva di nuovo scrivibile, e i processi
+delle pagine di Chrome, che controllano che il kernel rifiuti di scriverci
+con `EFAULT`, si fermavano).
 
 #### Le dipendenze dall'archivio di Debian
 
@@ -1264,8 +1413,7 @@ parte, la sua icona salta nel dock finché non arriva la finestra.
 | AppImage | si estrae e parte da lì (`--appimage-extract-and-run`: FUSE non c'è); ci vuole un po' | verificato con una AppImage |
 | `.deb` | la finestra «Installazione» lo legge, controlla dipendenze e spazio, prende dall'archivio di Debian i pacchetti che mancano e con «Installa» lo installa `dpkg` (vedi "Pacchetti Debian") | verificato con screenshot: `hello` di Debian 13 (barra, poi il comando da digitare), `xarchiver` (GTK 3: «Apri» apre la sua finestra, ed è nel launcher), `sl` (mancano `libncurses6` e `libtinfo6`: la finestra dice «Servono anche 2 pacchetti, 443 kB da scaricare», li scarica da `deb.debian.org` e li installa, e `sl` parte), `cowsay` (9 pacchetti, 9,7 MB, Perl compreso: il programma parte); `deb get -y figlet` dal Terminale; dal Terminale anche un `.deb` con membri zstd; non verificati il tema chiaro, «Aggiorna», un pacchetto con script che falliscono, lo spazio che manca |
 | `.html`, `.htm` e link | si aprono in Firefox, se c'è; sennò i file nell'editor, e per i link una notifica dice che serve Firefox | verificato con un file .html; se Firefox è già aperto una seconda pagina non gli si può passare (manca D-Bus): una notifica dice di aprirla da Firefox (Ctrl+O) (verificato) |
-| `.dmg`, programmi Mach-O, cartelle `.app` di macOS | "Le app per macOS non funzionano su justOS." | non funziona |
-| `.pkg` | l'installatore lo scompatta, come prima | come prima |
+| `.dmg`, `.pkg`, programmi Mach-O, cartelle `.app` di macOS | "Le app per macOS non funzionano su justOS." | non funziona |
 | `.apk`, `.dex`, `.jar` | invariato (vedi sopra) | come prima |
 
 Wine e Firefox vedono solo i file del volume di sistema (`sys:`).
@@ -1273,9 +1421,9 @@ Wine e Firefox vedono solo i file del volume di sistema (`sys:`).
 ### Cosa non può girare
 
 - **macOS**: i programmi sono in formato Mach-O e usano le librerie di
-  sistema di Apple (Cocoa, Metal…), che non si possono ridistribuire: un
-  `.pkg` si scompatta, ma il programma non parte. Lo stesso vale per i `.dmg`
-  e per le cartelle `.app`: un doppio clic lo dice con un messaggio.
+  sistema di Apple (Cocoa, Metal…), che non si possono ridistribuire. Un
+  doppio clic su un `.dmg`, un `.pkg` o una cartella `.app` lo dice con un
+  messaggio.
 - **Gran parte delle app Android del Play Store**: con ATL girano le app
   che usano le parti del framework che ATL ha già (vedi sopra); con
   `dalvik`, quelle che costruiscono l'interfaccia nel codice o con i layout

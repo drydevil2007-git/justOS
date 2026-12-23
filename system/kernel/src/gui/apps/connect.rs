@@ -21,6 +21,7 @@ const PAD: i32 = 20;
 enum Hit {
     Toggle,
     Send(u32),
+    Text(u32),
     Ring(u32),
     Forget(String),
 }
@@ -72,7 +73,7 @@ impl App for Connect {
     }
 
     fn size(&self) -> (i32, i32) {
-        (540, 440)
+        (600, 440)
     }
 
     fn resizable(&self) -> bool {
@@ -101,8 +102,7 @@ impl App for Connect {
         // Pairing.
         if let Some((code, name)) = crate::connect::pairing_code() {
             let card = Rect::new(x, y, w, 96);
-            c.fill_round(card, 16, 0x14FF_FFFF);
-            c.stroke_round(card, 16, 1, 0x29FF_FFFF);
+            ui::well_pane(c, card, 16);
             text::draw(c, Font::Small, card.x + 18, card.y + 14, &format!("Codice per abbinare {name}"), ui::text_dim());
             let spaced: String = code.chars().flat_map(|ch| [ch, ' ']).collect();
             text::draw(c, Font::Display, card.x + 18, card.y + 36, spaced.trim_end(), ui::ACCENT);
@@ -128,15 +128,21 @@ impl App for Connect {
         for p in &phones {
             let card = Rect::new(x, y, w, if p.transfer.is_some() { 112 } else { 84 });
             ui::well_pane(c, card, 16);
-            text::draw(c, Font::Strong, card.x + 16, card.y + 14, &text::fit(Font::Strong, &p.name, w - 260), ui::text());
+            justlang::raw(|| text::draw(c, Font::Strong, card.x + 16, card.y + 14, &text::fit(Font::Strong, &p.name, w - 390), ui::text()));
             let mut info = p.addr.clone();
             if p.battery >= 0 {
-                info.push_str(&format!(" · batteria {}%{}", p.battery, if p.charging { " in carica" } else { "" }));
+                let b = if p.charging { format!("batteria {}% in carica", p.battery) } else { format!("batteria {}%", p.battery) };
+                info.push_str(" · ");
+                info.push_str(&justlang::tr(&b));
             }
             if p.watching {
-                info.push_str(" · guarda lo schermo");
+                info.push_str(" · ");
+                info.push_str(&justlang::tr("guarda lo schermo"));
             }
-            text::draw(c, Font::Small, card.x + 16, card.y + 38, &text::fit(Font::Small, &info, w - 260), ui::text_dim());
+            text::draw(c, Font::Small, card.x + 16, card.y + 38, &text::fit(Font::Small, &info, w - 390), ui::text_dim());
+            let clip = Rect::new(card.right() - 362, card.y + 18, 122, 32);
+            Self::small_button(c, clip, "Invia appunti", false, self.hover == Some(clip));
+            self.hits.push((clip, Hit::Text(p.sid)));
             let send = Rect::new(card.right() - 232, card.y + 18, 116, 32);
             let ring = Rect::new(card.right() - 108, card.y + 18, 92, 32);
             Self::small_button(c, send, "Invia file", true, self.hover == Some(send));
@@ -203,6 +209,12 @@ impl App for Connect {
                 self.send_to = Some(sid);
                 self.picker = Some(Picker::open("sys:/home", &[]));
             }
+            Hit::Text(sid) => {
+                self.note = match crate::connect::send_text(Some(sid), &crate::gui::clipboard()) {
+                    Ok(()) => String::from("Appunti inviati al telefono"),
+                    Err(e) => String::from(e),
+                };
+            }
             Hit::Ring(sid) => {
                 if let Err(e) = crate::connect::ring(Some(sid)) {
                     self.note = String::from(e);
@@ -251,5 +263,136 @@ impl App for Connect {
 
     fn tick(&mut self) -> bool {
         self.picker.is_none() && Self::state() != self.shown
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The popup with the code, while a phone pairs: it stays until the phone
+// has the code (or the user refuses), wherever the Link window is.
+
+use crate::dev::input::Key;
+use alloc::boxed::Box;
+
+const POP_W: i32 = 380;
+const POP_PAD: i32 = 24;
+const POP_ICON: i32 = 64;
+const POP_BUTTON: i32 = 44;
+
+/// The code a popup was opened for last.
+static SHOWN: crate::sync::IrqLock<String> = crate::sync::IrqLock::new(String::new());
+
+/// A popup for a phone that started pairing, if one did.
+pub fn take_new() -> Vec<Box<dyn App>> {
+    let Some((code, name)) = crate::connect::pairing_code() else { return Vec::new() };
+    {
+        let mut shown = SHOWN.lock();
+        if *shown == code {
+            return Vec::new();
+        }
+        *shown = code.clone();
+    }
+    alloc::vec![Box::new(Pairing { code, name, hover: false }) as Box<dyn App>]
+}
+
+struct Pairing {
+    code: String,
+    name: String,
+    hover: bool,
+}
+
+impl Pairing {
+    fn lines(&self, w: i32) -> (Vec<String>, Vec<String>) {
+        let q = format!("{} {}", self.name, justlang::tr("vuole collegarsi a questo computer"));
+        let question = justlang::raw(|| text::wrap(Font::Heading, &q, w));
+        let detail = text::wrap(Font::Small, "Scrivi questo codice sul telefono. Se non sei stato tu, rifiuta.", w);
+        (question, detail)
+    }
+
+    /// (question y, code y, detail y, button).
+    fn layout(&self, area: Rect) -> (i32, i32, i32, Rect) {
+        let inner = area.w - 2 * POP_PAD;
+        let (q, d) = self.lines(inner);
+        let ql = text::metrics(Font::Heading).0 + 6;
+        let qy = area.y + POP_PAD + POP_ICON + 18;
+        let cy = qy + q.len() as i32 * ql + 8;
+        let dy = cy + text::metrics(Font::Title).0 + 12;
+        let by = dy + d.len() as i32 * 19 + 18;
+        (qy, cy, dy, Rect::new(area.x + POP_PAD, by, inner, POP_BUTTON))
+    }
+
+    fn still_pairing(&self) -> bool {
+        crate::connect::pairing_code().is_some_and(|(c, _)| c == self.code)
+    }
+}
+
+impl App for Pairing {
+    fn title(&self) -> String {
+        String::from("Link")
+    }
+
+    fn icon(&self) -> &str {
+        "connect"
+    }
+
+    fn kind(&self) -> &'static str {
+        "prompt"
+    }
+
+    fn size(&self) -> (i32, i32) {
+        let (_, _, _, b) = self.layout(Rect::new(0, 0, POP_W, 0));
+        (POP_W, b.bottom() + POP_PAD - 4)
+    }
+
+    fn draw(&mut self, c: &mut Canvas, area: Rect, _blur: &Canvas, _focused: bool) {
+        let (qy, cy, dy, b) = self.layout(area);
+        let cx = area.x + area.w / 2;
+        res::draw_icon(c, "connect", POP_ICON, cx - POP_ICON / 2, area.y + POP_PAD);
+        let (q, d) = self.lines(area.w - 2 * POP_PAD);
+        let ql = text::metrics(Font::Heading).0 + 6;
+        justlang::raw(|| {
+            for (i, line) in q.iter().enumerate() {
+                text::draw_centered(c, Font::Heading, cx, qy + i as i32 * ql, line, ui::text());
+            }
+        });
+        let spaced = format!("{} {}", &self.code[..3], &self.code[3..]);
+        text::draw_centered(c, Font::Title, cx, cy, &spaced, ui::ACCENT);
+        for (i, line) in d.iter().enumerate() {
+            text::draw_centered(c, Font::Small, cx, dy + i as i32 * 19, line, ui::text_dim());
+        }
+        ui::button(c, b, "Rifiuta", false, self.hover);
+    }
+
+    fn press(&mut self, x: i32, y: i32, _double: bool, area: Rect) -> Action {
+        let (_, _, _, b) = self.layout(area);
+        if b.contains(area.x + x, area.y + y) {
+            crate::connect::refuse_pairing();
+        }
+        Action::Redraw
+    }
+
+    fn hover(&mut self, at: Option<(i32, i32)>, area: Rect) -> bool {
+        let (_, _, _, b) = self.layout(area);
+        let h = at.is_some_and(|(x, y)| b.contains(area.x + x, area.y + y));
+        let changed = h != self.hover;
+        self.hover = h;
+        changed
+    }
+
+    fn key(&mut self, ev: KeyEvent) -> Action {
+        if ev.key == Key::Escape {
+            crate::connect::refuse_pairing();
+            return Action::Redraw;
+        }
+        Action::None
+    }
+
+    fn close(&mut self) {
+        if self.still_pairing() {
+            crate::connect::refuse_pairing();
+        }
+    }
+
+    fn alive(&self) -> bool {
+        self.still_pairing()
     }
 }

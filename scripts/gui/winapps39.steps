@@ -2,12 +2,12 @@
 # (inst-<name>=<code>): VLC, GIMP, LibreOffice, Audacity, KeePassXC, ShareX,
 # Python and Git for Windows. Then each program opens in its window
 # (<name>.jpg) and is closed; Python and Git print their versions.
-# download vlc.exe https://download.videolan.org/pub/videolan/vlc/3.0.21/win64/vlc-3.0.21-win64.exe
+# download vlcsetup.exe https://download.videolan.org/pub/videolan/vlc/3.0.21/win64/vlc-3.0.21-win64.exe
 # download gimp.exe https://download.gimp.org/gimp/v3.0/windows/gimp-3.0.4-setup.exe
 # download libreoffice.msi https://downloadarchive.documentfoundation.org/libreoffice/old/25.2.5.2/win/x86_64/LibreOffice_25.2.5.2_Win_x86-64.msi
 # download audacity.exe gh:audacity/audacity:audacity-win-[0-9.]+-64bit\.exe
 # download keepassxc.msi gh:keepassxreboot/keepassxc:KeePassXC-[0-9.]+-Win64\.msi
-# download sharex.exe gh:ShareX/ShareX:ShareX-[0-9.]+-setup\.exe
+# download sharex.exe gh:ShareX/ShareX:ShareX-[0-9.]+-setup(-x64)?\.exe
 # download python.exe https://www.python.org/ftp/python/3.13.1/python-3.13.1-amd64.exe
 # download git.exe gh:git-for-windows/git:Git-[0-9.]+-64-bit\.exe
 serial export WAYLAND_DISPLAY=
@@ -21,7 +21,7 @@ serial export XDG_RUNTIME_DIR=/home/tmp
 serial export WINEDEBUG=err+all,fixme-all
 serial export M=inst
 serial ls -la /home
-serial ./wine64 cmd /v:on /c "start /wait Z:\home\vlc.exe /S & echo !M!-vlc=!errorlevel!"
+serial ./wine64 cmd /v:on /c "start /wait Z:\home\vlcsetup.exe /S & echo !M!-vlc=!errorlevel!"
 until 900 inst-vlc=
 serial ./wine64 cmd /v:on /c "start /wait Z:\home\gimp.exe /VERYSILENT /ALLUSERS /NORESTART /SUPPRESSMSGBOXES & echo !M!-gimp=!errorlevel!"
 until 1200 inst-gimp=

@@ -1,5 +1,6 @@
-//! Musica: plays the WAV files in `sys:/home/Musica` (and the system's
-//! sounds).
+//! Musica: plays the MP3, FLAC and WAV files in `sys:/home/Musica` (and the
+//! system's sounds). Titles, artists and lengths come from the files, read
+//! in the background when the window opens.
 //!
 //! On the left the library: all the songs, yours, the system's sounds and
 //! the favourites, each with how many. On the right the songs, with a
@@ -13,16 +14,18 @@
 //! - Ctrl+F searches, Ctrl+Su and Ctrl+Giù the volume, S shuffle, R
 //!   repeat, L a favourite.
 
-use crate::dev::audio::{self, Sound};
+use crate::dev::audio;
 use crate::dev::input::{Key, KeyEvent};
 use crate::fs;
 use crate::gui::gfx::{Canvas, Rect};
 use crate::gui::text::{self, Font};
 use crate::gui::ui;
 use crate::gui::wm::{self, Action, App, Live, Media};
+use crate::player;
+use crate::sync::Mutex;
 use alloc::format;
 use alloc::string::String;
-use alloc::sync::Arc;
+use alloc::sync::{Arc, Weak};
 use alloc::vec::Vec;
 
 const SIDEBAR: i32 = 230;
@@ -44,11 +47,28 @@ const LIBRARY: [(&str, &str, u32); 4] = [
 struct Song {
     path: String,
     title: String,
+    /// Under the title: who plays it and the album, or where it comes from.
     album: String,
-    /// Length in seconds.
+    /// The part of the library it is in ([`MINE`], [`SYSTEM`]).
+    group: &'static str,
+    /// Length in seconds (0: not known yet).
     secs: u64,
     favorite: bool,
 }
+
+/// The song loaded.
+struct Loaded {
+    /// Which of [`Music::songs`].
+    song: usize,
+    rate: u32,
+    /// In frames.
+    len: u64,
+    /// None while it is paused (or there is no sound output).
+    play: Option<player::Song>,
+}
+
+/// What the files say, as it is read: which song, and its length and tags.
+type Found = Mutex<Vec<(String, justaudio::Info)>>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Btn {
@@ -80,8 +100,7 @@ pub struct Music {
     searching: bool,
     /// The song chosen in the list (by the keyboard or a click).
     sel: Option<usize>,
-    /// The song loaded, its sound and the track number the player gave it.
-    current: Option<(usize, Arc<Sound>, u64)>,
+    current: Option<Loaded>,
     /// Where a paused song stopped (frames).
     paused_at: Option<u64>,
     scroll: i32,
@@ -97,6 +116,7 @@ pub struct Music {
     /// For the random order (no allocation of a generator).
     seed: u64,
     last: Rect,
+    found: Arc<Found>,
 }
 
 fn mmss(s: u64) -> String {
@@ -108,6 +128,39 @@ fn pretty(stem: &str) -> String {
     let s: String = stem.chars().map(|c| if c == '_' || c == '-' { ' ' } else { c }).collect();
     let mut ch = s.chars();
     ch.next().map(|f| f.to_uppercase().chain(ch).collect()).unwrap_or_default()
+}
+
+impl Song {
+    /// The title from the file's name, until the file is read.
+    fn new(path: String, group: &'static str, favorite: bool) -> Song {
+        let name = path.rsplit('/').next().unwrap_or(&path);
+        let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
+        Song { title: pretty(stem), album: String::from(group), group, secs: 0, favorite, path }
+    }
+
+    fn learn(&mut self, info: &justaudio::Info) {
+        self.secs = info.seconds();
+        if let Some(t) = &info.tags.title {
+            self.title = t.clone();
+        }
+        match (&info.tags.artist, &info.tags.album) {
+            (Some(a), Some(b)) => self.album = format!("{a} · {b}"),
+            (Some(a), None) | (None, Some(a)) => self.album = a.clone(),
+            _ => {}
+        }
+    }
+}
+
+/// Reads the files' titles and lengths, until the window goes.
+fn read_all(paths: Vec<String>, found: Weak<Found>) {
+    for path in paths {
+        let info = player::info(&path);
+        let Some(found) = found.upgrade() else { return };
+        if let Some(info) = info {
+            found.lock().push((path, info));
+        }
+    }
+    crate::dev::input::wake_gui_soon();
 }
 
 fn minutes(secs: u64) -> String {
@@ -125,26 +178,24 @@ impl Music {
             .map(|b| String::from_utf8_lossy(&b).lines().filter(|l| !l.is_empty()).map(String::from).collect())
             .unwrap_or_default();
         let mut songs = Vec::new();
-        let mut add = |dir: &str, album: &str| {
+        let mut add = |dir: &str, group: &'static str| {
             let Ok(d) = fs::abs(dir) else { return };
             let mut list = fs::list_dir(&d).unwrap_or_default();
             list.sort_by_key(|a| a.0.name.to_lowercase());
             for (e, _) in list {
-                if !e.name.to_ascii_lowercase().ends_with(".wav") {
+                if !player::playable(&e.name) {
                     continue;
                 }
-                let p = d.join(&e.name);
-                let mut head = [0u8; 512];
-                let n = fs::read_at(&p, 0, &mut head).unwrap_or(0);
-                let secs = audio::wav_info(&head[..n]).map_or(0, |(rate, _, frames)| frames / rate.max(1) as u64);
-                let stem = e.name.rsplit_once('.').map_or(e.name.as_str(), |(s, _)| s);
                 let path = format!("{dir}/{}", e.name);
                 let favorite = favs.contains(&path);
-                songs.push(Song { path, title: pretty(stem), album: String::from(album), secs, favorite });
+                songs.push(Song::new(path, group, favorite));
             }
         };
         add("sys:/home/Musica", MINE);
         add("sys:/system/sounds", SYSTEM);
+        let found = Arc::new(Found::new(Vec::new()));
+        let (paths, to) = (songs.iter().map(|s| s.path.clone()).collect(), Arc::downgrade(&found));
+        crate::task::spawn("music-info", move || read_all(paths, to));
         Music {
             songs,
             lib: 0,
@@ -163,6 +214,7 @@ impl Music {
             repeat: false,
             seed: crate::time::uptime_ms() | 1,
             last: Rect::new(0, 0, 940, 600),
+            found,
         }
     }
 
@@ -171,9 +223,7 @@ impl Music {
         let i = match m.songs.iter().position(|s| s.path == path) {
             Some(i) => i,
             None => {
-                let name = path.rsplit('/').next().unwrap_or(path);
-                let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
-                m.songs.insert(0, Song { path: String::from(path), title: pretty(stem), album: String::new(), secs: 0, favorite: false });
+                m.songs.insert(0, Song::new(String::from(path), "", false));
                 0
             }
         };
@@ -199,8 +249,8 @@ impl Music {
 
     fn in_lib(&self, lib: usize, s: &Song) -> bool {
         match lib {
-            1 => s.album == MINE,
-            2 => s.album == SYSTEM,
+            1 => s.group == MINE,
+            2 => s.group == SYSTEM,
             3 => s.favorite,
             _ => true,
         }
@@ -219,54 +269,46 @@ impl Music {
 
     // ---- Playing ------------------------------------------------------
 
+    /// Plays a song from a frame (the file is opened again at each start:
+    /// it takes a moment, wherever the frame is).
     fn play(&mut self, i: usize, from: u64) {
-        let Some(song) = self.songs.get(i) else { return };
-        let sound = match &self.current {
-            Some((j, s, _)) if *j == i => s.clone(),
-            _ => match fs::abs(&song.path).and_then(|p| fs::read_file(&p)) {
-                Ok(bytes) => match audio::parse_wav(&bytes) {
-                    Ok(s) => Arc::new(s),
-                    Err(e) => {
-                        self.note = String::from(e);
-                        return;
-                    }
-                },
-                Err(e) => {
-                    self.note = format!("{e}");
-                    return;
-                }
-            },
+        let Some(song) = self.songs.get_mut(i) else { return };
+        // What was playing stops, even if this one cannot be played.
+        self.current = None;
+        self.paused_at = None;
+        let sound = match player::open(&song.path) {
+            Ok(s) => s,
+            Err(e) => {
+                self.note = e;
+                return;
+            }
         };
-        if self.songs[i].secs == 0 {
-            self.songs[i].secs = sound.samples.len() as u64 / sound.channels.max(1) as u64 / sound.rate.max(1) as u64;
+        song.learn(sound.info());
+        let (rate, len) = (sound.info().rate, sound.info().frames);
+        let play = player::play(sound, from);
+        if play.is_some() {
+            self.note.clear();
+        } else {
+            self.paused_at = Some(from);
+            self.note = String::from("Nessuna scheda audio: collegane una per ascoltare");
         }
-        match audio::play_track(sound.clone(), from as usize) {
-            Ok(track) => {
-                self.current = Some((i, sound, track));
-                self.paused_at = None;
-                self.note.clear();
-            }
-            Err(_) => {
-                self.current = Some((i, sound, 0));
-                self.paused_at = Some(from);
-                self.note = String::from("Nessuna scheda audio: collegane una per ascoltare");
-            }
-        }
+        self.current = Some(Loaded { song: i, rate, len, play });
     }
 
     /// (position, length) in frames, whether it plays, and the rate.
     fn state(&self) -> Option<(u64, u64, bool, u32)> {
-        let (_, sound, track) = self.current.as_ref()?;
-        let len = sound.samples.len() as u64 / sound.channels.max(1) as u64;
-        if let Some(at) = self.paused_at {
-            return Some((at.min(len), len, false, sound.rate));
-        }
-        let (now, pos, _, playing) = audio::progress();
-        if now == *track && *track != 0 {
-            Some((pos.min(len), len, playing, sound.rate))
-        } else {
-            Some((0, len, false, sound.rate))
-        }
+        let c = self.current.as_ref()?;
+        Some(match (&c.play, self.paused_at) {
+            (Some(p), None) if p.playing() => (p.position().min(c.len), c.len, true, c.rate),
+            // The end, wherever the file said it would be.
+            (Some(_), None) => (c.len, c.len, false, c.rate),
+            (_, at) => (at.unwrap_or(0).min(c.len), c.len, false, c.rate),
+        })
+    }
+
+    /// Which song is loaded.
+    fn loaded(&self) -> Option<usize> {
+        self.current.as_ref().map(|c| c.song)
     }
 
     fn playing(&self) -> bool {
@@ -276,11 +318,13 @@ impl Music {
     fn toggle(&mut self) {
         match self.state() {
             Some((pos, _, true, _)) => {
-                audio::stop();
                 self.paused_at = Some(pos);
+                if let Some(c) = &mut self.current {
+                    c.play = None;
+                }
             }
             Some((pos, len, false, _)) => {
-                let i = self.current.as_ref().map_or(0, |c| c.0);
+                let i = self.loaded().unwrap_or(0);
                 self.play(i, if pos >= len { 0 } else { pos });
             }
             None => {
@@ -296,7 +340,7 @@ impl Music {
     /// the song playing is not in it).
     fn skip(&mut self, by: i32) {
         let mut order = self.shown();
-        let i = self.current.as_ref().map_or(0, |c| c.0);
+        let i = self.loaded().unwrap_or(0);
         if !order.contains(&i) {
             order = (0..self.songs.len()).collect();
         }
@@ -330,7 +374,7 @@ impl Music {
     fn seek(&mut self, v: u32) {
         let Some((_, len, playing, _)) = self.state() else { return };
         let at = len * v.min(1000) as u64 / 1000;
-        let i = self.current.as_ref().map_or(0, |c| c.0);
+        let i = self.loaded().unwrap_or(0);
         if playing {
             self.play(i, at);
         } else {
@@ -496,8 +540,8 @@ impl Music {
             );
         }
         // What plays, small, at the bottom.
-        if let Some((i, _, _)) = &self.current {
-            let s = &self.songs[*i];
+        if let Some(i) = self.loaded() {
+            let s = &self.songs[i];
             let y = area.bottom() - 70;
             c.fill(Rect::new(area.x + 20, y - 12, SIDEBAR - 40, 1), ui::line());
             k.caps(c, Font::Caps, area.x + 22, y + 6, if self.playing() { "In riproduzione" } else { "In pausa" }, 2, ui::text_faint());
@@ -513,7 +557,7 @@ impl Music {
         let all = Self::btn(area, Btn::PlayAll);
         k.text_fit(c, Font::Strong22, m.x + 22, m.y + 30, all.x - 16 - (m.x + 22), LIBRARY[self.lib].0, ui::text());
         let secs: u64 = shown.iter().map(|&i| self.songs[i].secs).sum();
-        let count = format!("{} {} · {}", shown.len(), if shown.len() == 1 { "brano" } else { "brani" }, minutes(secs));
+        let count = format!("{} {} · {}", shown.len(), justlang::tr(if shown.len() == 1 { "brano" } else { "brani" }), minutes(secs));
         k.text_mid(c, Font::Small, m.x + 22, m.y + 52, &count, ui::text_dim());
         let hot = |b: Btn| self.hot == Some(Hot::Btn(b));
         ui::button(c, all, "Riproduci", true, hot(Btn::PlayAll));
@@ -531,14 +575,14 @@ impl Music {
             } else if self.lib == 3 {
                 ("Nessun preferito", String::from("Premi il cuore accanto a un brano (o L)."))
             } else {
-                ("Nessun brano", String::from("Metti i file WAV nella cartella Musica."))
+                ("Nessun brano", String::from("Metti i tuoi MP3, FLAC o WAV nella cartella Musica."))
             };
             k.empty(c, Rect::new(lr.x + 30, lr.y + lr.h / 2 - 90, lr.w - 60, 170), ui::symbol(LIBRARY[self.lib].1), title, Some(&body));
             return;
         }
         let saved = c.clip();
         c.set_clip(saved.intersect(&lr));
-        let cur = self.current.as_ref().map(|c| c.0);
+        let cur = self.loaded();
         let playing = self.playing();
         let beat = (crate::time::uptime_ms() / 180) as usize;
         for (n, &i) in shown.iter().enumerate() {
@@ -588,7 +632,7 @@ impl Music {
         c.fill_round_grad(art, 14, 0xFFFF_5E7E, 0xFFB0_2BD9);
         k.icon_mid(c, "music", 34, art.x + art.w / 2, art.y + art.h / 2, ui::WHITE);
         let state = self.state();
-        let cur = self.current.as_ref().map(|c| c.0);
+        let cur = self.loaded();
         let tw = Self::shuffle_toggle(area).x - 12 - (art.right() + 14);
         match cur {
             Some(i) => {
@@ -634,8 +678,14 @@ impl Music {
         let sr = Self::seek_rect(area);
         let (pos, len, rate) = state.map_or((0, 1, 1), |s| (s.0, s.1.max(1), s.3.max(1) as u64));
         let v = self.seeking.unwrap_or((pos * 1000 / len) as u32);
-        ui::slider(c, sr, v);
-        if state.is_some() {
+        if self.note.is_empty() {
+            ui::slider(c, sr, v);
+        } else {
+            // Why it does not play, in the bar's place.
+            let x = art.right() + 14;
+            k.text_fit(c, Font::Small, x, p.y + 90, p.right() - 22 - x, &self.note, ui::WARNING);
+        }
+        if state.is_some() && self.note.is_empty() {
             let at = len * v as u64 / 1000;
             text::draw_right(c, Font::Small, sr.x - 12, sr.y - 3, &mmss(at / rate), ui::text_dim());
             text::draw(c, Font::Small, sr.right() + 12, sr.y - 3, &format!("-{}", mmss((len - at.min(len)) / rate)), ui::text_dim());
@@ -645,9 +695,6 @@ impl Music {
         let vol = audio::volume();
         k.icon_mid(c, if vol == 0 { "volume-x" } else { "volume-2" }, 16, vr.x - 18, vr.y + vr.h / 2, ui::text_dim());
         ui::slider(c, vr, vol * 10);
-        if !self.note.is_empty() {
-            k.text_fit(c, Font::Small, p.right() - 22 - 220, p.y + 84, 220, &self.note, ui::WARNING);
-        }
     }
 }
 
@@ -850,7 +897,7 @@ impl App for Music {
             Key::Char('s' | 'S') => self.shuffle = !self.shuffle,
             Key::Char('r' | 'R') => self.repeat = !self.repeat,
             Key::Char('l' | 'L') => {
-                let i = self.sel.and_then(|k| self.shown().get(k).copied()).or(self.current.as_ref().map(|c| c.0));
+                let i = self.sel.and_then(|k| self.shown().get(k).copied()).or(self.loaded());
                 if let Some(i) = i {
                     self.toggle_fav(i);
                 }
@@ -869,11 +916,18 @@ impl App for Music {
     }
 
     fn tick(&mut self) -> bool {
+        let found = core::mem::take(&mut *self.found.lock());
+        let learnt = !found.is_empty();
+        for (path, info) in found {
+            if let Some(s) = self.songs.iter_mut().find(|s| s.path == path) {
+                s.learn(&info);
+            }
+        }
         // The next song when one ends.
         if let Some((pos, len, playing, _)) = self.state() {
             if !playing && self.paused_at.is_none() && pos >= len && len > 0 && (self.songs.len() > 1 || self.repeat) {
                 if self.repeat {
-                    let i = self.current.as_ref().map_or(0, |c| c.0);
+                    let i = self.loaded().unwrap_or(0);
                     self.play(i, 0);
                 } else {
                     self.skip(1);
@@ -890,20 +944,17 @@ impl App for Music {
                 return true;
             }
         }
-        false
+        learnt
     }
 
     fn close(&mut self) {
-        if self.playing() {
-            audio::stop();
-        }
+        self.current = None;
     }
 
     /// The song loaded (playing or paused), for the bar's player.
     fn activity(&self) -> Option<Live> {
         let (pos, len, playing, rate) = self.state()?;
-        let (i, _, _) = self.current.as_ref()?;
-        let song = &self.songs[*i];
+        let song = &self.songs[self.loaded()?];
         let rate = rate.max(1) as u64;
         Some(Live::Music {
             title: song.title.clone(),

@@ -122,6 +122,7 @@ pub struct Photos {
     size: usize,
     /// The photo chosen in the grid (by the keyboard or a click).
     sel: Option<usize>,
+    flick: wm::Flick,
     open: Option<Open>,
     info: bool,
     scroll: i32,
@@ -172,6 +173,7 @@ impl Photos {
             album: 0,
             size: 1,
             sel: None,
+            flick: wm::Flick::default(),
             open: None,
             info: false,
             scroll: 0,
@@ -793,6 +795,16 @@ impl App for Photos {
         let old = self.scroll;
         self.scroll = (self.scroll + lines * 50).clamp(0, self.max_scroll(self.last));
         old != self.scroll
+    }
+
+    /// Sideways: the next or the previous photo, when one is open.
+    fn hscroll(&mut self, cols: i32) -> bool {
+        if self.open.is_none() {
+            return false;
+        }
+        let d = self.flick.step(cols, time::uptime_ms());
+        self.step(d);
+        d != 0
     }
 
     fn tick(&mut self) -> bool {

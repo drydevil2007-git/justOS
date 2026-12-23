@@ -17,8 +17,8 @@
 //!
 //! `alloc` works (`String`, `Vec`, `format!`); [`fs`], [`console`],
 //! [`time`], [`process`], [`ipc`] (messages between programs), [`app`]
-//! (the app's sandbox, the file picker, permissions) and [`net`] (HTTP and
-//! HTTPS) wrap the system calls.
+//! (the app's sandbox, the file picker, permissions), [`widget`] (the app's
+//! widget on the desktop) and [`net`] (HTTP and HTTPS) wrap the system calls.
 
 #![no_std]
 
@@ -33,6 +33,7 @@ pub mod net;
 pub mod process;
 pub mod sys;
 pub mod time;
+pub mod widget;
 
 pub use justdk::syscall::Error;
 pub use console::Key;

@@ -150,6 +150,7 @@ const WM_LBUTTONDBLCLK: u32 = 0x0203;
 const WM_RBUTTONDOWN: u32 = 0x0204;
 const WM_RBUTTONUP: u32 = 0x0205;
 const WM_MOUSEWHEEL: u32 = 0x020A;
+const WM_MOUSEHWHEEL: u32 = 0x020E;
 
 #[derive(Clone, Copy)]
 struct Msg {
@@ -875,6 +876,11 @@ fn translate(hwnd: u64, ev: Event) {
         Event::Scroll(d) => {
             let (x, y) = st().pointer;
             post(hwnd, WM_MOUSEWHEEL, ((-d * 120) as u16 as u64) << 16, point(x, y));
+        }
+        Event::HScroll(d) => {
+            // Windows counts the horizontal wheel positive to the right.
+            let (x, y) = st().pointer;
+            post(hwnd, WM_MOUSEHWHEEL, ((d * 120) as u16 as u64) << 16, point(x, y));
         }
         Event::Key(k) => {
             if let Some(v) = vk(k.key) {

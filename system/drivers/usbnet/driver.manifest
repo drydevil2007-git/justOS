@@ -1,0 +1,15 @@
+# USB network adapters: Ethernet dongles and docks that follow the
+# communications class (CDC-ECM, CDC-NCM), and RNDIS, which Android phones
+# use to share their connection over USB and many dongles offer too. The
+# network stack is in the kernel.
+name        = usbnet
+version     = 1.0.0
+class       = network
+description = USB network adapter (CDC-ECM, CDC-NCM, RNDIS)
+author      = justOS
+boot        = no
+match       = usb-class 02:06     # CDC Ethernet (ECM)
+match       = usb-class 02:0d     # CDC Network Control Model (NCM)
+match       = usb-class 02:02:ff  # RNDIS on the communications class
+match       = usb-class e0:01:03  # RNDIS (wireless controller class: Android)
+match       = usb-class ef:04:01  # RNDIS (miscellaneous class)

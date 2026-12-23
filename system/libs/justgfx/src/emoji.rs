@@ -55,9 +55,17 @@ impl Emoji {
             return None;
         }
         let cols = atlas.pixel_width() / cell;
+        let rows = atlas.pixel_height() / cell;
+        if cols <= 0 || rows <= 0 {
+            return None;
+        }
+        let max_cells = (cols as usize).saturating_mul(rows as usize);
         let mut index = Vec::new();
         let mut groups: Vec<(String, Vec<char>)> = Vec::new();
         for (i, line) in idx.lines().enumerate() {
+            if i >= max_cells {
+                break;
+            }
             let Some((g, hex)) = line.split_once('\t') else { continue };
             let Some(c) = u32::from_str_radix(hex.trim(), 16).ok().and_then(char::from_u32) else { continue };
             index.push((c as u32, i as u32));
@@ -67,7 +75,7 @@ impl Emoji {
             }
         }
         index.sort_unstable();
-        (cols > 0).then_some(Emoji { atlas, cell, cols, index, groups })
+        Some(Emoji { atlas, cell, cols, index, groups })
     }
 
     fn cell_of(&self, c: char) -> Option<u32> {
@@ -137,13 +145,22 @@ mod tests {
 
     #[test]
     fn the_index_gives_cells_and_groups() {
-        let atlas = Canvas::new(8, 4, 0xFFFF_0000);
+        let atlas = Canvas::new(8, 8, 0xFFFF_0000);
         let e = Emoji::new(atlas, 4, "Faccine\t1f600\nFaccine\t1f603\nCibo\t1f34e\n").unwrap();
         assert_eq!(e.cell_of('😃'), Some(1));
         assert_eq!(e.cell_of('🍎'), Some(2));
         assert_eq!(e.cell_of('a'), None);
         assert_eq!(e.groups().len(), 2);
         assert_eq!(e.groups()[1].1, alloc::vec!['🍎']);
+    }
+
+    #[test]
+    fn index_entries_past_atlas_capacity_are_ignored() {
+        let atlas = Canvas::new(8, 4, 0xFFFF_0000);
+        let e = Emoji::new(atlas, 4, "Faccine\t1f600\nFaccine\t1f603\nCibo\t1f34e\n").unwrap();
+        assert_eq!(e.cell_of('😀'), Some(0));
+        assert_eq!(e.cell_of('😃'), Some(1));
+        assert_eq!(e.cell_of('🍎'), None);
     }
 
     #[test]

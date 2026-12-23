@@ -1,7 +1,7 @@
 # The display of QEMU (standard VGA, bochs-display and QXL), Bochs and
 # VirtualBox (VBoxVGA, VBoxSVGA): any resolution the video memory holds.
 name        = bochsvga
-version     = 1.1.0
+version     = 1.1.1
 class       = display
 description = QEMU, Bochs and VirtualBox display
 author      = justOS

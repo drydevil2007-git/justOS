@@ -1,0 +1,1658 @@
+diff --git a/src/api-impl/android/atl/JpegEncoder.java b/src/api-impl/android/atl/JpegEncoder.java
+new file mode 100644
+index 0000000..b2edce6
+--- /dev/null
++++ b/src/api-impl/android/atl/JpegEncoder.java
+@@ -0,0 +1,301 @@
++package android.atl;
++
++import java.io.ByteArrayOutputStream;
++
++/**
++ * A baseline JPEG encoder (JFIF, no chroma subsampling, the standard
++ * quantization and Huffman tables) for what Android encodes in its media
++ * services: Camera.takePicture and YuvImage.compressToJpeg. Bitmap.compress
++ * goes through GTK, which saves only PNG.
++ */
++public final class JpegEncoder {
++	private JpegEncoder() {}
++
++	private static final int[] ZIGZAG = {
++		0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5,
++		12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28,
++		35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51,
++		58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63};
++
++	private static final int[] LUMA_Q = {
++		16, 11, 10, 16, 24, 40, 51, 61,
++		12, 12, 14, 19, 26, 58, 60, 55,
++		14, 13, 16, 24, 40, 57, 69, 56,
++		14, 17, 22, 29, 51, 87, 80, 62,
++		18, 22, 37, 56, 68, 109, 103, 77,
++		24, 35, 55, 64, 81, 104, 113, 92,
++		49, 64, 78, 87, 103, 121, 120, 101,
++		72, 92, 95, 98, 112, 100, 103, 99};
++
++	private static final int[] CHROMA_Q = {
++		17, 18, 24, 47, 99, 99, 99, 99,
++		18, 21, 26, 66, 99, 99, 99, 99,
++		24, 26, 56, 99, 99, 99, 99, 99,
++		47, 66, 99, 99, 99, 99, 99, 99,
++		99, 99, 99, 99, 99, 99, 99, 99,
++		99, 99, 99, 99, 99, 99, 99, 99,
++		99, 99, 99, 99, 99, 99, 99, 99,
++		99, 99, 99, 99, 99, 99, 99, 99};
++
++	private static final int[] DC_LUMA_BITS = {0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0};
++	private static final int[] DC_CHROMA_BITS = {0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0};
++	private static final int[] DC_VALUES = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
++	private static final int[] AC_LUMA_BITS = {0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 0x7d};
++	private static final int[] AC_LUMA_VALUES = {
++		0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07,
++		0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xa1, 0x08, 0x23, 0x42, 0xb1, 0xc1, 0x15, 0x52, 0xd1, 0xf0,
++		0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0a, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x25, 0x26, 0x27, 0x28,
++		0x29, 0x2a, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49,
++		0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69,
++		0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89,
++		0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7,
++		0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3, 0xc4, 0xc5,
++		0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda, 0xe1, 0xe2,
++		0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8,
++		0xf9, 0xfa};
++	private static final int[] AC_CHROMA_BITS = {0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 0x77};
++	private static final int[] AC_CHROMA_VALUES = {
++		0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61, 0x71,
++		0x13, 0x22, 0x32, 0x81, 0x08, 0x14, 0x42, 0x91, 0xa1, 0xb1, 0xc1, 0x09, 0x23, 0x33, 0x52, 0xf0,
++		0x15, 0x62, 0x72, 0xd1, 0x0a, 0x16, 0x24, 0x34, 0xe1, 0x25, 0xf1, 0x17, 0x18, 0x19, 0x1a, 0x26,
++		0x27, 0x28, 0x29, 0x2a, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48,
++		0x49, 0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68,
++		0x69, 0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87,
++		0x88, 0x89, 0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5,
++		0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3,
++		0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda,
++		0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8,
++		0xf9, 0xfa};
++
++	/* cos((2x + 1) u pi / 16), times 1/sqrt(2) for u = 0. */
++	private static final double[][] COS = new double[8][8];
++	static {
++		for (int u = 0; u < 8; u++)
++			for (int x = 0; x < 8; x++)
++				COS[u][x] = Math.cos((2 * x + 1) * u * Math.PI / 16) * (u == 0 ? Math.sqrt(0.5) : 1);
++	}
++
++	/** A Huffman table: the code and its length for each value. */
++	private static final class Table {
++		final int[] code = new int[256];
++		final int[] size = new int[256];
++
++		Table(int[] bits, int[] values) {
++			int k = 0, c = 0;
++			for (int len = 1; len <= 16; len++) {
++				for (int i = 0; i < bits[len - 1]; i++) {
++					code[values[k]] = c++;
++					size[values[k]] = len;
++					k++;
++				}
++				c <<= 1;
++			}
++		}
++	}
++
++	private static final Table DC_LUMA = new Table(DC_LUMA_BITS, DC_VALUES);
++	private static final Table DC_CHROMA = new Table(DC_CHROMA_BITS, DC_VALUES);
++	private static final Table AC_LUMA = new Table(AC_LUMA_BITS, AC_LUMA_VALUES);
++	private static final Table AC_CHROMA = new Table(AC_CHROMA_BITS, AC_CHROMA_VALUES);
++
++	/** The entropy-coded data, with a 0 after each 0xFF. */
++	private static final class Bits {
++		final ByteArrayOutputStream out;
++		int acc, n;
++
++		Bits(ByteArrayOutputStream out) {
++			this.out = out;
++		}
++
++		void put(int value, int len) {
++			for (int i = len - 1; i >= 0; i--) {
++				acc = (acc << 1) | ((value >> i) & 1);
++				if (++n == 8) {
++					out.write(acc);
++					if (acc == 0xFF)
++						out.write(0);
++					acc = 0;
++					n = 0;
++				}
++			}
++		}
++
++		/** The last byte padded with ones. */
++		void flush() {
++			if (n > 0)
++				put(0x7F, 8 - n);
++		}
++	}
++
++	private static int[] scale(int[] table, int quality) {
++		quality = Math.max(1, Math.min(100, quality));
++		int s = quality < 50 ? 5000 / quality : 200 - quality * 2;
++		int[] q = new int[64];
++		for (int i = 0; i < 64; i++)
++			q[i] = Math.max(1, Math.min(255, (table[i] * s + 50) / 100));
++		return q;
++	}
++
++	private static void marker(ByteArrayOutputStream out, int marker, int len) {
++		out.write(0xFF);
++		out.write(marker);
++		out.write(len >> 8);
++		out.write(len & 0xFF);
++	}
++
++	private static void huffman(ByteArrayOutputStream out, int id, int[] bits, int[] values) {
++		out.write(id);
++		for (int b : bits)
++			out.write(b);
++		for (int v : values)
++			out.write(v);
++	}
++
++	private static int category(int v) {
++		v = Math.abs(v);
++		int n = 0;
++		while (v != 0) {
++			n++;
++			v >>= 1;
++		}
++		return n;
++	}
++
++	/** One 8x8 block: DCT, quantization, Huffman. The block's DC value. */
++	private static int block(Bits bits, double[] in, int[] q, int prevDc, Table dc, Table ac) {
++		double[] tmp = new double[64];
++		for (int y = 0; y < 8; y++)
++			for (int u = 0; u < 8; u++) {
++				double s = 0;
++				for (int x = 0; x < 8; x++)
++					s += in[y * 8 + x] * COS[u][x];
++				tmp[y * 8 + u] = s / 2;
++			}
++		int[] coef = new int[64];
++		for (int u = 0; u < 8; u++)
++			for (int v = 0; v < 8; v++) {
++				double s = 0;
++				for (int y = 0; y < 8; y++)
++					s += tmp[y * 8 + u] * COS[v][y];
++				coef[v * 8 + u] = (int)Math.round(s / 2 / q[v * 8 + u]);
++			}
++		int diff = coef[0] - prevDc;
++		int c = category(diff);
++		bits.put(dc.code[c], dc.size[c]);
++		if (c > 0)
++			bits.put(diff < 0 ? diff - 1 : diff, c);
++		int run = 0;
++		for (int k = 1; k < 64; k++) {
++			int v = coef[ZIGZAG[k]];
++			if (v == 0) {
++				run++;
++				continue;
++			}
++			while (run >= 16) {
++				bits.put(ac.code[0xF0], ac.size[0xF0]);
++				run -= 16;
++			}
++			c = category(v);
++			int sym = (run << 4) | c;
++			bits.put(ac.code[sym], ac.size[sym]);
++			bits.put(v < 0 ? v - 1 : v, c);
++			run = 0;
++		}
++		if (run > 0)
++			bits.put(ac.code[0], ac.size[0]);
++		return coef[0];
++	}
++
++	/** Pixels in Android's ARGB order (row by row, `width` a row) as a JPEG file. */
++	public static byte[] encode(int[] argb, int width, int height, int quality) {
++		ByteArrayOutputStream out = new ByteArrayOutputStream(width * height / 2 + 1024);
++		int[] lq = scale(LUMA_Q, quality), cq = scale(CHROMA_Q, quality);
++		out.write(0xFF);
++		out.write(0xD8);
++		marker(out, 0xE0, 16);
++		out.write(new byte[] {'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0}, 0, 14);
++		marker(out, 0xDB, 132);
++		out.write(0);
++		for (int k = 0; k < 64; k++)
++			out.write(lq[ZIGZAG[k]]);
++		out.write(1);
++		for (int k = 0; k < 64; k++)
++			out.write(cq[ZIGZAG[k]]);
++		marker(out, 0xC0, 17);
++		out.write(8);
++		out.write(height >> 8);
++		out.write(height & 0xFF);
++		out.write(width >> 8);
++		out.write(width & 0xFF);
++		out.write(3);
++		out.write(new byte[] {1, 0x11, 0, 2, 0x11, 1, 3, 0x11, 1}, 0, 9);
++		marker(out, 0xC4, 2 + 4 * 17 + 12 + 162 + 12 + 162);
++		huffman(out, 0x00, DC_LUMA_BITS, DC_VALUES);
++		huffman(out, 0x10, AC_LUMA_BITS, AC_LUMA_VALUES);
++		huffman(out, 0x01, DC_CHROMA_BITS, DC_VALUES);
++		huffman(out, 0x11, AC_CHROMA_BITS, AC_CHROMA_VALUES);
++		marker(out, 0xDA, 12);
++		out.write(new byte[] {3, 1, 0, 2, 0x11, 3, 0x11, 0, 0x3F, 0}, 0, 10);
++
++		Bits bits = new Bits(out);
++		double[] y = new double[64], cb = new double[64], cr = new double[64];
++		int dy = 0, dcb = 0, dcr = 0;
++		for (int by = 0; by < height; by += 8)
++			for (int bx = 0; bx < width; bx += 8) {
++				for (int i = 0; i < 64; i++) {
++					int px = Math.min(bx + (i & 7), width - 1), py = Math.min(by + (i >> 3), height - 1);
++					int p = argb[py * width + px];
++					int r = (p >> 16) & 0xFF, g = (p >> 8) & 0xFF, b = p & 0xFF;
++					y[i] = 0.299 * r + 0.587 * g + 0.114 * b - 128;
++					cb[i] = -0.168736 * r - 0.331264 * g + 0.5 * b;
++					cr[i] = 0.5 * r - 0.418688 * g - 0.081312 * b;
++				}
++				dy = block(bits, y, lq, dy, DC_LUMA, AC_LUMA);
++				dcb = block(bits, cb, cq, dcb, DC_CHROMA, AC_CHROMA);
++				dcr = block(bits, cr, cq, dcr, DC_CHROMA, AC_CHROMA);
++			}
++		bits.flush();
++		out.write(0xFF);
++		out.write(0xD9);
++		return out.toByteArray();
++	}
++
++	/** An NV21 picture (Y, then V and U by pairs of rows and columns) in Android's ARGB order. */
++	public static int[] nv21ToArgb(byte[] yuv, int width, int height, int[] strides) {
++		int ys = strides != null && strides.length > 0 ? strides[0] : width;
++		int cs = strides != null && strides.length > 1 ? strides[1] : width;
++		int[] argb = new int[width * height];
++		int base = ys * height;
++		for (int j = 0; j < height; j++)
++			for (int i = 0; i < width; i++) {
++				int c = base + (j >> 1) * cs + (i & ~1);
++				argb[j * width + i] = rgb(yuv[j * ys + i] & 0xFF, yuv[c + 1] & 0xFF, yuv[c] & 0xFF);
++			}
++		return argb;
++	}
++
++	/** A YUY2 picture (Y0 U Y1 V for each pair of pixels) in Android's ARGB order. */
++	public static int[] yuy2ToArgb(byte[] yuv, int width, int height, int[] strides) {
++		int line = strides != null && strides.length > 0 ? strides[0] : width * 2;
++		int[] argb = new int[width * height];
++		for (int j = 0; j < height; j++)
++			for (int i = 0; i < width; i++) {
++				int q = j * line + (i & ~1) * 2;
++				argb[j * width + i] = rgb(yuv[q + (i & 1) * 2] & 0xFF, yuv[q + 1] & 0xFF, yuv[q + 3] & 0xFF);
++			}
++		return argb;
++	}
++
++	/** BT.601, limited range, as cameras send it. */
++	private static int rgb(int y, int u, int v) {
++		int c = y - 16, d = u - 128, e = v - 128;
++		int r = clamp((298 * c + 409 * e + 128) >> 8);
++		int g = clamp((298 * c - 100 * d - 208 * e + 128) >> 8);
++		int b = clamp((298 * c + 516 * d + 128) >> 8);
++		return 0xFF000000 | (r << 16) | (g << 8) | b;
++	}
++
++	private static int clamp(int v) {
++		return v < 0 ? 0 : v > 255 ? 255 : v;
++	}
++}
+diff --git a/src/api-impl/android/content/pm/PackageManager.java b/src/api-impl/android/content/pm/PackageManager.java
+index 9f1ad0c..5fe8a4c 100644
+--- a/src/api-impl/android/content/pm/PackageManager.java
++++ b/src/api-impl/android/content/pm/PackageManager.java
+@@ -1894,6 +1894,9 @@ public class PackageManager {
+ 					return PERMISSION_GRANTED;
+ 				else
+ 					return PERMISSION_DENIED;
++			// the system asks the user when the app opens the camera (android.hardware.Camera)
++			case "android.permission.CAMERA":
++				return new File("/dev/video0").exists() ? PERMISSION_GRANTED : PERMISSION_DENIED;
+ 			case "android.permission.RECORD_AUDIO":
+ 				if (System.getenv("ATL_UGLY_ENABLE_MICROPHONE") != null)
+ 					return PERMISSION_GRANTED;
+@@ -2196,6 +2199,11 @@ public class PackageManager {
+ 		switch (name) {
+ 			case "android.hardware.touchscreen.multitouch.distinct":
+ 				return true;
++			// webcams, which android.hardware.Camera reports as cameras on the back
++			case FEATURE_CAMERA:
++			case FEATURE_CAMERA_ANY:
++			case "android.hardware.camera.autofocus":
++				return new File("/dev/video0").exists();
+ 			case FEATURE_AUTOMOTIVE:
+ 				return System.getenv("ATL_IS_AUTOMOTIVE") != null;
+ 			case FEATURE_LEANBACK:
+diff --git a/src/api-impl/android/graphics/ImageFormat.java b/src/api-impl/android/graphics/ImageFormat.java
+new file mode 100644
+index 0000000..0a46512
+--- /dev/null
++++ b/src/api-impl/android/graphics/ImageFormat.java
+@@ -0,0 +1,64 @@
++package android.graphics;
++
++/** The picture formats of the camera APIs, with Android's values. */
++public class ImageFormat {
++	public static final int UNKNOWN = 0;
++	public static final int RGB_565 = 4;
++	public static final int YV12 = 0x32315659;
++	public static final int Y8 = 0x20203859;
++	public static final int Y16 = 0x20363159;
++	public static final int YCBCR_P010 = 0x36;
++	public static final int NV16 = 0x10;
++	public static final int NV21 = 0x11;
++	public static final int YUY2 = 0x14;
++	public static final int JPEG = 0x100;
++	public static final int DEPTH_JPEG = 0x69656963;
++	public static final int YUV_420_888 = 0x23;
++	public static final int YUV_422_888 = 0x27;
++	public static final int YUV_444_888 = 0x28;
++	public static final int FLEX_RGB_888 = 0x29;
++	public static final int FLEX_RGBA_8888 = 0x2A;
++	public static final int RAW_SENSOR = 0x20;
++	public static final int RAW_PRIVATE = 0x24;
++	public static final int RAW10 = 0x25;
++	public static final int RAW12 = 0x26;
++	public static final int DEPTH16 = 0x44363159;
++	public static final int DEPTH_POINT_CLOUD = 0x101;
++	public static final int PRIVATE = 0x22;
++	public static final int HEIC = 0x48454946;
++
++	public ImageFormat() {}
++
++	/** Bits a pixel takes, on average; -1 for formats without a fixed size. */
++	public static int getBitsPerPixel(int format) {
++		switch (format) {
++			case RGB_565:
++			case NV16:
++			case YUY2:
++			case Y16:
++			case YUV_422_888:
++			case RAW_SENSOR:
++			case DEPTH16:
++				return 16;
++			case YV12:
++			case NV21:
++			case YUV_420_888:
++				return 12;
++			case Y8:
++				return 8;
++			case YUV_444_888:
++			case FLEX_RGB_888:
++				return 24;
++			case FLEX_RGBA_8888:
++				return 32;
++			case RAW10:
++				return 10;
++			case RAW12:
++				return 12;
++			case YCBCR_P010:
++				return 24;
++			default:
++				return -1;
++		}
++	}
++}
+diff --git a/src/api-impl/android/graphics/YuvImage.java b/src/api-impl/android/graphics/YuvImage.java
+new file mode 100644
+index 0000000..31f1ef3
+--- /dev/null
++++ b/src/api-impl/android/graphics/YuvImage.java
+@@ -0,0 +1,69 @@
++package android.graphics;
++
++import android.atl.JpegEncoder;
++import java.io.IOException;
++import java.io.OutputStream;
++
++/** A YUV picture (NV21 or YUY2, as cameras give them) that can be saved as a JPEG file. */
++public class YuvImage {
++	private final byte[] data;
++	private final int format;
++	private final int width;
++	private final int height;
++	private final int[] strides;
++
++	public YuvImage(byte[] yuv, int format, int width, int height, int[] strides) {
++		if (format != ImageFormat.NV21 && format != ImageFormat.YUY2)
++			throw new IllegalArgumentException("only NV21 and YUY2 are supported");
++		if (width <= 0 || height <= 0)
++			throw new IllegalArgumentException("width and height must be greater than 0");
++		if (yuv == null)
++			throw new IllegalArgumentException("yuv cannot be null");
++		this.data = yuv;
++		this.format = format;
++		this.width = width;
++		this.height = height;
++		this.strides = strides != null ? strides : (format == ImageFormat.NV21 ? new int[] {width, width} : new int[] {width * 2});
++	}
++
++	public boolean compressToJpeg(Rect rectangle, int quality, OutputStream stream) {
++		if (rectangle == null || stream == null)
++			throw new IllegalArgumentException("rectangle and stream cannot be null");
++		if (quality < 0 || quality > 100)
++			throw new IllegalArgumentException("quality must be 0..100");
++		int[] all = format == ImageFormat.NV21 ? JpegEncoder.nv21ToArgb(data, width, height, strides) : JpegEncoder.yuy2ToArgb(data, width, height, strides);
++		int x0 = Math.max(0, rectangle.left), y0 = Math.max(0, rectangle.top);
++		int w = Math.min(width, rectangle.right) - x0, h = Math.min(height, rectangle.bottom) - y0;
++		if (w <= 0 || h <= 0)
++			throw new IllegalArgumentException("rectangle is not inside the image");
++		int[] part = new int[w * h];
++		for (int j = 0; j < h; j++)
++			System.arraycopy(all, (y0 + j) * width + x0, part, j * w, w);
++		try {
++			stream.write(JpegEncoder.encode(part, w, h, Math.max(1, quality)));
++			return true;
++		} catch (IOException e) {
++			return false;
++		}
++	}
++
++	public byte[] getYuvData() {
++		return data;
++	}
++
++	public int getYuvFormat() {
++		return format;
++	}
++
++	public int[] getStrides() {
++		return strides;
++	}
++
++	public int getWidth() {
++		return width;
++	}
++
++	public int getHeight() {
++		return height;
++	}
++}
+diff --git a/src/api-impl/android/hardware/Camera.java b/src/api-impl/android/hardware/Camera.java
+index 51cad27..53cbaed 100644
+--- a/src/api-impl/android/hardware/Camera.java
++++ b/src/api-impl/android/hardware/Camera.java
+@@ -1,22 +1,1139 @@
+ package android.hardware;
+ 
++import android.atl.JpegEncoder;
++import android.graphics.Bitmap;
++import android.graphics.Canvas;
++import android.graphics.Point;
++import android.graphics.Rect;
++import android.graphics.SurfaceTexture;
++import android.os.Handler;
++import android.os.Looper;
++import android.view.SurfaceHolder;
++import java.io.File;
++import java.io.IOException;
++import java.util.ArrayDeque;
++import java.util.ArrayList;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++
++/**
++ * Android's first camera API on the system's webcams: /dev/videoN through
++ * V4L2 (libatl_camera.so). Pictures come in YU12 at the preview size, reach
++ * the app as NV21 (onPreviewFrame) and are drawn on the preview's
++ * SurfaceView; takePicture gives a JPEG file (android.atl.JpegEncoder).
++ * The system asks the user the first time an app opens a camera.
++ */
+ public class Camera {
++	static {
++		try {
++			System.loadLibrary("atl_camera");
++		} catch (Throwable e) {
++			System.err.println("Camera: no libatl_camera.so: " + e);
++		}
++	}
+ 
+-	public interface PreviewCallback {}
++	/* The descriptor of /dev/video<id>, or -errno. */
++	private static native int native_open(int id);
++	/* The sizes the camera offers, as width, height pairs. */
++	private static native int[] native_sizes(int fd);
++	/* Pictures of about this size from now on: (width << 16) | height, or -errno. */
++	private static native int native_format(int fd, int width, int height);
++	/* The next picture: `frame` as NV21, `argb` (width * height) in Android's
++	 * ARGB order; 0, or -errno. Waits for the camera. */
++	private static native int native_read(int fd, byte[] frame, int[] argb, int width, int height);
++	private static native void native_close(int fd);
+ 
+-	public interface AutoFocusCallback {}
++	public static final String ACTION_NEW_PICTURE = "android.hardware.action.NEW_PICTURE";
++	public static final String ACTION_NEW_VIDEO = "android.hardware.action.NEW_VIDEO";
++	public static final int CAMERA_ERROR_UNKNOWN = 1;
++	public static final int CAMERA_ERROR_EVICTED = 2;
++	public static final int CAMERA_ERROR_DISABLED = 3;
++	public static final int CAMERA_ERROR_SERVER_DIED = 100;
+ 
+-	public interface ErrorCallback {}
++	public interface PreviewCallback {
++		void onPreviewFrame(byte[] data, Camera camera);
++	}
+ 
+-	public static int getNumberOfCameras() { return 0; }
++	public interface AutoFocusCallback {
++		void onAutoFocus(boolean success, Camera camera);
++	}
+ 
+-	public static Camera open() {
+-		return null;
++	public interface AutoFocusMoveCallback {
++		void onAutoFocusMoving(boolean start, Camera camera);
++	}
++
++	public interface ErrorCallback {
++		void onError(int error, Camera camera);
++	}
++
++	public interface ShutterCallback {
++		void onShutter();
++	}
++
++	public interface PictureCallback {
++		void onPictureTaken(byte[] data, Camera camera);
++	}
++
++	public interface OnZoomChangeListener {
++		void onZoomChange(int zoomValue, boolean stopped, Camera camera);
++	}
++
++	public interface FaceDetectionListener {
++		void onFaceDetection(Face[] faces, Camera camera);
++	}
++
++	public static class Face {
++		public Rect rect;
++		public int score;
++		public int id = -1;
++		public Point leftEye;
++		public Point rightEye;
++		public Point mouth;
++
++		public Face() {}
++	}
++
++	public static class CameraInfo {
++		public static final int CAMERA_FACING_BACK = 0;
++		public static final int CAMERA_FACING_FRONT = 1;
++		public int facing;
++		public int orientation;
++		public boolean canDisableShutterSound;
++
++		public CameraInfo() {}
++	}
++
++	public class Size {
++		public int width;
++		public int height;
++
++		public Size(int w, int h) {
++			width = w;
++			height = h;
++		}
++
++		@Override
++		public boolean equals(Object obj) {
++			if (!(obj instanceof Size))
++				return false;
++			Size s = (Size)obj;
++			return width == s.width && height == s.height;
++		}
++
++		@Override
++		public int hashCode() {
++			return width * 32713 + height;
++		}
++	}
++
++	public static class Area {
++		public Rect rect;
++		public int weight;
++
++		public Area(Rect rect, int weight) {
++			this.rect = rect;
++			this.weight = weight;
++		}
++
++		@Override
++		public boolean equals(Object obj) {
++			if (!(obj instanceof Area))
++				return false;
++			Area a = (Area)obj;
++			return weight == a.weight && (rect == null ? a.rect == null : rect.equals(a.rect));
++		}
++
++		@Override
++		public int hashCode() {
++			return (rect == null ? 0 : rect.hashCode()) * 31 + weight;
++		}
++	}
++
++	/** Cameras are /dev/video0, /dev/video1… as the kernel numbers them. */
++	public static int getNumberOfCameras() {
++		int n = 0;
++		while (n < 10 && new File("/dev/video" + n).exists())
++			n++;
++		return n;
++	}
++
++	/** Webcams are reported as cameras on the back, upright: apps that look
++	 * for the back camera (Camera.open() does) find them. */
++	public static void getCameraInfo(int cameraId, CameraInfo info) {
++		if (cameraId < 0 || cameraId >= getNumberOfCameras())
++			throw new RuntimeException("Unknown camera ID");
++		info.facing = CameraInfo.CAMERA_FACING_BACK;
++		info.orientation = 0;
++		info.canDisableShutterSound = true;
+ 	}
+ 
+ 	public static Camera open(int cameraId) {
+-		return null;
++		if (cameraId < 0 || cameraId >= getNumberOfCameras())
++			throw new RuntimeException("Fail to connect to camera service");
++		int fd;
++		try {
++			fd = native_open(cameraId);
++		} catch (UnsatisfiedLinkError e) {
++			fd = -38;
++		}
++		if (fd < 0) {
++			System.err.println("Camera: /dev/video" + cameraId + ": error " + -fd);
++			throw new RuntimeException("Fail to connect to camera service");
++		}
++		return new Camera(fd);
++	}
++
++	public static Camera open() {
++		return getNumberOfCameras() > 0 ? open(0) : null;
++	}
++
++	private int fd;
++	private final Handler handler;
++	private final Handler main;
++	private Parameters params;
++	private volatile SurfaceHolder holder;
++	private volatile PreviewCallback callback;
++	private volatile boolean withBuffer;
++	private volatile boolean oneShot;
++	private final ArrayDeque<byte[]> buffers = new ArrayDeque<byte[]>();
++	private volatile ErrorCallback errorCallback;
++	private volatile int displayOrientation;
++	private Thread thread;
++	private volatile boolean running;
++	private volatile boolean framePending;
++	private volatile boolean drawPending;
++	private int[] drawn;
++	private int drawnWidth;
++	private int drawnHeight;
++	/* takePicture's callbacks, for the thread to answer with its next picture. */
++	private volatile Object[] picture;
++
++	Camera(int fd) {
++		this.fd = fd;
++		Looper looper = Looper.myLooper();
++		handler = new Handler(looper != null ? looper : Looper.getMainLooper());
++		main = new Handler(Looper.getMainLooper());
++		int[] sizes = native_sizes(fd);
++		if (sizes == null || sizes.length < 2)
++			sizes = new int[] {640, 480};
++		params = new Parameters();
++		StringBuilder list = new StringBuilder();
++		int w = sizes[0], h = sizes[1];
++		for (int i = 0; i + 1 < sizes.length; i += 2) {
++			if (list.length() > 0)
++				list.append(',');
++			list.append(sizes[i]).append('x').append(sizes[i + 1]);
++			if (sizes[i] == 640 && sizes[i + 1] == 480) {
++				w = 640;
++				h = 480;
++			}
++		}
++		String all = list.toString();
++		String[][] defaults = {
++			{"preview-size", w + "x" + h},
++			{"preview-size-values", all},
++			{"picture-size", sizes[0] + "x" + sizes[1]},
++			{"picture-size-values", all},
++			{"video-size", w + "x" + h},
++			{"video-size-values", all},
++			{"preferred-preview-size-for-video", w + "x" + h},
++			{"preview-format", "yuv420sp"},
++			{"preview-format-values", "yuv420sp"},
++			{"picture-format", "jpeg"},
++			{"picture-format-values", "jpeg"},
++			{"preview-frame-rate", "30"},
++			{"preview-frame-rate-values", "15,30"},
++			{"preview-fps-range", "15000,30000"},
++			{"preview-fps-range-values", "(15000,30000)"},
++			{"focus-mode", "auto"},
++			{"focus-mode-values", "auto,fixed,infinity,continuous-video,continuous-picture"},
++			{"whitebalance", "auto"},
++			{"whitebalance-values", "auto"},
++			{"effect", "none"},
++			{"effect-values", "none"},
++			{"antibanding", "auto"},
++			{"antibanding-values", "auto,off"},
++			{"scene-mode", "auto"},
++			{"scene-mode-values", "auto"},
++			{"jpeg-quality", "90"},
++			{"jpeg-thumbnail-width", "0"},
++			{"jpeg-thumbnail-height", "0"},
++			{"jpeg-thumbnail-quality", "90"},
++			{"jpeg-thumbnail-size-values", "0x0"},
++			{"rotation", "0"},
++			{"zoom-supported", "false"},
++			{"max-zoom", "0"},
++			{"zoom", "0"},
++			{"exposure-compensation", "0"},
++			{"max-exposure-compensation", "0"},
++			{"min-exposure-compensation", "0"},
++			{"exposure-compensation-step", "0"},
++			{"focal-length", "4.0"},
++			{"horizontal-view-angle", "60"},
++			{"vertical-view-angle", "45"},
++		};
++		for (String[] kv : defaults)
++			params.set(kv[0], kv[1]);
++	}
++
++	public final void release() {
++		stopPreview();
++		synchronized (this) {
++			if (fd >= 0)
++				native_close(fd);
++			fd = -1;
++		}
++	}
++
++	public final void unlock() {}
++
++	public final void lock() {}
++
++	public final void reconnect() throws IOException {
++		if (fd < 0)
++			throw new IOException("the camera is released");
++	}
++
++	public final void setPreviewDisplay(SurfaceHolder holder) throws IOException {
++		this.holder = holder;
++	}
++
++	/** Pictures for a texture are not drawn: only the callbacks get them. */
++	public final void setPreviewTexture(SurfaceTexture surfaceTexture) throws IOException {
++		this.holder = null;
++	}
++
++	public final void startPreview() {
++		synchronized (this) {
++			if (running)
++				return;
++			if (fd < 0)
++				throw new RuntimeException("startPreview failed: the camera is released");
++			Size s = params.getPreviewSize();
++			int r = native_format(fd, s.width, s.height);
++			if (r < 0)
++				throw new RuntimeException("startPreview failed: error " + -r);
++			final int w = r >>> 16, h = r & 0xFFFF;
++			if (w != s.width || h != s.height)
++				params.setPreviewSize(w, h);
++			running = true;
++			framePending = false;
++			drawPending = false;
++			thread = new Thread(new Runnable() {
++				@Override
++				public void run() {
++					pump(w, h);
++				}
++			}, "camera");
++			thread.setDaemon(true);
++			thread.start();
++		}
++	}
++
++	public final void stopPreview() {
++		Thread t;
++		synchronized (this) {
++			running = false;
++			t = thread;
++			thread = null;
++		}
++		if (t != null && t != Thread.currentThread()) {
++			try {
++				t.join(1000);
++			} catch (InterruptedException e) {
++			}
++		}
++	}
++
++	public final boolean previewEnabled() {
++		return running;
++	}
++
++	/** The thread that reads the camera while the preview runs. */
++	private void pump(int w, int h) {
++		byte[] frame = new byte[w * h * 3 / 2];
++		int[] argb = new int[w * h];
++		boolean first = true;
++		while (running) {
++			int fd = this.fd;
++			int r = fd >= 0 ? native_read(fd, frame, argb, w, h) : -9;
++			if (!running)
++				break;
++			if (r == -4)
++				continue; // EINTR
++			if (r < 0) {
++				System.err.println("Camera: read failed: error " + -r);
++				running = false;
++				final ErrorCallback e = errorCallback;
++				if (e != null)
++					handler.post(new Runnable() {
++						@Override
++						public void run() {
++							e.onError(CAMERA_ERROR_SERVER_DIED, Camera.this);
++						}
++					});
++				break;
++			}
++			if (first) {
++				System.out.println("Camera: preview " + w + "x" + h);
++				first = false;
++			}
++			Object[] shot = picture;
++			if (shot != null) {
++				picture = null;
++				running = false;
++				takeShot(shot, argb, w, h);
++				break;
++			}
++			preview(frame);
++			draw(argb, w, h);
++		}
++	}
++
++	/* The picture for the app's preview callback, when it is ready for one. */
++	private void preview(byte[] frame) {
++		PreviewCallback cb = callback;
++		if (cb == null || framePending)
++			return;
++		final byte[] out;
++		if (withBuffer) {
++			synchronized (buffers) {
++				out = buffers.poll();
++			}
++			if (out == null || out.length < frame.length)
++				return;
++		} else {
++			out = new byte[frame.length];
++		}
++		System.arraycopy(frame, 0, out, 0, frame.length);
++		framePending = true;
++		handler.post(new Runnable() {
++			@Override
++			public void run() {
++				framePending = false;
++				PreviewCallback c = callback;
++				if (c == null || !running)
++					return;
++				if (oneShot) {
++					callback = null;
++					oneShot = false;
++				}
++				c.onPreviewFrame(out, Camera.this);
++			}
++		});
++	}
++
++	/* The picture on the preview's surface, on the main thread (GTK's). */
++	private void draw(int[] argb, int w, int h) {
++		if (holder == null || drawPending)
++			return;
++		synchronized (this) {
++			if (drawn == null || drawn.length != argb.length)
++				drawn = new int[argb.length];
++			System.arraycopy(argb, 0, drawn, 0, argb.length);
++			drawnWidth = w;
++			drawnHeight = h;
++		}
++		drawPending = true;
++		main.post(new Runnable() {
++			@Override
++			public void run() {
++				try {
++					paint();
++				} catch (Throwable e) {
++					System.err.println("Camera: preview: " + e);
++				} finally {
++					drawPending = false;
++				}
++			}
++		});
++	}
++
++	private void paint() {
++		SurfaceHolder h = holder;
++		if (h == null || !running)
++			return;
++		Bitmap bitmap;
++		synchronized (this) {
++			bitmap = Bitmap.createBitmap(drawn, drawnWidth, drawnHeight, Bitmap.Config.ARGB_8888);
++		}
++		Canvas canvas = h.lockCanvas();
++		if (canvas == null)
++			return;
++		Rect frame = h.getSurfaceFrame();
++		int fw = frame != null && frame.width() > 0 ? frame.width() : canvas.getWidth();
++		int fh = frame != null && frame.height() > 0 ? frame.height() : canvas.getHeight();
++		int deg = displayOrientation;
++		if (deg != 0) {
++			canvas.save();
++			canvas.rotate(deg, fw / 2f, fh / 2f);
++		}
++		// Turned a quarter, the picture fills the frame the other way round.
++		Rect dst = deg == 90 || deg == 270 ? new Rect((fw - fh) / 2, (fh - fw) / 2, (fw + fh) / 2, (fh + fw) / 2) : new Rect(0, 0, fw, fh);
++		canvas.drawBitmap(bitmap, null, dst, null);
++		if (deg != 0)
++			canvas.restore();
++		h.unlockCanvasAndPost(canvas);
++	}
++
++	/* takePicture's answer: at the picture size when it differs from the preview's. */
++	private void takeShot(Object[] shot, int[] argb, int w, int h) {
++		Size want = params.getPictureSize();
++		int fd = this.fd;
++		if (want != null && (want.width != w || want.height != h) && fd >= 0) {
++			int r = native_format(fd, want.width, want.height);
++			if (r >= 0) {
++				int pw = r >>> 16, ph = r & 0xFFFF;
++				int[] px = new int[pw * ph];
++				if (native_read(fd, new byte[pw * ph * 3 / 2], px, pw, ph) == 0) {
++					argb = px;
++					w = pw;
++					h = ph;
++				}
++			}
++		}
++		final ShutterCallback shutter = (ShutterCallback)shot[0];
++		final PictureCallback raw = (PictureCallback)shot[1];
++		final PictureCallback postview = (PictureCallback)shot[2];
++		final PictureCallback jpeg = (PictureCallback)shot[3];
++		final byte[] data = jpeg != null ? JpegEncoder.encode(argb, w, h, params.getJpegQuality()) : null;
++		System.out.println("Camera: picture " + w + "x" + h + (data != null ? ", JPEG of " + data.length + " bytes" : ""));
++		handler.post(new Runnable() {
++			@Override
++			public void run() {
++				if (shutter != null)
++					shutter.onShutter();
++				if (raw != null)
++					raw.onPictureTaken(null, Camera.this);
++				if (postview != null)
++					postview.onPictureTaken(null, Camera.this);
++				if (jpeg != null)
++					jpeg.onPictureTaken(data, Camera.this);
++			}
++		});
++	}
++
++	public final void setPreviewCallback(PreviewCallback cb) {
++		withBuffer = false;
++		oneShot = false;
++		callback = cb;
++	}
++
++	public final void setOneShotPreviewCallback(PreviewCallback cb) {
++		withBuffer = false;
++		oneShot = cb != null;
++		callback = cb;
++	}
++
++	public final void setPreviewCallbackWithBuffer(PreviewCallback cb) {
++		withBuffer = true;
++		oneShot = false;
++		callback = cb;
++	}
++
++	public final void addCallbackBuffer(byte[] callbackBuffer) {
++		if (callbackBuffer == null)
++			return;
++		synchronized (buffers) {
++			buffers.add(callbackBuffer);
++		}
++	}
++
++	public final void addRawImageCallbackBuffer(byte[] callbackBuffer) {}
++
++	/** The webcam's focus is fixed: focusing succeeds at once. */
++	public final void autoFocus(final AutoFocusCallback cb) {
++		if (cb == null)
++			return;
++		handler.postDelayed(new Runnable() {
++			@Override
++			public void run() {
++				cb.onAutoFocus(true, Camera.this);
++			}
++		}, 100);
++	}
++
++	public final void cancelAutoFocus() {}
++
++	public void setAutoFocusMoveCallback(AutoFocusMoveCallback cb) {}
++
++	public final void takePicture(ShutterCallback shutter, PictureCallback raw, PictureCallback jpeg) {
++		takePicture(shutter, raw, null, jpeg);
++	}
++
++	public final void takePicture(ShutterCallback shutter, PictureCallback raw, PictureCallback postview, PictureCallback jpeg) {
++		if (!running)
++			throw new RuntimeException("takePicture failed");
++		picture = new Object[] {shutter, raw, postview, jpeg};
++	}
++
++	public final void startSmoothZoom(int value) {}
++
++	public final void stopSmoothZoom() {}
++
++	public final void setDisplayOrientation(int degrees) {
++		displayOrientation = ((degrees % 360) + 360) % 360;
++	}
++
++	public final boolean enableShutterSound(boolean enabled) {
++		return true;
++	}
++
++	public final void setZoomChangeListener(OnZoomChangeListener listener) {}
++
++	public final void setFaceDetectionListener(FaceDetectionListener listener) {}
++
++	/** As Android, for a camera that finds no faces. */
++	public final void startFaceDetection() {
++		throw new IllegalArgumentException("face detection is not supported");
++	}
++
++	public final void stopFaceDetection() {}
++
++	public final void setErrorCallback(ErrorCallback cb) {
++		errorCallback = cb;
++	}
++
++	public void setParameters(Parameters params) {
++		if (params == null)
++			throw new NullPointerException();
++		Parameters copy = new Parameters();
++		copy.map.putAll(params.map);
++		this.params = copy;
++	}
++
++	public Parameters getParameters() {
++		Parameters copy = new Parameters();
++		copy.map.putAll(params.map);
++		return copy;
+ 	}
+ 
+-	public void setErrorCallback(ErrorCallback callback) {}
++	/** The camera's settings as Android keeps them: names and text values. */
++	public class Parameters {
++		public static final String WHITE_BALANCE_AUTO = "auto";
++		public static final String WHITE_BALANCE_INCANDESCENT = "incandescent";
++		public static final String WHITE_BALANCE_FLUORESCENT = "fluorescent";
++		public static final String WHITE_BALANCE_WARM_FLUORESCENT = "warm-fluorescent";
++		public static final String WHITE_BALANCE_DAYLIGHT = "daylight";
++		public static final String WHITE_BALANCE_CLOUDY_DAYLIGHT = "cloudy-daylight";
++		public static final String WHITE_BALANCE_TWILIGHT = "twilight";
++		public static final String WHITE_BALANCE_SHADE = "shade";
++		public static final String EFFECT_NONE = "none";
++		public static final String EFFECT_MONO = "mono";
++		public static final String EFFECT_NEGATIVE = "negative";
++		public static final String EFFECT_SOLARIZE = "solarize";
++		public static final String EFFECT_SEPIA = "sepia";
++		public static final String EFFECT_POSTERIZE = "posterize";
++		public static final String EFFECT_WHITEBOARD = "whiteboard";
++		public static final String EFFECT_BLACKBOARD = "blackboard";
++		public static final String EFFECT_AQUA = "aqua";
++		public static final String ANTIBANDING_AUTO = "auto";
++		public static final String ANTIBANDING_50HZ = "50hz";
++		public static final String ANTIBANDING_60HZ = "60hz";
++		public static final String ANTIBANDING_OFF = "off";
++		public static final String FLASH_MODE_OFF = "off";
++		public static final String FLASH_MODE_AUTO = "auto";
++		public static final String FLASH_MODE_ON = "on";
++		public static final String FLASH_MODE_RED_EYE = "red-eye";
++		public static final String FLASH_MODE_TORCH = "torch";
++		public static final String SCENE_MODE_AUTO = "auto";
++		public static final String SCENE_MODE_ACTION = "action";
++		public static final String SCENE_MODE_PORTRAIT = "portrait";
++		public static final String SCENE_MODE_LANDSCAPE = "landscape";
++		public static final String SCENE_MODE_NIGHT = "night";
++		public static final String SCENE_MODE_NIGHT_PORTRAIT = "night-portrait";
++		public static final String SCENE_MODE_THEATRE = "theatre";
++		public static final String SCENE_MODE_BEACH = "beach";
++		public static final String SCENE_MODE_SNOW = "snow";
++		public static final String SCENE_MODE_SUNSET = "sunset";
++		public static final String SCENE_MODE_STEADYPHOTO = "steadyphoto";
++		public static final String SCENE_MODE_FIREWORKS = "fireworks";
++		public static final String SCENE_MODE_SPORTS = "sports";
++		public static final String SCENE_MODE_PARTY = "party";
++		public static final String SCENE_MODE_CANDLELIGHT = "candlelight";
++		public static final String SCENE_MODE_BARCODE = "barcode";
++		public static final String SCENE_MODE_HDR = "hdr";
++		public static final String FOCUS_MODE_AUTO = "auto";
++		public static final String FOCUS_MODE_INFINITY = "infinity";
++		public static final String FOCUS_MODE_MACRO = "macro";
++		public static final String FOCUS_MODE_FIXED = "fixed";
++		public static final String FOCUS_MODE_EDOF = "edof";
++		public static final String FOCUS_MODE_CONTINUOUS_VIDEO = "continuous-video";
++		public static final String FOCUS_MODE_CONTINUOUS_PICTURE = "continuous-picture";
++		public static final int FOCUS_DISTANCE_NEAR_INDEX = 0;
++		public static final int FOCUS_DISTANCE_OPTIMAL_INDEX = 1;
++		public static final int FOCUS_DISTANCE_FAR_INDEX = 2;
++		public static final int PREVIEW_FPS_MIN_INDEX = 0;
++		public static final int PREVIEW_FPS_MAX_INDEX = 1;
++
++		private final LinkedHashMap<String, String> map = new LinkedHashMap<String, String>();
++
++		Parameters() {}
++
++		public String flatten() {
++			StringBuilder s = new StringBuilder();
++			for (Map.Entry<String, String> e : map.entrySet()) {
++				if (s.length() > 0)
++					s.append(';');
++				s.append(e.getKey()).append('=').append(e.getValue());
++			}
++			return s.toString();
++		}
++
++		public void unflatten(String flattened) {
++			map.clear();
++			if (flattened == null)
++				return;
++			for (String kv : flattened.split(";")) {
++				int i = kv.indexOf('=');
++				if (i > 0)
++					map.put(kv.substring(0, i), kv.substring(i + 1));
++			}
++		}
++
++		public void dump() {
++			System.out.println("Camera.Parameters: " + flatten());
++		}
++
++		public void remove(String key) {
++			map.remove(key);
++		}
++
++		public void set(String key, String value) {
++			if (key == null || value == null || key.indexOf('=') >= 0 || key.indexOf(';') >= 0 || value.indexOf('=') >= 0 || value.indexOf(';') >= 0)
++				return;
++			map.put(key, value);
++		}
++
++		public void set(String key, int value) {
++			map.put(key, Integer.toString(value));
++		}
++
++		public String get(String key) {
++			return map.get(key);
++		}
++
++		public int getInt(String key) {
++			try {
++				return Integer.parseInt(map.get(key));
++			} catch (Exception e) {
++				return -1;
++			}
++		}
++
++		private float getFloat(String key, float otherwise) {
++			try {
++				return Float.parseFloat(map.get(key));
++			} catch (Exception e) {
++				return otherwise;
++			}
++		}
++
++		private List<String> split(String key) {
++			String s = map.get(key);
++			if (s == null)
++				return null;
++			ArrayList<String> out = new ArrayList<String>();
++			for (String v : s.split(","))
++				if (!v.isEmpty())
++					out.add(v);
++			return out;
++		}
++
++		private Size size(String s) {
++			if (s == null)
++				return null;
++			int x = s.indexOf('x');
++			if (x < 0)
++				return null;
++			try {
++				return new Size(Integer.parseInt(s.substring(0, x)), Integer.parseInt(s.substring(x + 1)));
++			} catch (NumberFormatException e) {
++				return null;
++			}
++		}
++
++		private List<Size> sizes(String key) {
++			List<String> all = split(key);
++			if (all == null)
++				return null;
++			ArrayList<Size> out = new ArrayList<Size>();
++			for (String v : all) {
++				Size s = size(v);
++				if (s != null)
++					out.add(s);
++			}
++			return out;
++		}
++
++		private List<Integer> one(int value) {
++			ArrayList<Integer> out = new ArrayList<Integer>();
++			out.add(value);
++			return out;
++		}
++
++		public void setPreviewSize(int width, int height) {
++			set("preview-size", width + "x" + height);
++		}
++
++		public Size getPreviewSize() {
++			return size(get("preview-size"));
++		}
++
++		public List<Size> getSupportedPreviewSizes() {
++			return sizes("preview-size-values");
++		}
++
++		public List<Size> getSupportedVideoSizes() {
++			return sizes("video-size-values");
++		}
++
++		public Size getPreferredPreviewSizeForVideo() {
++			return size(get("preferred-preview-size-for-video"));
++		}
++
++		public void setJpegThumbnailSize(int width, int height) {
++			set("jpeg-thumbnail-width", width);
++			set("jpeg-thumbnail-height", height);
++		}
++
++		public Size getJpegThumbnailSize() {
++			return new Size(getInt("jpeg-thumbnail-width"), getInt("jpeg-thumbnail-height"));
++		}
++
++		public List<Size> getSupportedJpegThumbnailSizes() {
++			return sizes("jpeg-thumbnail-size-values");
++		}
++
++		public void setJpegThumbnailQuality(int quality) {
++			set("jpeg-thumbnail-quality", quality);
++		}
++
++		public int getJpegThumbnailQuality() {
++			return getInt("jpeg-thumbnail-quality");
++		}
++
++		public void setJpegQuality(int quality) {
++			set("jpeg-quality", quality);
++		}
++
++		public int getJpegQuality() {
++			int q = getInt("jpeg-quality");
++			return q > 0 ? q : 90;
++		}
++
++		public void setPreviewFrameRate(int fps) {
++			set("preview-frame-rate", fps);
++		}
++
++		public int getPreviewFrameRate() {
++			return getInt("preview-frame-rate");
++		}
++
++		public List<Integer> getSupportedPreviewFrameRates() {
++			List<String> all = split("preview-frame-rate-values");
++			if (all == null)
++				return null;
++			ArrayList<Integer> out = new ArrayList<Integer>();
++			for (String v : all)
++				out.add(Integer.parseInt(v));
++			return out;
++		}
++
++		public void setPreviewFpsRange(int min, int max) {
++			set("preview-fps-range", min + "," + max);
++		}
++
++		public void getPreviewFpsRange(int[] range) {
++			if (range == null || range.length != 2)
++				throw new IllegalArgumentException("range must be an array of two integers");
++			String[] v = get("preview-fps-range").split(",");
++			range[0] = Integer.parseInt(v[0]);
++			range[1] = Integer.parseInt(v[1]);
++		}
++
++		public List<int[]> getSupportedPreviewFpsRange() {
++			ArrayList<int[]> out = new ArrayList<int[]>();
++			String s = get("preview-fps-range-values");
++			if (s == null)
++				return out;
++			for (String r : s.replace("(", "").split("\\)")) {
++				String[] v = r.replaceFirst("^,", "").split(",");
++				if (v.length == 2)
++					out.add(new int[] {Integer.parseInt(v[0]), Integer.parseInt(v[1])});
++			}
++			return out;
++		}
++
++		/** Pictures go to the app as NV21 (17) only. */
++		public void setPreviewFormat(int pixel_format) {
++			if (pixel_format != 17)
++				throw new IllegalArgumentException("Invalid pixel_format=" + pixel_format);
++		}
++
++		public int getPreviewFormat() {
++			return 17;
++		}
++
++		public List<Integer> getSupportedPreviewFormats() {
++			return one(17);
++		}
++
++		public void setPictureSize(int width, int height) {
++			set("picture-size", width + "x" + height);
++		}
++
++		public Size getPictureSize() {
++			return size(get("picture-size"));
++		}
++
++		public List<Size> getSupportedPictureSizes() {
++			return sizes("picture-size-values");
++		}
++
++		/** Pictures are JPEG (256) only. */
++		public void setPictureFormat(int pixel_format) {
++			if (pixel_format != 256)
++				throw new IllegalArgumentException("Invalid pixel_format=" + pixel_format);
++		}
++
++		public int getPictureFormat() {
++			return 256;
++		}
++
++		public List<Integer> getSupportedPictureFormats() {
++			return one(256);
++		}
++
++		public void setRotation(int rotation) {
++			set("rotation", rotation);
++		}
++
++		public void setGpsLatitude(double latitude) {
++			set("gps-latitude", Double.toString(latitude));
++		}
++
++		public void setGpsLongitude(double longitude) {
++			set("gps-longitude", Double.toString(longitude));
++		}
++
++		public void setGpsAltitude(double altitude) {
++			set("gps-altitude", Double.toString(altitude));
++		}
++
++		public void setGpsTimestamp(long timestamp) {
++			set("gps-timestamp", Long.toString(timestamp));
++		}
++
++		public void setGpsProcessingMethod(String method) {
++			set("gps-processing-method", method);
++		}
++
++		public void removeGpsData() {
++			remove("gps-latitude");
++			remove("gps-longitude");
++			remove("gps-altitude");
++			remove("gps-timestamp");
++			remove("gps-processing-method");
++		}
++
++		public String getWhiteBalance() {
++			return get("whitebalance");
++		}
++
++		public void setWhiteBalance(String value) {
++			if (value != null)
++				set("whitebalance", value);
++		}
++
++		public List<String> getSupportedWhiteBalance() {
++			return split("whitebalance-values");
++		}
++
++		public String getColorEffect() {
++			return get("effect");
++		}
++
++		public void setColorEffect(String value) {
++			if (value != null)
++				set("effect", value);
++		}
++
++		public List<String> getSupportedColorEffects() {
++			return split("effect-values");
++		}
++
++		public String getAntibanding() {
++			return get("antibanding");
++		}
++
++		public void setAntibanding(String antibanding) {
++			if (antibanding != null)
++				set("antibanding", antibanding);
++		}
++
++		public List<String> getSupportedAntibanding() {
++			return split("antibanding-values");
++		}
++
++		public String getSceneMode() {
++			return get("scene-mode");
++		}
++
++		public void setSceneMode(String value) {
++			if (value != null)
++				set("scene-mode", value);
++		}
++
++		public List<String> getSupportedSceneModes() {
++			return split("scene-mode-values");
++		}
++
++		/** Webcams have no flash: null, as Android answers for a camera without one. */
++		public String getFlashMode() {
++			return null;
++		}
++
++		public void setFlashMode(String value) {}
++
++		public List<String> getSupportedFlashModes() {
++			return null;
++		}
++
++		public String getFocusMode() {
++			return get("focus-mode");
++		}
++
++		public void setFocusMode(String value) {
++			if (value != null)
++				set("focus-mode", value);
++		}
++
++		public List<String> getSupportedFocusModes() {
++			return split("focus-mode-values");
++		}
++
++		public float getFocalLength() {
++			return getFloat("focal-length", 4f);
++		}
++
++		public float getHorizontalViewAngle() {
++			return getFloat("horizontal-view-angle", 60f);
++		}
++
++		public float getVerticalViewAngle() {
++			return getFloat("vertical-view-angle", 45f);
++		}
++
++		public int getExposureCompensation() {
++			return 0;
++		}
++
++		public void setExposureCompensation(int value) {}
++
++		public int getMaxExposureCompensation() {
++			return 0;
++		}
++
++		public int getMinExposureCompensation() {
++			return 0;
++		}
++
++		public float getExposureCompensationStep() {
++			return 0f;
++		}
++
++		public void setAutoExposureLock(boolean toggle) {}
++
++		public boolean getAutoExposureLock() {
++			return false;
++		}
++
++		public boolean isAutoExposureLockSupported() {
++			return false;
++		}
++
++		public void setAutoWhiteBalanceLock(boolean toggle) {}
++
++		public boolean getAutoWhiteBalanceLock() {
++			return false;
++		}
++
++		public boolean isAutoWhiteBalanceLockSupported() {
++			return false;
++		}
++
++		public int getZoom() {
++			return 0;
++		}
++
++		public void setZoom(int value) {}
++
++		public boolean isZoomSupported() {
++			return false;
++		}
++
++		public int getMaxZoom() {
++			return 0;
++		}
++
++		public List<Integer> getZoomRatios() {
++			return one(100);
++		}
++
++		public boolean isSmoothZoomSupported() {
++			return false;
++		}
++
++		public void getFocusDistances(float[] output) {
++			if (output == null || output.length != 3)
++				throw new IllegalArgumentException("output must be a float array with three elements.");
++			output[0] = 0.95f;
++			output[1] = 1.9f;
++			output[2] = Float.POSITIVE_INFINITY;
++		}
++
++		public int getMaxNumFocusAreas() {
++			return 0;
++		}
++
++		public List<Area> getFocusAreas() {
++			return null;
++		}
++
++		public void setFocusAreas(List<Area> focusAreas) {}
++
++		public int getMaxNumMeteringAreas() {
++			return 0;
++		}
++
++		public List<Area> getMeteringAreas() {
++			return null;
++		}
++
++		public void setMeteringAreas(List<Area> meteringAreas) {}
++
++		public int getMaxNumDetectedFaces() {
++			return 0;
++		}
++
++		public void setRecordingHint(boolean hint) {
++			set("recording-hint", hint ? "true" : "false");
++		}
++
++		public boolean isVideoSnapshotSupported() {
++			return false;
++		}
++
++		public void setVideoStabilization(boolean toggle) {}
++
++		public boolean getVideoStabilization() {
++			return false;
++		}
++
++		public boolean isVideoStabilizationSupported() {
++			return false;
++		}
++	}
+ }
+diff --git a/src/api-impl/meson.build b/src/api-impl/meson.build
+index 0673d57..c8adb09 100644
+--- a/src/api-impl/meson.build
++++ b/src/api-impl/meson.build
+@@ -94,6 +94,7 @@ srcs = [
+ 	'android/atl/ATLMediaContentProvider.java',
+ 	'android/atl/ATLPaths.java',
+ 	'android/atl/ATLProvider.java',
++	'android/atl/JpegEncoder.java',
+ 	'android/atl/ATLSigHelper.java',
+ 	'android/atl/ATLToggles.java',
+ 	'android/atl/EarlyPackageParser.java',
+@@ -254,6 +255,7 @@ srcs = [
+ 	'android/graphics/DashPathEffect.java',
+ 	'android/graphics/FontFamily.java',
+ 	'android/graphics/HardwareRenderer.java',
++	'android/graphics/ImageFormat.java',
+ 	'android/graphics/Insets.java',
+ 	'android/graphics/LightingColorFilter.java',
+ 	'android/graphics/LinearGradient.java',
+@@ -280,6 +282,7 @@ srcs = [
+ 	'android/graphics/SweepGradient.java',
+ 	'android/graphics/Typeface.java',
+ 	'android/graphics/Xfermode.java',
++	'android/graphics/YuvImage.java',
+ 	'android/graphics/drawable/AdaptiveIconDrawable.java',
+ 	'android/graphics/drawable/Animatable.java',
+ 	'android/graphics/drawable/Animatable2.java',

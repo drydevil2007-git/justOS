@@ -64,6 +64,8 @@ pub const FRAME_ACK: u8 = 0x32;
 pub const NOTIFY: u8 = 0x40;
 pub const BATTERY: u8 = 0x41;
 pub const CLIP: u8 = 0x42;
+/// A web address shared on the phone: the computer opens it.
+pub const OPEN: u8 = 0x43;
 pub const PING: u8 = 0x50;
 pub const PONG: u8 = 0x51;
 pub const RING: u8 = 0x52;
@@ -154,6 +156,8 @@ pub struct Phone {
 enum Out {
     File(String),
     Ring,
+    /// A text for the phone's clipboard; a web address also asks to open it.
+    Text(String),
 }
 
 static PHONES: IrqLock<Vec<Phone>> = IrqLock::new(Vec::new());
@@ -161,6 +165,11 @@ static OUTBOX: IrqLock<Vec<(u32, Out)>> = IrqLock::new(Vec::new());
 /// The code shown for a phone pairing now: (code, phone's name, until).
 static PAIRING: IrqLock<Option<(String, String, u64)>> = IrqLock::new(None);
 static NEXT_SID: AtomicU32 = AtomicU32::new(1);
+/// The user said no to the phone pairing now.
+static REFUSED: AtomicBool = AtomicBool::new(false);
+/// Wrong pairing codes lately: (how many, when the last was). Five in a
+/// row stop pairing for a minute, so a code can't be guessed by trying.
+static WRONG_CODES: IrqLock<(u32, u64)> = IrqLock::new((0, 0));
 static STARTED: AtomicBool = AtomicBool::new(false);
 
 pub fn enabled() -> bool {
@@ -203,6 +212,13 @@ pub fn pairing_code() -> Option<(String, String)> {
     p.as_ref().filter(|p| p.2 > crate::time::uptime_ms()).map(|p| (p.0.clone(), p.1.clone()))
 }
 
+/// Says no to the phone pairing now (it is told the code was wrong).
+pub fn refuse_pairing() {
+    if PAIRING.lock().is_some() {
+        REFUSED.store(true, Ordering::Relaxed);
+    }
+}
+
 /// The phone a request goes to: the one given, or the only one connected.
 fn target(sid: Option<u32>) -> Result<u32, &'static str> {
     let phones = PHONES.lock();
@@ -221,6 +237,21 @@ pub fn send_file(sid: Option<u32>, path: &str) -> Result<(), &'static str> {
     }
     let s = target(sid)?;
     OUTBOX.lock().push((s, Out::File(path.into())));
+    Ok(())
+}
+
+/// Sends a text to a connected phone (its clipboard); a link there is
+/// offered to be opened.
+pub fn send_text(sid: Option<u32>, text: &str) -> Result<(), &'static str> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("gli appunti sono vuoti");
+    }
+    if text.len() >= 64 * 1024 {
+        return Err("testo troppo lungo");
+    }
+    let s = target(sid)?;
+    OUTBOX.lock().push((s, Out::Text(text.into())));
     Ok(())
 }
 
@@ -419,7 +450,7 @@ fn session(sid: u32, conn: tcp::Conn) {
     match handshake(&mut link, sid, &addr) {
         Ok((id, name)) => {
             crate::info!("connect", "{name} connected from {addr}");
-            crate::gui::notify("JustOS Connect", &format!("{name} è connesso"), "connect");
+            crate::gui::notify("Link", &format!("{name} è connesso"), "connect");
             s.device = id;
             if let Err(e) = s.run(&mut link) {
                 if e != "closed" {
@@ -495,19 +526,55 @@ fn handshake(link: &mut Link, sid: u32, addr: &str) -> Result<(String, String), 
             (token, false)
         }
         PAIR => {
+            let now = crate::time::uptime_ms();
+            {
+                let mut w = WRONG_CODES.lock();
+                if w.1 + 60_000 < now {
+                    *w = (0, 0);
+                }
+                if w.0 >= 5 {
+                    drop(w);
+                    let _ = link.send_json(DENIED, Value::object(vec![("reason", Value::string("code"))]));
+                    return Err("too many wrong codes");
+                }
+            }
             let code = format!("{:06}", crate::rand::u64() % 1_000_000);
             *PAIRING.lock() = Some((code.clone(), name.clone(), crate::time::uptime_ms() + 120_000));
-            crate::gui::notify("JustOS Connect", &format!("Codice per {name}: {code}"), "connect");
+            crate::gui::notify("Link", &format!("Codice per {name}: {code}"), "connect");
             crate::info!("connect", "pairing code for {name} ({addr}): {code}");
-            let r = link.wait(120_000);
+            // The code, until the phone sends what was typed or the user
+            // refuses on the computer.
+            REFUSED.store(false, Ordering::Relaxed);
+            let end = crate::time::uptime_ms() + 120_000;
+            let r = loop {
+                if REFUSED.swap(false, Ordering::Relaxed) {
+                    break Err("refused");
+                }
+                if crate::time::uptime_ms() > end {
+                    break Err("timed out");
+                }
+                match link.poll(300) {
+                    Ok(Some(f)) => break Ok(f),
+                    Ok(None) => {}
+                    Err(e) => break Err(e),
+                }
+            };
             *PAIRING.lock() = None;
+            if r == Err("refused") {
+                let _ = link.send_json(DENIED, Value::object(vec![("reason", Value::string("code"))]));
+            }
             let (ty, p) = r?;
             let v = justjson::parse_bytes(&p).unwrap_or(Value::Null);
             let got = unhex(v.get("mac").str()).unwrap_or_default();
             if ty != CODE || !justtls::ct_eq(&got, &mac(code.as_bytes(), b"pair", &th)) {
+                if ty == CODE {
+                    let mut w = WRONG_CODES.lock();
+                    *w = (w.0 + 1, crate::time::uptime_ms());
+                }
                 let _ = link.send_json(DENIED, Value::object(vec![("reason", Value::string("code"))]));
                 return Err("wrong pairing code");
             }
+            *WRONG_CODES.lock() = (0, 0);
             let mut token = [0u8; 32];
             crate::rand::fill(&mut token);
             with_config(|c| {
@@ -573,7 +640,17 @@ struct Session {
     checked: u64,
 }
 
+/// An http(s) address with nothing odd in it (it goes to the browser).
+fn is_web_address(s: &str) -> bool {
+    (s.starts_with("https://") || s.starts_with("http://")) && s.len() < 4096 && !s.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
 impl Session {
+    /// The phone's name, as it said.
+    fn phone_name(&self) -> String {
+        PHONES.lock().iter().find(|p| p.sid == self.sid).map(|p| p.name.clone()).unwrap_or_else(|| String::from("telefono"))
+    }
+
     fn new(sid: u32) -> Session {
         Session {
             sid,
@@ -650,6 +727,14 @@ impl Session {
             for o in mine {
                 match o {
                     Out::Ring => link.send(RING, &[])?,
+                    Out::Text(t) => {
+                        link.send(CLIP, t.as_bytes())?;
+                        if is_web_address(t.trim()) {
+                            link.send(OPEN, t.trim().as_bytes())?;
+                        }
+                        // Not sent again as a change of the clipboard.
+                        self.clip = t;
+                    }
                     Out::File(path) => self.begin_send(link, &path)?,
                 }
             }
@@ -732,7 +817,7 @@ impl Session {
                 let ok = v.get("ok").as_bool().unwrap_or(false);
                 let name = v.get("name").str();
                 let text = if ok { format!("{name} inviato") } else { format!("{name} non inviato") };
-                crate::gui::notify("JustOS Connect", &text, "connect");
+                crate::gui::notify("Link", &text, "connect");
                 crate::info!("connect", "{text}");
             }
             SCREEN => {
@@ -770,7 +855,19 @@ impl Session {
             CLIP => {
                 let text = String::from_utf8_lossy(p).into_owned();
                 crate::gui::set_clipboard(&text);
+                // A link comes again as OPEN, which says so itself.
+                if !is_web_address(&text) {
+                    crate::gui::notify("Link", &format!("Appunti ricevuti da {}", self.phone_name()), "connect");
+                }
                 self.clip = text;
+            }
+            OPEN => {
+                let url = String::from_utf8_lossy(p).trim().to_string();
+                if is_web_address(&url) {
+                    crate::linux::opener::write(format!("open {url}").as_bytes());
+                    crate::dev::input::wake_gui_soon();
+                    crate::gui::notify("Link", &format!("Link aperto da {}", self.phone_name()), "connect");
+                }
             }
             PING => link.send(PONG, &[])?,
             _ => {}
@@ -824,7 +921,7 @@ impl Session {
         let ok = inc.got == inc.size;
         if ok {
             crate::info!("connect", "received {} ({} bytes)", inc.path, inc.got);
-            crate::gui::notify("JustOS Connect", &format!("Ricevuto {} in Scaricati", inc.name), "connect");
+            crate::gui::notify("Link", &format!("Ricevuto {} in Scaricati", inc.name), "connect");
         } else {
             remove(&inc.path);
         }
@@ -835,7 +932,7 @@ impl Session {
         let size = crate::fs::abs(path).and_then(|p| crate::fs::stat(&p)).map(|s| s.size);
         let name = path.rsplit(['/', ':']).next().unwrap_or("file").to_string();
         let Ok(size) = size else {
-            crate::gui::notify("JustOS Connect", &format!("{name} non trovato"), "connect");
+            crate::gui::notify("Link", &format!("{name} non trovato"), "connect");
             return Ok(());
         };
         link.send_json(FILE_BEGIN, Value::object(vec![("name", Value::string(&name)), ("size", Value::Num(size as f64))]))?;

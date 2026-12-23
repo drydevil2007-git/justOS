@@ -1,0 +1,52 @@
+# Marvell Yukon 2 (88E8021 to 88E8075, not the first Yukon): the Ethernet of
+# many laptops and boards of 2004-2012. Written from OpenBSD's msk(4) and the
+# register names of Linux's sky2; verified on the model in tools/qemu, not
+# yet on hardware.
+name        = msk
+version     = 1.0.0
+class       = network
+description = Marvell Yukon 2 (88E80xx) Ethernet
+author      = justOS
+match       = pci 1148:9000
+match       = pci 1148:9e00
+match       = pci 1148:9e01
+match       = pci 1186:4001
+match       = pci 1186:4b00
+match       = pci 1186:4b02
+match       = pci 1186:4b03
+match       = pci 11ab:4340
+match       = pci 11ab:4341
+match       = pci 11ab:4342
+match       = pci 11ab:4343
+match       = pci 11ab:4344
+match       = pci 11ab:4345
+match       = pci 11ab:4346
+match       = pci 11ab:4347
+match       = pci 11ab:4350
+match       = pci 11ab:4351
+match       = pci 11ab:4352
+match       = pci 11ab:4353
+match       = pci 11ab:4354
+match       = pci 11ab:4355
+match       = pci 11ab:4356
+match       = pci 11ab:4357
+match       = pci 11ab:435a
+match       = pci 11ab:4360
+match       = pci 11ab:4361
+match       = pci 11ab:4362
+match       = pci 11ab:4363
+match       = pci 11ab:4364
+match       = pci 11ab:4365
+match       = pci 11ab:4366
+match       = pci 11ab:4367
+match       = pci 11ab:4368
+match       = pci 11ab:4369
+match       = pci 11ab:436a
+match       = pci 11ab:436b
+match       = pci 11ab:436c
+match       = pci 11ab:436d
+match       = pci 11ab:4370
+match       = pci 11ab:4373
+match       = pci 11ab:4380
+match       = pci 11ab:4381
+match       = pci 11ab:4382

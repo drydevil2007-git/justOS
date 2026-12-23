@@ -17,7 +17,8 @@ pub enum Input {
     Leave,
     /// A key (`key_code` with `MOD_*` bits), and the modifiers held now.
     Key(u64, u64),
-    Scroll(i32),
+    /// Wheel lines (down positive), horizontal columns (right positive).
+    Scroll(i32, i32),
     Resize(i32, i32),
     /// The focus came or went; the modifiers held.
     Focus(bool, u64),
@@ -25,6 +26,8 @@ pub enum Input {
     Close,
     /// The pointer, locked, moved by (dx, dy) units.
     Relative(i32, i32),
+    /// The window, minimised, came back.
+    Restore,
 }
 
 /// Input of all the windows of one client: the dispatcher fills it and
@@ -88,8 +91,26 @@ fn fd() -> RawFd {
     get().dev.as_raw_fd()
 }
 
+#[cfg(not(test))]
 fn call(req: u64, w: &mut [u64; 8]) -> i64 {
     sys::ioctl8(fd(), req, w)
+}
+
+/// The bridge of the tests, to a desktop that keeps what it was asked.
+#[cfg(test)]
+pub fn open_test() {
+    BRIDGE.get_or_init(|| Bridge { dev: File::open("/dev/null").unwrap(), owners: Mutex::new(BTreeMap::new()) });
+}
+
+/// What the tests' desktop was asked; windows get the handles 1, 2...
+#[cfg(test)]
+pub static CALLS: Mutex<Vec<(u64, [u64; 8])>> = Mutex::new(Vec::new());
+
+#[cfg(test)]
+fn call(req: u64, w: &mut [u64; 8]) -> i64 {
+    let mut calls = CALLS.lock().unwrap();
+    calls.push((req, *w));
+    if req == wb::CREATE { calls.iter().filter(|c| c.0 == req).count() as i64 } else { 0 }
 }
 
 /// Reads events for as long as the device is open.
@@ -127,12 +148,13 @@ fn route(e: Event) {
         wb::EV_BUTTON => Input::Button(e.a as u32, e.b != 0),
         wb::EV_LEAVE => Input::Leave,
         wb::EV_KEY => Input::Key(e.a, e.b),
-        wb::EV_SCROLL => Input::Scroll(a),
+        wb::EV_SCROLL => Input::Scroll(a, b),
         wb::EV_RESIZE => Input::Resize(a, b),
         wb::EV_FOCUS => Input::Focus(e.a != 0, e.b),
         wb::EV_DRAWN => Input::Drawn,
         wb::EV_CLOSE => Input::Close,
         wb::EV_RELATIVE => Input::Relative(a, b),
+        wb::EV_RESTORE => Input::Restore,
         _ => return,
     };
     inbox.push(surface, ev);
@@ -140,8 +162,9 @@ fn route(e: Event) {
 
 /// Opens a window of process `pid`'s, for toplevel `surface` of the
 /// client with `inbox`: its handle (0 if the desktop said no).
-pub fn create(inbox: &Arc<Inbox>, surface: u32, pid: u32, w: i32, h: i32, parent: u64, title: &str, app_id: &str) -> u64 {
-    let mut a = [pid as u64, w as u64, h as u64, parent, title.as_ptr() as u64, title.len() as u64, app_id.as_ptr() as u64, app_id.len() as u64];
+pub fn create(inbox: &Arc<Inbox>, surface: u32, pid: u32, w: i32, h: i32, parent: u64, title: &str, app_id: &str, at: Option<(i32, i32)>) -> u64 {
+    let lens = title.len() as u64 | (app_id.len() as u64) << 32;
+    let mut a = [pid as u64, w as u64, h as u64, parent, title.as_ptr() as u64, lens, app_id.as_ptr() as u64, place_word(at)];
     let r = call(wb::CREATE, &mut a);
     if r <= 0 {
         eprintln!("justwl: no window for process {pid} ({r})");
@@ -175,6 +198,18 @@ pub fn set_parent(h: u64, parent: u64) {
     }
 }
 
+fn place_word(at: Option<(i32, i32)>) -> u64 {
+    at.map_or(wb::NO_PLACE, |(x, y)| (x as u32 as u64) | ((y as u32 as u64) << 32))
+}
+
+/// Window `h` belongs to `parent`, with its corner at `at` from that
+/// one's (None: where the desktop has it).
+pub fn place(h: u64, parent: u64, at: Option<(i32, i32)>) {
+    if h != 0 {
+        call(wb::PLACE, &mut [h, parent, place_word(at), 0, 0, 0, 0, 0]);
+    }
+}
+
 pub fn set_resizable(h: u64, on: bool) {
     if h != 0 {
         call(wb::RESIZABLE, &mut [h, on as u64, 0, 0, 0, 0, 0, 0]);
@@ -198,6 +233,19 @@ pub fn constrain(h: u64, mode: u64) {
 pub fn request_move(h: u64) {
     if h != 0 {
         call(wb::MOVE, &mut [h, 0, 0, 0, 0, 0, 0, 0]);
+    }
+}
+
+/// The program gave its window another size.
+pub fn resize(h: u64, w: i32, ht: i32) {
+    if h != 0 {
+        call(wb::RESIZE, &mut [h, w as u64, ht as u64, 0, 0, 0, 0, 0]);
+    }
+}
+
+pub fn request_minimize(h: u64, on: bool) {
+    if h != 0 {
+        call(wb::MINIMIZE, &mut [h, on as u64, 0, 0, 0, 0, 0, 0]);
     }
 }
 

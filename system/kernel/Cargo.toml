@@ -19,15 +19,18 @@ justfat.workspace = true
 justntfs.workspace = true
 justgfx.workspace = true
 justtls.workspace = true
+justpart.workspace = true
 justzip.workspace = true
 justjson.workspace = true
 justimage.workspace = true
 justaml.workspace = true
+justaudio.workspace = true
 justdeb.workspace = true
 justwifi.workspace = true
 justshell.workspace = true
 justsbc.workspace = true
 justkit.workspace = true
+justlang.workspace = true
 justsetup.workspace = true
 
 [lints]

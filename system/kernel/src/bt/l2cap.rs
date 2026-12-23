@@ -6,7 +6,7 @@
 //! What the other side asks is answered right away from the receive
 //! thread; what we ask waits in the procedure's thread ([`open`]).
 
-use super::{a2dp, changed, gatt, hid, sdp, smp, wait, Chan, Job, ST};
+use super::{a2dp, avrcp, changed, hfp, gatt, hid, sdp, smp, wait, Chan, Job, ST};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
@@ -18,6 +18,8 @@ pub const CID_SMP: u16 = 0x0006;
 pub const PSM_SDP: u16 = 0x0001;
 pub const PSM_HID_CONTROL: u16 = 0x0011;
 pub const PSM_HID_INTERRUPT: u16 = 0x0013;
+pub const PSM_RFCOMM: u16 = 0x0003;
+pub const PSM_AVCTP: u16 = 0x0017;
 pub const PSM_AVDTP: u16 = 0x0019;
 
 /// The MTU of a channel whose other side did not say.
@@ -178,6 +180,8 @@ fn signal(handle: u16, mut p: &[u8]) {
                 if avdtp_gone {
                     a2dp::channel_closed(handle, local);
                 }
+                avrcp::channel_closed(handle, local);
+                hfp::channel_closed(handle, local);
                 let mut r = Vec::from(local.to_le_bytes());
                 r.extend_from_slice(&remote.to_le_bytes());
                 sig_send(handle, CID_SIGNAL, DISC_RSP, id, &r);
@@ -238,7 +242,7 @@ fn conn_request(handle: u16, id: u8, psm: u16, scid: u16) {
         let dev = st.devices.iter().find(|d| d.addr == addr && d.paired).map(|d| (d.report_map.clone(), d.kind));
         let take = match (&dev, psm) {
             (_, PSM_SDP) => true,
-            (Some(_), PSM_HID_CONTROL | PSM_HID_INTERRUPT | PSM_AVDTP) => !st.conns[ci].le,
+            (Some(_), PSM_HID_CONTROL | PSM_HID_INTERRUPT | PSM_AVDTP | PSM_AVCTP | PSM_RFCOMM) => !st.conns[ci].le,
             _ => false,
         };
         if take {
@@ -278,6 +282,10 @@ fn conn_request(handle: u16, id: u8, psm: u16, scid: u16) {
         crate::info!("bt", "channel {psm:#06x} opened by the device");
         if psm == PSM_AVDTP {
             a2dp::channel_opened(handle, local);
+        } else if psm == PSM_AVCTP {
+            avrcp::channel_opened(handle, local);
+        } else if psm == PSM_RFCOMM {
+            hfp::channel_opened(handle, local);
         }
     }
     changed();
@@ -323,7 +331,7 @@ fn dynamic(handle: u16, cid: u16, p: &[u8]) {
         let Some(ch) = st.conns.iter_mut().find(|c| c.handle == handle).and_then(|c| c.chans.iter_mut().find(|ch| ch.local == cid)) else {
             return;
         };
-        let mine = ch.psm == PSM_HID_INTERRUPT || ch.psm == PSM_AVDTP || (ch.psm == PSM_SDP && !ch.ours);
+        let mine = ch.psm == PSM_HID_INTERRUPT || ch.psm == PSM_AVDTP || ch.psm == PSM_AVCTP || ch.psm == PSM_RFCOMM || (ch.psm == PSM_SDP && !ch.ours);
         if !mine && ch.rx.len() < 16 {
             ch.rx.push_back(p.to_vec());
         }
@@ -331,6 +339,10 @@ fn dynamic(handle: u16, cid: u16, p: &[u8]) {
     };
     if psm == PSM_AVDTP {
         a2dp::receive(handle, cid, p);
+    } else if psm == PSM_AVCTP {
+        avrcp::receive(handle, cid, p);
+    } else if psm == PSM_RFCOMM {
+        hfp::receive(handle, cid, p);
     } else if psm == PSM_SDP && !ours {
         let answer = sdp::serve(p);
         send(handle, remote, &answer);

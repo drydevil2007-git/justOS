@@ -1,8 +1,8 @@
 # SD and MMC card readers that follow the SD Host Controller standard:
 # the built-in readers of most laptops (Intel, O2 Micro, Ricoh, Toshiba,
-# AMD) and of virtual machines. Readers that sit on USB are handled by
-# usbstorage; Realtek and Genesys PCIe readers have their own interface and
-# are not supported yet.
+# AMD, Genesys GL975x) and of virtual machines. Readers that sit on USB are
+# handled by usbstorage; Realtek PCIe readers have their own interface and
+# their own driver, rtsx.
 name        = sdhci
 version     = 1.1.1
 class       = storage

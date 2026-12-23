@@ -1,0 +1,20 @@
+[package]
+name = "msk"
+description = "justOS driver: Marvell Yukon 2 Ethernet (88E80xx)"
+version = "1.0.0"
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "msk"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+justdrv.workspace = true
+justnic.workspace = true
+
+[lints]
+workspace = true

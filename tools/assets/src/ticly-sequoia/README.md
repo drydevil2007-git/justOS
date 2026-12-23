@@ -36,3 +36,7 @@ nero e il punto bianco). Lo stesso vale per i giochi del Negozio:
 (con i numeri in Allo). Restano di prima `justos-link.png` (Link) e
 `just-chords.png` (Just Chords); i sorgenti SVG di quelle sono in
 `tools/assets/src/icone-justos/app`.
+
+`application-x-deb.png` (i pacchetti `.deb` nell'app File e nella finestra
+«Installazione») è di justOS: la pagina di `application-x-executable.png`
+senza l'ingranaggio, con una scatola di cartone e la fascia «DEB».

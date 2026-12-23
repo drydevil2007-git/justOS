@@ -1,0 +1,20 @@
+[package]
+name = "virtiosound"
+description = "justOS driver: virtio sound cards"
+version = "1.0.0"
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "virtiosound"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+justdrv.workspace = true
+justvirtio.workspace = true
+
+[lints]
+workspace = true

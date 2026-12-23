@@ -337,9 +337,17 @@ fn release_and_sources() {
     assert_eq!(s[1].uri, "http://10.0.2.2:8000/");
     assert_eq!(s[1].dists(), "http://10.0.2.2:8000/dists/test");
     assert_eq!(s[1].pool("pool/main/a.deb"), "http://10.0.2.2:8000/pool/main/a.deb");
+    assert_eq!((s[0].signed_by.as_deref(), s[1].signed_by.as_deref()), (None, Some("/k.pgp")));
     let s = release::sources_deb822("Types: deb\nURIs: https://deb.debian.org/debian\nSuites: trixie trixie-updates\nComponents: main\n\nTypes: deb-src\nURIs: x\nSuites: y\nComponents: main\n");
     assert_eq!(s.len(), 2);
     assert_eq!(s[1].suite, "trixie-updates");
+    assert_eq!(s[0].signed_by, None);
+    // Google Chrome's, as its package writes it: its own key.
+    let s = release::sources_deb822("Types: deb\nURIs: https://dl.google.com/linux/chrome-stable/deb/\nSuites: stable\nComponents: main\nArchitectures: amd64\nSigned-By: /usr/share/keyrings/google-chrome.gpg\n");
+    assert_eq!(s[0].signed_by.as_deref(), Some("/usr/share/keyrings/google-chrome.gpg"));
+    // A key written in the field itself is not a path: the system's keys.
+    let s = release::sources_deb822("Types: deb\nURIs: x\nSuites: y\nComponents: main\nSigned-By:\n -----BEGIN PGP PUBLIC KEY BLOCK-----\n .\n");
+    assert_eq!(s[0].signed_by, None);
 }
 
 static UPDATES: &str = include_str!("../tests/data/updates-InRelease");
@@ -428,4 +436,31 @@ fn real_archive() {
             Err(e) => std::println!("{name}: {e}"),
         }
     }
+}
+
+/// apt's marks of packages installed for others, and the ones nothing
+/// needs once a package goes.
+#[test]
+fn autoremove() {
+    use crate::auto;
+    let status = "Package: app\nStatus: install ok installed\nVersion: 1\nArchitecture: amd64\nDepends: libfoo (>= 1) | libalt, web-browser\n\n\
+Package: libfoo\nStatus: install ok installed\nVersion: 2\nArchitecture: amd64\nDepends: libbase\n\n\
+Package: libbase\nStatus: install ok installed\nVersion: 1\nArchitecture: amd64\n\n\
+Package: browser\nStatus: install ok installed\nVersion: 1\nArchitecture: amd64\nProvides: web-browser\n\n\
+Package: other\nStatus: install ok installed\nVersion: 1\nArchitecture: amd64\nDepends: libbase\n\n\
+Package: stray\nStatus: install ok installed\nVersion: 1\nArchitecture: amd64\n\n";
+    let installed = index::installed(status);
+    let states = auto::mark("", &["libfoo", "libbase", "browser", "stray"], true);
+    assert!(states.contains("Package: libfoo\nArchitecture: amd64\nAuto-Installed: 1\n"));
+    let marks = auto::marked(&states);
+    assert_eq!(marks.len(), 4);
+    // With app there, only the stray one is not needed.
+    assert_eq!(auto::orphans(&installed, &marks, &[]), alloc::vec![String::from("stray")]);
+    // Without app: libfoo and the browser go, libbase stays for "other".
+    let mut gone = auto::orphans(&installed, &marks, &["app"]);
+    gone.sort();
+    assert_eq!(gone, alloc::vec![String::from("browser"), String::from("libfoo"), String::from("stray")]);
+    // Marked by hand: it stays.
+    let marks = auto::marked(&auto::mark(&states, &["browser"], false));
+    assert!(!auto::orphans(&installed, &marks, &["app"]).contains(&String::from("browser")));
 }

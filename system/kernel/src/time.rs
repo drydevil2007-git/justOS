@@ -11,7 +11,7 @@
 //! same hour in both.
 
 use crate::arch::cpu::{inb, outb};
-use crate::arch::pit::HZ;
+use crate::arch::pit::{BASE_HZ, DIVISOR, HZ};
 use crate::sync::IrqLock;
 use crate::tz::Zone;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -45,8 +45,24 @@ fn rdtsc() -> u64 {
     unsafe { core::arch::x86_64::_rdtsc() }
 }
 
+/// What the timer's ticks fall short of whole milliseconds, in its own
+/// cycles per second (see [`tick`]).
+static SHORT: AtomicU64 = AtomicU64::new(0);
+
 /// The system timer interrupt, on the first processor.
+///
+/// The timer divides 1,193,182 Hz by a whole number, 1193: a tick is
+/// 0.99985 ms, 13 seconds a day too many. One tick in some 6556 does not
+/// count, so the clock keeps the time. The local APIC's timer, where it
+/// ticks instead, is counted in whole milliseconds.
 pub fn tick() {
+    let off = if crate::arch::tick::apic_per_ms().is_none() { BASE_HZ - DIVISOR * HZ } else { 0 };
+    let short = SHORT.load(Ordering::Relaxed) + off;
+    if short >= BASE_HZ {
+        SHORT.store(short - BASE_HZ, Ordering::Relaxed);
+        return;
+    }
+    SHORT.store(short, Ordering::Relaxed);
     let n = TICKS.fetch_add(1, Ordering::Relaxed) + 1;
     let tsc = rdtsc();
     TICK_TSC.store(tsc, Ordering::Release);
@@ -184,9 +200,8 @@ fn cmos(reg: u8) -> u8 {
 }
 
 fn read_rtc_raw() -> [u8; 7] {
-    while cmos(0x0A) & 0x80 != 0 {
-        core::hint::spin_loop();
-    }
+    // An update takes 2 ms at most; without a clock the bit never clears.
+    let _ = (0..100_000).any(|_| cmos(0x0A) & 0x80 == 0);
     [cmos(0x00), cmos(0x02), cmos(0x04), cmos(0x07), cmos(0x08), cmos(0x09), cmos(0x32)]
 }
 

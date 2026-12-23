@@ -2,7 +2,7 @@
 //! and raw mode (every key at once, arrows as escape sequences), switched
 //! with `TCSETS` as full-screen programs do; window size from the console.
 
-use super::{err, user_bytes};
+use super::{err, user_bytes, user_bytes_mut};
 use crate::dev::input::{self, Key, KeyEvent};
 use crate::sync::IrqLock;
 use crate::task;
@@ -102,7 +102,7 @@ fn key_bytes(ev: KeyEvent, raw: bool) -> Vec<u8> {
             };
         }
         // Taken by the interface, never typed.
-        Key::PrintScreen | Key::Lock | Key::Overview | Key::PrevDesktop | Key::NextDesktop | Key::VolumeUp | Key::VolumeDown | Key::Mute | Key::Super => b"",
+        Key::PrintScreen | Key::Lock | Key::Overview | Key::PrevDesktop | Key::NextDesktop | Key::VolumeUp | Key::VolumeDown | Key::Mute | Key::PlayPause | Key::NextTrack | Key::PrevTrack | Key::Super => b"",
     };
     s.to_vec()
 }
@@ -295,7 +295,7 @@ pub fn ioctl(req: u64, arg: u64) -> i64 {
     const TIOCSCTTY: u64 = 0x540E;
     const TIOCGSID: u64 = 0x5429;
     match req {
-        TCGETS => match user_bytes(arg, 36) {
+        TCGETS => match user_bytes_mut(arg, 36) {
             Ok(b) => {
                 with(|t| b.copy_from_slice(&t.termios));
                 0
@@ -316,7 +316,7 @@ pub fn ioctl(req: u64, arg: u64) -> i64 {
         },
         TIOCGWINSZ => {
             let (cols, rows) = crate::console::size();
-            match user_bytes(arg, 8) {
+            match user_bytes_mut(arg, 8) {
                 Ok(b) => {
                     b[0..2].copy_from_slice(&(rows as u16).to_le_bytes());
                     b[2..4].copy_from_slice(&(cols as u16).to_le_bytes());
@@ -340,7 +340,7 @@ pub fn ioctl(req: u64, arg: u64) -> i64 {
             }
             Err(e) => e,
         },
-        TIOCGPGRP | TIOCGSID => match user_bytes(arg, 4) {
+        TIOCGPGRP | TIOCGSID => match user_bytes_mut(arg, 4) {
             Ok(b) => {
                 let me = task::current_pid();
                 let g = if req == TIOCGSID {

@@ -1,0 +1,10 @@
+# Disks of virtual machines (Proxmox, QEMU/KVM, cloud servers) behind a
+# virtio SCSI controller, legacy and modern interface.
+name        = virtioscsi
+version     = 1.0.0
+class       = storage
+description = virtio SCSI controller
+author      = justOS
+boot        = yes
+match       = pci 1af4:1004     # transitional (legacy + modern)
+match       = pci 1af4:1048     # modern only

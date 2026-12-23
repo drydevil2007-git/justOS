@@ -4,7 +4,7 @@
 # through Mesa (virgl, Venus). Several outputs (max_outputs) are several
 # monitors, side by side or mirrored.
 name        = virtiogpu
-version     = 1.3.0
+version     = 1.3.1
 class       = display
 description = virtio GPU display
 author      = justOS

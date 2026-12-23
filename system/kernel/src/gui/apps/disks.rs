@@ -160,7 +160,7 @@ impl Disks {
     }
 
     fn table(d: &Arc<Disk>) -> &'static str {
-        if block::gpt_free(d).is_some() || block::signature(d).is_none() && block::has_partitions(d) {
+        if block::is_gpt(d) {
             "GPT"
         } else if block::has_partitions(d) {
             "MBR"

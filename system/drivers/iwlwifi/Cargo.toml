@@ -1,6 +1,6 @@
 [package]
 name = "iwlwifi"
-description = "justOS driver: Intel Wi-Fi 6 and 6E cards (AX200, AX201, AX210, AX211)"
+description = "justOS driver: Intel Wi-Fi 5, 6, 6E and 7 cards (7260, 3160, 7265, 3165, 3168, 8260, 8265, 9260, 9560, AX200, AX201, AX210, AX211, BE200)"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true

@@ -1,10 +1,17 @@
 [package]
 name = "hda"
 description = "justOS driver: Intel High Definition Audio"
-version = "1.2.0"
+version = "1.4.0"
 edition.workspace = true
 publish.workspace = true
 authors.workspace = true
+
+# The codec of a monitor: a library, so that it is tested on the build
+# machine.
+[lib]
+name = "hda_hdmi"
+path = "src/hdmi.rs"
+test = true
 
 [[bin]]
 name = "hda"

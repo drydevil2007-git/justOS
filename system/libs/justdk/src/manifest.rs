@@ -13,6 +13,7 @@
 //! boot        = yes                 # needed to reach the system disk
 //! match       = pci-class 01:06:01  # class:subclass[:prog-if]
 //! match       = pci 8086:2922       # vendor:device
+//! match       = pci-vendor 10de 03   # every device of a vendor in a class
 //! match       = platform ps2-keyboard
 //! match       = usb 0781:5567       # USB vendor:product
 //! match       = usb-class 08:06:50  # USB interface class:subclass[:protocol]
@@ -29,6 +30,9 @@ use crate::abi::{DeviceInfo, BUS_I2C, BUS_PCI, BUS_PLATFORM, BUS_USB};
 pub enum MatchRule<'a> {
     /// `pci VVVV:DDDD`
     PciId { vendor: u16, device: u16 },
+    /// `pci-vendor VVVV CC[:SS]`: every device of a vendor in a class (for
+    /// vendors with too many device ids to list).
+    PciVendor { vendor: u16, class: u8, subclass: Option<u8> },
     /// `pci-class CC[:SS[:PP]]`
     PciClass { class: u8, subclass: Option<u8>, prog_if: Option<u8> },
     /// `platform <id>`
@@ -97,6 +101,16 @@ impl<'a> MatchRule<'a> {
                 let (vendor, device) = parse_id(rest, "match pci: expected vendor:device in hex")?;
                 Ok(MatchRule::PciId { vendor, device })
             }
+            "pci-vendor" => {
+                let what = "match pci-vendor: expected VVVV CC[:SS] in hex";
+                let (v, c) = rest.split_once(char::is_whitespace).ok_or(what)?;
+                let vendor = u16::from_str_radix(v, 16).map_err(|_| what)?;
+                let (class, subclass, prog_if) = parse_class(c, what)?;
+                if prog_if.is_some() {
+                    return Err(what);
+                }
+                Ok(MatchRule::PciVendor { vendor, class, subclass })
+            }
             "pci-class" => {
                 let (class, subclass, prog_if) = parse_class(rest, "match pci-class: expected CC[:SS[:PP]] in hex")?;
                 Ok(MatchRule::PciClass { class, subclass, prog_if })
@@ -121,7 +135,7 @@ impl<'a> MatchRule<'a> {
                 }
                 Ok(MatchRule::I2c(rest))
             }
-            _ => Err("match: unknown kind (pci, pci-class, usb, usb-class, platform, i2c)"),
+            _ => Err("match: unknown kind (pci, pci-vendor, pci-class, usb, usb-class, platform, i2c)"),
         }
     }
 
@@ -130,6 +144,12 @@ impl<'a> MatchRule<'a> {
     pub fn score(&self, dev: &DeviceInfo) -> Option<u32> {
         match *self {
             MatchRule::PciId { vendor, device } => (dev.bus == BUS_PCI && dev.vendor == vendor && dev.device == device).then_some(100),
+            // Between a class (20-60) and an exact id (100).
+            MatchRule::PciVendor { vendor, class, subclass } => (dev.bus == BUS_PCI
+                && dev.vendor == vendor
+                && dev.class == class
+                && subclass.is_none_or(|s| s == dev.subclass))
+                .then_some(80),
             MatchRule::PciClass { class, subclass, prog_if } => {
                 if dev.bus != BUS_PCI {
                     return None;
@@ -282,6 +302,27 @@ mod tests {
         assert!(Manifest::parse("name = a b\nversion = 1").is_err());
         assert!(Manifest::parse("name = x\nversion = 1\nmatch = pci zz:00").is_err());
         assert!(Manifest::parse("name = x\nversion = 1\nmatch = usb-class 1:2:3:4").is_err());
+        assert!(Manifest::parse("name = x\nversion = 1\nmatch = pci-vendor 10de").is_err());
+        assert!(Manifest::parse("name = x\nversion = 1\nmatch = pci-vendor 10de 03:00:00").is_err());
+    }
+
+    #[test]
+    fn vendor_rules() {
+        let m = Manifest::parse("name = nvgpu\nversion = 1\nmatch = pci-vendor 10de 03").unwrap();
+        let mut dev = DeviceInfo::empty();
+        dev.bus = BUS_PCI;
+        dev.vendor = 0x10de;
+        dev.class = 3;
+        dev.subclass = 2;
+        assert_eq!(m.score(&dev), Some(80));
+        dev.class = 4;
+        assert_eq!(m.score(&dev), None);
+        dev.class = 3;
+        dev.vendor = 0x1002;
+        assert_eq!(m.score(&dev), None);
+        let m = Manifest::parse("name = x\nversion = 1\nmatch = pci-vendor 10de 03:00").unwrap();
+        dev.vendor = 0x10de;
+        assert_eq!(m.score(&dev), None);
     }
 
     #[test]

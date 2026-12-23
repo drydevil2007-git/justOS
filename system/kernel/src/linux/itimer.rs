@@ -11,8 +11,7 @@
 
 use alloc::vec::Vec;
 
-use super::err;
-use super::user_bytes;
+use super::{err, user_bytes, user_bytes_mut};
 use crate::sync::Mutex;
 use crate::task::{self, Tid};
 
@@ -169,7 +168,7 @@ fn write_pair(ptr: u64, (left, interval): (u64, u64), unit: u64) -> i64 {
     if ptr == 0 {
         return 0;
     }
-    match user_bytes(ptr, 32) {
+    match user_bytes_mut(ptr, 32) {
         Ok(b) => {
             for (at, v) in [(0, interval), (16, left)] {
                 b[at..at + 8].copy_from_slice(&(v / 1_000_000_000).to_le_bytes());
@@ -255,7 +254,7 @@ pub fn sys_timer_create(clock: u64, sev: u64, out: u64) -> i64 {
     if sev == 0 {
         value = id as u64;
     }
-    match user_bytes(out, 4) {
+    match user_bytes_mut(out, 4) {
         Ok(b) => b.copy_from_slice(&id.to_le_bytes()),
         Err(e) => return e,
     }

@@ -81,9 +81,9 @@ tengono il record nella propria cartella.
 Limiti onesti: i programmi Linux e Windows non sono nella sandbox per i
 file (girano come programmi di sistema); per fotocamera e microfono hanno
 un'identità (`linux.firefox-esr`, con nome e icona dal `.desktop`) e
-`sandbox::device_allowed`, ma justOS non dà ancora a Linux un microfono
-(PulseAudio non registra) né una fotocamera (niente V4L); per fotocamera,
-microfono e posizione c'è il permesso ma non ancora i driver; il file
+`sandbox::device_allowed`, che vale per il microfono (PulseAudio) e la
+webcam (`/dev/video0`, V4L2); per la posizione c'è il permesso ma non
+ancora un driver; il file
 scelto nel selettore vale solo finché l'app resta aperta.
 
 ### 3. Grafica accelerata
@@ -104,9 +104,9 @@ llvmpipe lavora a 128 bit.
 | Cosa | Stato |
 |---|---|
 | Compositore con rettangoli sporchi, sfocatura, ombre, animazioni a tempo | ✅ (via processore) |
-| 60 fps nelle animazioni | 🟡 sì a risoluzioni normali; non garantito in 4K |
+| 60 fps nelle animazioni | 🟡 sì a risoluzioni normali; non garantito in 4K e 5K (in QEMU senza KVM, a 5120×2880: 20-24 ms in media per fotogramma, fino a 66) |
 | 120 Hz, VRR | ⬜ |
-| HiDPI (scala 2×) | ✅ automatica da 2560×1440, o scelta nelle Impostazioni |
+| HiDPI (scala 2×) | ✅ automatica da 2560×1440, o scelta nelle Impostazioni; provata fino a 5120×2880 in QEMU (VGA con `vgamem_mb=128`, `virtio-vga`), non su un monitor 5K vero |
 | Più monitor | ✅ con `virtiogpu`: principale, disposizione, *Duplica*, collegamento a caldo |
 | Barra dinamica (dock, launchpad, centro di controllo con Wi-Fi e Bluetooth, blocco con PIN, volume, notifiche, musica, spegnimento) | ✅ vetro sfocato solo sopra lo sfondo; sopra le finestre è scuro opaco |
 | Finestre: cornice chiara, 8 maniglie, genio nella barra, doppio clic per ingrandire, schermo intero con la barra nascosta | ✅ |
@@ -114,7 +114,7 @@ llvmpipe lavora a 128 bit.
 | Ricerca globale (app, file, impostazioni, calcoli) con Ctrl+Spazio | ✅ |
 | Snap delle finestre (metà, quarti, tutto schermo) da mouse e tastiera | ✅ |
 | Desktop virtuali e vista d'insieme (F3) | ✅ fino a sei, con trascinamento delle finestre |
-| Gesti del touchpad | 🟡 touchpad I²C di precisione (`i2chid`): tocco, due e tre dita, scorrimento, trascinamento; mancano tre dita per desktop e vista d'insieme, scorrimento orizzontale |
+| Gesti del touchpad | 🟡 touchpad I²C di precisione (`i2chid`): tocco, due e tre dita, scorrimento anche orizzontale, trascinamento; mancano tre dita per desktop e vista d'insieme |
 
 **Librerie e interfacce.** `justgfx` (disegno), `gui/wm.rs` (`App`,
 `Window`), `gui/desktop.rs` (compositore e shell); per i programmi le
@@ -144,10 +144,12 @@ chiamate `WIN_CREATE`/`WIN_PRESENT`/`WIN_EVENT`.
    Su hardware vero l'unica strada realistica è portare i driver DRM di
    Linux (i915/amdgpu: milioni di righe) dietro uno strato di compatibilità,
    oppure Mesa con un backend per justOS. È il lavoro più grande della lista.
+   Scritti, da provare su schede vere: `intelgpu` (Broadwell–Raptor Lake) e
+   `amdgpu` (RX Vega, RX 5000, 6000 e 7000), con le interfacce i915 e amdgpu per Mesa.
 5. **Gesti**: ~~driver I²C-HID multi-touch~~ fatto (`i2cdw`, `i2chid`,
    `libs/justi2c`), con tocchi, due dita per scorrere e clickpad. Restano
-   tre dita per la vista d'insieme e per cambiare desktop, e lo
-   scorrimento orizzontale.
+   tre dita per la vista d'insieme e per cambiare desktop
+   (~~scorrimento orizzontale~~ fatto).
 
 ## 2. Compatibilità con le app
 
@@ -212,8 +214,11 @@ avida porta a un vicolo cieco.
 | Audio (AC'97, HD Audio) | ✅ riproduzione, con un mixer per suoni di sistema e programmi; registrazione dall'ingresso HD Audio |
 | Audio dei programmi Linux e Windows (PulseAudio) | ✅ riproduzione e registrazione (Firefox, Wine, `paplay`, `parec`), microfono con il suo permesso; mancano la memoria condivisa e gli eventi |
 | Collegamento a caldo dell'audio (cuffie) | 🟡 le cuffie Bluetooth prendono il suono quando si collegano e lo ridanno alle casse quando vanno; il jack delle cuffie no |
+| Adattatori USB-Ethernet | 🟡 CDC-ECM/NCM e RNDIS (`usbnet`), Realtek RTL8152/8153/8156 e ASIX AX88179 (`usblan`): provati su dispositivi emulati, da provare sui veri |
+| Ethernet Atheros/Killer (`alc`), Marvell Yukon 2 (`msk`), Broadcom NetXtreme (`bge`), Aquantia AQtion (`aq`) | 🟡 provato su modelli emulati dei chip, da provare sulle schede vere |
+| Macchine virtuali Hyper-V (`hyperv`): dischi, rete, tastiera e mouse | 🟡 provato su un modello in QEMU, da provare su Hyper-V |
 | Wi-Fi | 🟡 stazione, WPA2/WPA3 (anche miste WPA/WPA2), WPA2/WPA3-Enterprise (PEAP, TTLS), servizio e interfaccia provati con un simulatore; i driver di Intel AX200/AX201/AX210/AX211 e della Realtek RTL8852BE sono scritti, da provare sulle schede |
-| Bluetooth | 🟡 driver `btusb` (Realtek RTL8852BU con il firmware), tastiere e mouse BR/EDR e LE, cuffie e casse (A2DP con SBC); provato su un controller emulato, mancano AVRCP e il microfono delle cuffie |
+| Bluetooth | 🟡 driver `btusb` (Realtek RTL8852BU con il firmware), tastiere e mouse BR/EDR e LE, cuffie e casse (A2DP con SBC); tasti e volume (AVRCP), microfono (HFP con SCO); provato su un controller emulato |
 | Sospensione in RAM | ✅ S3, con tutti i driver inclusi; s2idle per i portatili senza S3 (Modern Standby) |
 | Batteria e temperatura | ✅ interprete AML `justaml`, embedded controller, GPE |
 
@@ -253,12 +258,12 @@ password dell'utente non c'è ancora.
 standard e i Realtek, con la patch del firmware caricata come fa `btrtl`),
 nel kernel HCI, L2CAP, l'associazione (SSP, SMP Secure Connections), SDP,
 GATT, HID classico e HID su GATT, l'audio A2DP (AVDTP, il codec SBC in
-`justsbc`, le cuffie come uscita del mixer); il servizio `just.bluetooth`, il comando
+`justsbc`, le cuffie come uscita del mixer), AVRCP (tasti e volume
+assoluto) e HFP (il microfono delle cuffie su RFCOMM e SCO); il servizio `just.bluetooth`, il comando
 `bt`, *Impostazioni → Bluetooth* e il riquadro del centro di controllo.
 Provato con `make test-bt` su un RTL8852BU emulato (vedi
 [driver](driver.md#bluetooth)); sul chip vero e con cuffie vere va
-ancora provato. Mancano AVRCP (volume e tasti delle cuffie) e HFP (il
-loro microfono).
+ancora provato. Mancano altri codec (AAC, aptX, mSBC).
 
 **Batteria e temperatura.** Fatto: justOS esegue l'AML del firmware con il
 suo interprete, `justaml` (scritto da zero, provato con le tabelle di sette

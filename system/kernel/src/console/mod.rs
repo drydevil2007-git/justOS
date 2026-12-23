@@ -90,6 +90,9 @@ impl Surface for Headless {
 pub const HEADLESS_COLS: usize = 80;
 pub const HEADLESS_ROWS: usize = 25;
 
+/// Rows kept after they scroll off the live screen.
+const SCROLLBACK_LINES: usize = 1000;
+
 /// The linear framebuffer, for the graphical interface.
 #[derive(Clone, Copy, Debug)]
 pub struct FbInfo {
@@ -119,6 +122,12 @@ fn touched() {
 struct Terminal {
     surface: Option<Screen>,
     cells: Vec<Cell>,
+    /// A fixed-size ring of rows that scrolled off the live screen.
+    scrollback: Vec<Cell>,
+    scrollback_start: usize,
+    scrollback_len: usize,
+    /// Rows scrolled since initialization; the GUI uses this to keep a view anchored.
+    scroll_count: u64,
     cols: usize,
     rows: usize,
     col: usize,
@@ -133,6 +142,10 @@ struct Terminal {
 static TERM: IrqLock<Terminal> = IrqLock::new(Terminal {
     surface: None,
     cells: Vec::new(),
+    scrollback: Vec::new(),
+    scrollback_start: 0,
+    scrollback_len: 0,
+    scroll_count: 0,
     cols: 0,
     rows: 0,
     col: 0,
@@ -147,6 +160,31 @@ static TERM: IrqLock<Terminal> = IrqLock::new(Terminal {
 impl Terminal {
     fn cell(&mut self, col: usize, row: usize) -> &mut Cell {
         &mut self.cells[row * self.cols + col]
+    }
+
+    fn reset_scrollback(&mut self) {
+        self.scrollback = vec![BLANK; self.cols.saturating_mul(SCROLLBACK_LINES)];
+        self.scrollback_start = 0;
+        self.scrollback_len = 0;
+        self.scroll_count = 0;
+    }
+
+    fn remember_line(&mut self) {
+        if self.cols == 0 || self.scrollback.len() < self.cols.saturating_mul(SCROLLBACK_LINES) {
+            return;
+        }
+        let slot = if self.scrollback_len < SCROLLBACK_LINES {
+            let slot = (self.scrollback_start + self.scrollback_len) % SCROLLBACK_LINES;
+            self.scrollback_len += 1;
+            slot
+        } else {
+            let slot = self.scrollback_start;
+            self.scrollback_start = (self.scrollback_start + 1) % SCROLLBACK_LINES;
+            slot
+        };
+        let at = slot * self.cols;
+        self.scrollback[at..at + self.cols].copy_from_slice(&self.cells[..self.cols]);
+        self.scroll_count = self.scroll_count.saturating_add(1);
     }
 
     fn redraw_cell(&mut self, col: usize, row: usize, cursor: bool) {
@@ -173,6 +211,7 @@ impl Terminal {
         self.row += 1;
         if self.row >= self.rows {
             self.row = self.rows - 1;
+            self.remember_line();
             self.cells.copy_within(self.cols.., 0);
             let bg = self.bg;
             let start = (self.rows - 1) * self.cols;
@@ -346,18 +385,21 @@ impl Terminal {
 // ----------------------------------------------------------------------------
 // Journal
 
-const JOURNAL_SIZE: usize = 64 * 1024;
+const JOURNAL_SIZE: usize = 256 * 1024;
 
 struct Journal {
     buf: [u8; JOURNAL_SIZE],
     len: usize,
     start: usize,
+    /// Bytes ever written.
+    total: u64,
 }
 
-static JOURNAL: IrqLock<Journal> = IrqLock::new(Journal { buf: [0; JOURNAL_SIZE], len: 0, start: 0 });
+static JOURNAL: IrqLock<Journal> = IrqLock::new(Journal { buf: [0; JOURNAL_SIZE], len: 0, start: 0, total: 0 });
 
 impl Journal {
     fn push(&mut self, bytes: &[u8]) {
+        self.total += bytes.len() as u64;
         for &b in bytes {
             let at = (self.start + self.len) % JOURNAL_SIZE;
             self.buf[at] = b;
@@ -372,12 +414,51 @@ impl Journal {
 
 /// Everything logged since boot (oldest lines may have been dropped).
 pub fn journal() -> Vec<u8> {
+    journal_since(0).0
+}
+
+/// What was logged after the first `from` bytes (less what was dropped),
+/// and how many bytes were logged up to now.
+pub fn journal_since(from: u64) -> (Vec<u8>, u64) {
+    let mut out = Vec::with_capacity(JOURNAL_SIZE);
     let j = JOURNAL.lock();
-    let mut out = vec![0u8; j.len];
-    for (i, b) in out.iter_mut().enumerate() {
-        *b = j.buf[(j.start + i) % JOURNAL_SIZE];
+    let skip = j.len - (j.total.saturating_sub(from)).min(j.len as u64) as usize;
+    out.extend((skip..j.len).map(|i| j.buf[(j.start + i) % JOURNAL_SIZE]));
+    (out, j.total)
+}
+
+/// Bytes logged up to now.
+pub fn journal_end() -> u64 {
+    JOURNAL.try_lock().map_or(0, |j| j.total)
+}
+
+static PANICKED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// The kernel panicked: one processor is stopped for good.
+pub fn panicked() -> bool {
+    PANICKED.load(core::sync::atomic::Ordering::Acquire)
+}
+
+/// A panic's message to the journal, for the log on the disk. If the
+/// journal is taken it may be by this very processor: then nothing.
+fn journal_panic(args: fmt::Arguments<'_>) {
+    struct To<'a>(&'a mut Journal);
+    impl Write for To<'_> {
+        fn write_str(&mut self, s: &str) -> fmt::Result {
+            self.0.push(s.as_bytes());
+            Ok(())
+        }
     }
-    out
+    let free = (0..1000).find_map(|_| {
+        JOURNAL.try_lock().or_else(|| {
+            core::hint::spin_loop();
+            None
+        })
+    });
+    if let Some(mut j) = free {
+        let _ = writeln!(To(&mut j), "\n{}{args}", crate::syslog::PANIC_MARK);
+    }
+    PANICKED.store(true, core::sync::atomic::Ordering::Release);
 }
 
 // ----------------------------------------------------------------------------
@@ -426,6 +507,19 @@ pub const LEVEL_INFO: u32 = 3;
 pub const LEVEL_DEBUG: u32 = 4;
 
 static VERBOSE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// The debug console: the terminal keeps the screen (no splash, no
+/// desktop) and shows every line of the log as the system starts.
+static DEBUG_BOOT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+pub fn set_debug_boot() {
+    DEBUG_BOOT.store(true, core::sync::atomic::Ordering::Relaxed);
+    set_verbose(true);
+}
+
+pub fn debug_boot() -> bool {
+    DEBUG_BOOT.load(core::sync::atomic::Ordering::Relaxed)
+}
 
 pub fn set_verbose(on: bool) {
     VERBOSE.store(on, core::sync::atomic::Ordering::Relaxed);
@@ -520,7 +614,7 @@ pub fn init_screen(boot: &BootInfo) {
     };
     let Some(mut screen) = screen else { return };
     let (cols, rows) = (screen.get().cols(), screen.get().rows());
-    let graphical = matches!(screen, Screen::Fb(_)) && boot.fb_width >= 800 && boot.fb_height >= 600;
+    let graphical = matches!(screen, Screen::Fb(_)) && boot.fb_width >= 800 && boot.fb_height >= 600 && !debug_boot();
     let mut t = TERM.lock();
     if graphical {
         // The GUI draws the screen; the terminal lives in its window. Room
@@ -542,6 +636,7 @@ pub fn init_screen(boot: &BootInfo) {
         t.rows = HEADLESS_ROWS;
         t.cells = Vec::with_capacity((cols * rows).max(HEADLESS_COLS * HEADLESS_ROWS));
         t.cells.resize(HEADLESS_COLS * HEADLESS_ROWS, BLANK);
+        t.reset_scrollback();
         t.surface = Some(Screen::Headless(Headless { cols: HEADLESS_COLS, rows: HEADLESS_ROWS }));
         t.cursor = true;
         return;
@@ -549,6 +644,7 @@ pub fn init_screen(boot: &BootInfo) {
     t.cols = cols;
     t.rows = rows;
     t.cells = vec![BLANK; t.cols * t.rows];
+    t.reset_scrollback();
     t.surface = Some(screen);
     t.clear();
     t.flush();
@@ -580,6 +676,7 @@ pub fn leave_text_mode() {
     t.rows = HEADLESS_ROWS;
     t.cells.clear();
     t.cells.resize(HEADLESS_COLS * HEADLESS_ROWS, BLANK);
+    t.reset_scrollback();
     t.surface = Some(Screen::Headless(Headless { cols: HEADLESS_COLS, rows: HEADLESS_ROWS }));
     t.cursor = true;
 }
@@ -594,13 +691,37 @@ pub fn framebuffer() -> Option<FbInfo> {
     *FB_INFO.lock()
 }
 
-/// Copies the terminal's cells into `out`; returns columns, rows, the cursor
-/// position and whether the cursor is shown.
-pub fn snapshot(out: &mut Vec<Cell>) -> (usize, usize, usize, usize, bool) {
+/// Copies the screen at `rows_back` rows above the live view into `out`.
+/// The cursor is shown only when the live screen is in view.
+pub fn snapshot_scrollback(out: &mut Vec<Cell>, rows_back: usize) -> (usize, usize, usize, usize, bool) {
     let t = TERM.lock();
     out.clear();
-    out.extend_from_slice(&t.cells);
-    (t.cols, t.rows, t.col, t.row, t.cursor)
+    let offset = rows_back.min(t.scrollback_len);
+    let start = t.scrollback_len - offset;
+    for row in 0..t.rows {
+        let line = start + row;
+        if line < t.scrollback_len {
+            let slot = (t.scrollback_start + line) % SCROLLBACK_LINES;
+            let at = slot * t.cols;
+            out.extend_from_slice(&t.scrollback[at..at + t.cols]);
+        } else {
+            let screen_row = line - t.scrollback_len;
+            let at = screen_row * t.cols;
+            if screen_row < t.rows {
+                out.extend_from_slice(&t.cells[at..at + t.cols]);
+            } else {
+                out.extend(core::iter::repeat_n(BLANK, t.cols));
+            }
+        }
+    }
+    let cursor = offset == 0 && t.cursor;
+    (t.cols, t.rows, if cursor { t.col } else { 0 }, if cursor { t.row } else { 0 }, cursor)
+}
+
+/// The available history and total rows scrolled since initialization.
+pub fn scrollback_state() -> (usize, u64) {
+    let t = TERM.lock();
+    (t.scrollback_len, t.scroll_count)
 }
 
 /// Changes whenever the terminal does.
@@ -683,9 +804,11 @@ impl Write for PanicOut {
 }
 
 /// Prints a fatal error and stops the machine. Allocates nothing, so it
-/// works even when the heap is the problem.
-pub fn panic_screen(args: fmt::Arguments<'_>) -> ! {
+/// works even when the heap is the problem. `irq`: interrupts were on where
+/// it happened.
+pub fn panic_screen(irq: bool, args: fmt::Arguments<'_>) -> ! {
     crate::arch::cpu::disable_irq();
+    journal_panic(args);
     // With the graphical interface, the details go to the serial port only
     // and the screen shows a plain message.
     if crate::gui::active() {
@@ -703,6 +826,9 @@ pub fn panic_screen(args: fmt::Arguments<'_>) -> ! {
             let _ = Serial.write_str("This new version does not work: restarting into the previous one.\n");
         }
         if crate::gui::panic_screen() {
+            crate::syslog::last_words(irq);
+            // Someone else may have finished drawing a window meanwhile.
+            crate::gui::panic_screen();
             crate::sysupdate::restart_after_panic();
             crate::arch::cpu::halt_forever();
         }
@@ -727,6 +853,7 @@ pub fn panic_screen(args: fmt::Arguments<'_>) -> ! {
     }
     let _ = PanicOut.write_str("\n\x1b[41;97m justOS stopped \x1b[0m\n\x1b[91m");
     let _ = PanicOut.write_fmt(args);
+    crate::syslog::last_words(irq);
     if crate::sysupdate::on_trial() {
         let _ = PanicOut.write_str("\x1b[0m\n\nThis new version of justOS does not work: restarting into the previous one.\n");
         crate::sysupdate::restart_after_panic();

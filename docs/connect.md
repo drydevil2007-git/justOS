@@ -50,12 +50,14 @@ lo toglie; per riaverlo serve di nuovo il codice.
 | Funzione | Come |
 |---|---|
 | File verso il computer | Dal telefono, «Invia file» o *Condividi → JustOS Connect* da qualsiasi app. Finiscono in `sys:/home/Scaricati`; se un nome c'è già diventa `nome (2).ext`. |
-| File verso il telefono | Nella finestra, «Invia file» sotto il telefono, oppure `connect send <file>`. Finiscono nei Download del telefono. |
+| Link dal telefono | *Condividi → Invia a justOS* su una pagina web (dal browser, da YouTube...): il computer la apre nel browser. Un testo qualsiasi finisce negli appunti del computer. |
+| File verso il telefono | In File, tasto destro su uno o più file → «Invia al telefono»; nella finestra, «Invia file» sotto il telefono; oppure `connect send <file>`. Finiscono nei Download del telefono. |
 | Schermo | Dal telefono, «Schermo»: la scrivania in JPEG, una nuova immagine solo dopo che il telefono ha mostrato la precedente (quindi su una rete lenta scende il ritmo, non si accumula ritardo). Un tocco sull'immagine porta lì il puntatore. |
 | Trackpad e tastiera | Un dito muove il puntatore, un tocco è un clic, due dita scorrono; la tastiera del telefono scrive sul computer, con Invio, frecce, Esc, F1–F12, volume e la vista d'insieme. |
 | Notifiche | Solo con la versione completa: con il permesso di accesso alle notifiche, quelle del telefono compaiono sulla scrivania. |
 | Batteria | Il livello e se è in carica, nella finestra e in `connect`. |
 | Appunti | Quello che si copia su uno si incolla sull'altro (testo). |
+| Link verso il telefono | «Invia appunti» nella finestra: manda il testo copiato; se è un indirizzo web, sul telefono arriva una notifica che lo apre con un tocco. |
 | Squillo | «Squilla» nella finestra, o `connect ring`: il telefono suona anche in silenzioso. |
 
 ## La shell
@@ -132,6 +134,7 @@ Messaggi:
 | NOTIFY | `0x40` | `{app, title, text}` |
 | BATTERY | `0x41` | `{level, charging}` |
 | CLIP | `0x42` | testo degli appunti (in entrambe le direzioni) |
+| OPEN | `0x43` | un indirizzo web condiviso sul telefono: il computer lo apre nel browser (arriva prima anche come CLIP) |
 | PING · PONG | `0x50` · `0x51` | il computer chiude una sessione muta da 45 s |
 | RING | `0x52` | fa squillare il telefono |
 

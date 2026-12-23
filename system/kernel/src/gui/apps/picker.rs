@@ -114,11 +114,14 @@ impl Picker {
         c.shadow(s, 18, 16, 90);
         ui::panel(c, s, 18);
         ui::icon_button(c, Self::back(s), "g-back", self.hover == Some(Self::back(s)));
-        let title = match self.dir.name() {
-            "" => format!("{}:", self.dir.volume),
-            n => String::from(n),
+        let title = match PLACES.iter().find(|(_, p)| fs::abs(p).is_ok_and(|p| p == self.dir)) {
+            Some((n, _)) => justlang::tr(n).into_owned(),
+            None => match self.dir.name() {
+                "" => format!("{}:", self.dir.volume),
+                n => String::from(n),
+            },
         };
-        text::draw(c, Font::Strong, s.x + 56, s.y + 18, &text::fit(Font::Strong, &title, s.w - 80), ui::text());
+        justlang::raw(|| text::draw(c, Font::Strong, s.x + 56, s.y + 18, &text::fit(Font::Strong, &title, s.w - 80), ui::text()));
         for (i, (name, path)) in PLACES.iter().enumerate() {
             let r = Self::place(s, i);
             if fs::abs(path).is_ok_and(|p| p == self.dir) {
@@ -148,7 +151,8 @@ impl Picker {
             }
             res::draw_icon(c, super::files::icon_for(name, *dir), 20, r.x + 6, r.y + 4);
             let color = if *dir || !self.saving { ui::text() } else { ui::text_faint() };
-            text::draw(c, Font::Body, r.x + 34, r.y + 5, &text::fit(Font::Body, name, r.w - 44), color);
+            let shown = super::files::shown_name(&format!("{}", self.dir), name, *dir);
+            justlang::raw(|| text::draw(c, Font::Body, r.x + 34, r.y + 5, &text::fit(Font::Body, &shown, r.w - 44), color));
         }
         c.set_clip(saved);
         let [cancel, ok] = Self::buttons(s);

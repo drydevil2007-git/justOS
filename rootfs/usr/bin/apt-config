@@ -1,0 +1,66 @@
+#!/bin/sh
+# justOS has no apt: its own installer reads the archives (see
+# docs/compat.md, "Pacchetti Debian"). The scripts of packages made outside
+# Debian (Google Chrome, Microsoft Edge, Visual Studio Code, Brave) ask
+# apt-config where apt keeps its keys and sources, to add their own
+# repository; with no apt-config they stopped ("command not found", 127)
+# and their package was not installed. This one answers with apt's
+# default places, as Debian's does.
+#
+#   apt-config shell VAR Key[/d|/f] ...   VAR='value' lines for the shell
+#   apt-config dump                       every key
+value() {
+    case "$1" in
+        Dir) echo / ;;
+        Dir::Etc) echo etc/apt/ ;;
+        Dir::Etc::main) echo apt.conf ;;
+        Dir::Etc::parts) echo apt.conf.d ;;
+        Dir::Etc::sourcelist) echo sources.list ;;
+        Dir::Etc::sourceparts) echo sources.list.d ;;
+        Dir::Etc::trusted) echo trusted.gpg ;;
+        Dir::Etc::trustedparts) echo trusted.gpg.d ;;
+        Dir::Etc::preferencesparts) echo preferences.d ;;
+        Dir::State) echo var/lib/apt/ ;;
+        Dir::State::lists) echo lists/ ;;
+        Dir::Cache) echo var/cache/apt/ ;;
+        Dir::Cache::archives) echo archives/ ;;
+        APT::Architecture) echo amd64 ;;
+        *) return 1 ;;
+    esac
+}
+# Key/d: a directory, the whole path with "/" at the end; Key/f: a file,
+# the whole path. The path builds on the keys above it (Dir::Etc on Dir).
+full() {
+    key=$1 path=$(value "$1") || return 1
+    case "$path" in /*) echo "$path"; return ;; esac
+    parent=${key%::*}
+    [ "$parent" = "$key" ] && { echo "$path"; return; }
+    base=$(full "$parent") || base=/
+    case "$base" in */) ;; *) base=$base/ ;; esac
+    echo "$base$path"
+}
+case "$1" in
+    shell)
+        shift
+        while [ $# -ge 2 ]; do
+            var=$1 spec=$2
+            shift 2
+            key=${spec%/*}
+            case "$spec" in
+                */d) v=$(full "$key") || continue; case "$v" in */) ;; *) v=$v/ ;; esac ;;
+                */f) v=$(full "$key") || continue ;;
+                *) v=$(value "$spec") || continue ;;
+            esac
+            echo "$var='$v'"
+        done
+        ;;
+    dump)
+        for k in Dir Dir::Etc Dir::Etc::main Dir::Etc::parts Dir::Etc::sourcelist Dir::Etc::sourceparts \
+            Dir::Etc::trusted Dir::Etc::trustedparts Dir::Etc::preferencesparts Dir::State Dir::State::lists \
+            Dir::Cache Dir::Cache::archives APT::Architecture; do
+            echo "$k \"$(value "$k")\";"
+        done
+        ;;
+    -v | --version) echo "apt 3.0 (justOS)" ;;
+    *) echo "usage: apt-config shell VAR Key[/d|/f] ... | dump" >&2; exit 100 ;;
+esac

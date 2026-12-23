@@ -11,4 +11,4 @@ dependencies = [
 
 [[package]]
 name = "justtls"
-version = "0.18.0"
+version = "0.18.1"

@@ -1,0 +1,17 @@
+diff -ru a/server/mapping.c b/server/mapping.c
+--- a/server/mapping.c	2026-12-20 09:30:21.101411227 +0000
++++ b/server/mapping.c	2026-12-20 09:30:21.122233044 +0000
+@@ -871,6 +871,13 @@
+         mapping->image.entry_point     = nt.opt.hdr64.AddressOfEntryPoint;
+         mapping->image.map_size        = ROUND_SIZE( nt.opt.hdr64.SizeOfImage );
+         mapping->image.stack_size      = nt.opt.hdr64.SizeOfStackReserve;
++        /* Window procedures called back from win32u run on the thread's own
++         * stack, and each callback level takes far more of it under Wine than
++         * on Windows: a few nested ones (Adobe Acrobat's start window, a rich
++         * edit control in a dialog) use up the 1 MiB most programs ask for.
++         * The main thread and threads created without a size get at least
++         * 8 MiB; address space is plentiful and pages are backed when touched. */
++        if (mapping->image.stack_size < 0x800000) mapping->image.stack_size = 0x800000;
+         mapping->image.stack_commit    = nt.opt.hdr64.SizeOfStackCommit;
+         mapping->image.subsystem       = nt.opt.hdr64.Subsystem;
+         mapping->image.subsystem_minor = nt.opt.hdr64.MinorSubsystemVersion;

@@ -47,6 +47,7 @@ const COMMON_MODES: &[(u32, u32)] = &[
     (2560, 1440),
     (2560, 1600),
     (3840, 2160),
+    (5120, 2880),
 ];
 
 /// The sidebar's width.
@@ -191,7 +192,7 @@ fn take_requested() -> Option<Section> {
 }
 
 /// The keyboard layouts.
-const LAYOUTS: [(Layout, &str); 2] = [(Layout::It, "Italiano"), (Layout::Us, "English (US)")];
+const LAYOUTS: [(Layout, &str); 3] = [(Layout::It, "Italiano"), (Layout::Us, "English (US)"), (Layout::De, "Deutsch")];
 
 // The labels of the rows a note can appear under.
 const L_NAME: &str = "Il tuo nome";
@@ -224,6 +225,7 @@ const L_MIRROR: &str = "Duplica";
 const MON_H: i32 = 96;
 const L_SCALE: &str = "Dimensione interfaccia";
 const L_LAYOUT: &str = "Disposizione dei tasti";
+const L_LANG: &str = "Lingua";
 const L_PASSWORD: &str = "Password";
 
 /// The sections, in the order of the sidebar.
@@ -372,6 +374,8 @@ enum Ctl {
     Fluidity,
     /// The keyboard layout.
     Layout,
+    /// The language of the interface.
+    Language,
     /// The password field and its button.
     Password,
     /// When the screen locks by itself.
@@ -733,21 +737,33 @@ fn mode_grid(inner: i32) -> (i32, i32) {
 }
 
 /// The pictures of the monitors in a control at `r`, left to right as they
-/// stand: each one's output and place. Same-sized monitors, in their shape,
-/// as big as fits.
+/// stand: each one's output and place. In their shapes and to scale with
+/// each other, tops in a line, as big as fits.
 fn monitor_tiles(r: Rect) -> Vec<(u32, Rect)> {
     let order = crate::dev::display::order();
     let (mw, mh) = crate::dev::display::monitor_size().unwrap_or((16, 10));
+    let shown = crate::dev::display::monitors();
+    let size = |o: u32| shown.iter().find(|m| m.output == o).map_or((mw as i32, mh as i32), |m| (m.w, m.h));
+    let sizes: Vec<(i32, i32)> = order.iter().map(|&o| size(o)).collect();
     let n = order.len().max(1) as i32;
     let gap = 16;
-    let (mut tw, mut th) = (MON_H * mw as i32 / (mh as i32).max(1), MON_H);
-    let room = (r.w - (n - 1) * gap) / n;
-    if tw > room {
-        th = th * room / tw.max(1);
-        tw = room;
-    }
-    let x0 = r.x + (r.w - n * tw - (n - 1) * gap) / 2;
-    order.iter().enumerate().map(|(i, &o)| (o, Rect::new(x0 + i as i32 * (tw + gap), r.y, tw, th))).collect()
+    let tall = sizes.iter().map(|s| s.1).max().unwrap_or(1).max(1);
+    let wide: i32 = sizes.iter().map(|s| s.0).sum::<i32>().max(1);
+    // Pixels of the tiles per 1000 of the monitors': the tallest MON_H
+    // high, less if they do not fit across.
+    let k = (MON_H * 1000 / tall).min(((r.w - (n - 1) * gap).max(n) * 1000 / wide).max(1));
+    let tw: Vec<(i32, i32)> = sizes.iter().map(|s| ((s.0 * k / 1000).max(8), (s.1 * k / 1000).max(6))).collect();
+    let total: i32 = tw.iter().map(|t| t.0).sum::<i32>() + (n - 1) * gap;
+    let mut x = r.x + (r.w - total) / 2;
+    order
+        .iter()
+        .zip(tw)
+        .map(|(&o, (w, h))| {
+            let t = (o, Rect::new(x, r.y, w, h));
+            x += w + gap;
+            t
+        })
+        .collect()
 }
 
 /// A text field with its button at the right.
@@ -953,6 +969,7 @@ impl Prefs {
         match s {
             Section::General => vec![
                 card(vec![
+                    row(L_LANG, "Menu, finestre e app di justOS", Ctl::Language),
                     row(L_NAME, "Come ti saluta justOS", Ctl::Name),
                     row(L_DEVICE, &format!("In rete: {}", crate::host::hostname()), Ctl::Device),
                 ]),
@@ -974,7 +991,13 @@ impl Prefs {
                     let (w, h) = crate::dev::display::monitor_size().unwrap_or((0, 0));
                     row(L_MODES, "Scelta dal firmware: nessun driver video la può cambiare.", Ctl::Info(format!("{w} × {h}")))
                 } else {
-                    row(L_MODES, &crate::dev::display::controller().unwrap_or_default(), Ctl::Modes)
+                    let side = crate::dev::display::monitors().len() > 1;
+                    let what = if side {
+                        String::from("Del monitor principale: gli altri usano la loro")
+                    } else {
+                        crate::dev::display::controller().unwrap_or_default()
+                    };
+                    row(L_MODES, &what, Ctl::Modes)
                 };
                 let scale = if sizes().len() > 2 {
                     row(L_SCALE, "Testo e finestre più grandi", Ctl::Scale)
@@ -1078,7 +1101,7 @@ impl Prefs {
                     .map(|i| {
                         let k = &super::defaults::KINDS[i];
                         let sub = if k.key == "web" && !super::firefox_installed() {
-                            "Firefox si installa dal Negozio"
+                            "Per riavere Firefox: deb get firefox-esr nel Terminale"
                         } else {
                             "Si aprono con un doppio clic in File"
                         };
@@ -1280,6 +1303,8 @@ impl Prefs {
                 (v.iter().map(|&c| size_label(c)).collect(), v.iter().position(|&c| c == s.scale).unwrap_or(0))
             }
             Ctl::Layout => (LAYOUTS.iter().map(|(_, l)| *l).collect(), LAYOUTS.iter().position(|(k, _)| *k == s.layout).unwrap_or(0)),
+            // Each language by its own name.
+            Ctl::Language => (justlang::Lang::ALL.iter().map(|l| l.name()).collect(), justlang::Lang::ALL.iter().position(|l| *l == s.language).unwrap_or(0)),
             Ctl::LockAfter => {
                 (LOCK_AFTER.iter().map(|(_, l)| *l).collect(), LOCK_AFTER.iter().position(|(m, _)| *m == s.lock_after).unwrap_or(2))
             }
@@ -1334,7 +1359,7 @@ impl Prefs {
             }
             Ctl::Volume => (inner.min(300), 26),
             Ctl::Accent => (ACCENTS.len() as i32 * (DOT + DOT_GAP) - DOT_GAP, DOT + 8),
-            Ctl::Scale | Ctl::Layout | Ctl::LockAfter | Ctl::Fluidity | Ctl::Theme | Ctl::Bar | Ctl::Lens | Ctl::OpenKind(_) => (segmented_w(&Self::choices(ctl).0).min(inner), 36),
+            Ctl::Scale | Ctl::Layout | Ctl::Language | Ctl::LockAfter | Ctl::Fluidity | Ctl::Theme | Ctl::Bar | Ctl::Lens | Ctl::OpenKind(_) => (segmented_w(&Self::choices(ctl).0).min(inner), 36),
             Ctl::Go(..) => (CHEVRON, CHEVRON),
             Ctl::WifiState => {
                 let connected = self.wifi.as_ref().is_some_and(|s| s.state != justwifi::sta::State::Idle);
@@ -1467,7 +1492,7 @@ impl Prefs {
             Ctl::Monitors => monitor_tiles(r).iter().map(|t| t.1).collect(),
             Ctl::Volume => vec![volume_bar(r).grow(8)],
             Ctl::Accent => (0..ACCENTS.len() as i32).map(|i| Rect::new(r.x + i * (DOT + DOT_GAP), r.y + (r.h - DOT) / 2, DOT, DOT)).collect(),
-            Ctl::Scale | Ctl::Layout | Ctl::LockAfter | Ctl::Fluidity | Ctl::Theme | Ctl::Bar | Ctl::Lens | Ctl::OpenKind(_) => ui::segments(r, Self::choices(&p.row.ctl).0.len()),
+            Ctl::Scale | Ctl::Layout | Ctl::Language | Ctl::LockAfter | Ctl::Fluidity | Ctl::Theme | Ctl::Bar | Ctl::Lens | Ctl::OpenKind(_) => ui::segments(r, Self::choices(&p.row.ctl).0.len()),
             Ctl::Wallpapers => {
                 let (sh, _) = text::metrics(Font::Small);
                 let (cols, tw, th) = thumb_grid(r.w);
@@ -1758,7 +1783,7 @@ impl Prefs {
                 ui::kit().icon(c, icon, 18, r.x, r.y + (r.h - 18) / 2, ui::text_dim());
                 ui::slider(c, volume_bar(r), v * 10);
             }
-            Ctl::Scale | Ctl::Layout | Ctl::LockAfter | Ctl::Fluidity | Ctl::Theme | Ctl::Bar | Ctl::Lens | Ctl::OpenKind(_) => {
+            Ctl::Scale | Ctl::Layout | Ctl::Language | Ctl::LockAfter | Ctl::Fluidity | Ctl::Theme | Ctl::Bar | Ctl::Lens | Ctl::OpenKind(_) => {
                 let (labels, sel) = Self::choices(&p.row.ctl);
                 ui::segmented(c, r, &labels, sel);
             }
@@ -2093,6 +2118,12 @@ impl Prefs {
             // The desktop sees the change at its next tick.
             Ctl::Fluidity => {
                 let _ = crate::gui::set_fluidity(crate::gui::pace::CHOICES[k.min(crate::gui::pace::CHOICES.len() - 1)]);
+            }
+            // Every window is drawn again in the new language.
+            Ctl::Language => {
+                settings::update(|s| s.language = justlang::Lang::ALL[k.min(justlang::Lang::ALL.len() - 1)]);
+                self.note = (L_LANG, "Lingua cambiata");
+                return Action::Wallpaper;
             }
             Ctl::Layout => {
                 settings::update(|s| s.layout = LAYOUTS[k].0);

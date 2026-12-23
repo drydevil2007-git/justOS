@@ -228,6 +228,9 @@ impl Manager {
                 dev::set_problem(d.info.id, Some(String::from("no driver available")));
                 continue;
             }
+            if d.info.bus == justdk::BUS_PCI && dev::pci::power_up(d.info.location) {
+                crate::info!("drivers", "{} ({}) was asleep: woken", d.description(), d.location());
+            }
             let mut last_error = None;
             for (_, pkg) in candidates {
                 let idx = match self.load(&pkg) {
@@ -239,8 +242,10 @@ impl Manager {
                     }
                 };
                 // SAFETY: probe of a loaded module, with a valid device.
+                // Above zero is a success too: network drivers return the
+                // number of what they registered.
                 let status = unsafe { (self.loaded[idx].info.probe)(&d.info) };
-                if status == OK {
+                if status >= OK {
                     let l = &mut self.loaded[idx];
                     l.devices.push(d.info.id);
                     l.used = true;
@@ -250,6 +255,7 @@ impl Manager {
                     last_error = None;
                     break;
                 } else if status != E_NODEV {
+                    quiet(&d.info);
                     let e = alloc::format!("{} could not start the device: {}", self.loaded[idx].name, justdk::status_name(status));
                     crate::warn!("drivers", "{e} ({})", d.location());
                     last_error = Some(e);
@@ -283,12 +289,12 @@ impl Manager {
         let i = self.loaded_index(name).expect("still loaded");
         let l = self.loaded.remove(i);
         for &d in &l.devices {
-            // SAFETY: the module's own remove callback for a device it owns.
-            unsafe { remove(d) };
             dev::pm::forget(d);
             dev::irq::detach(d, None);
             let _ = dev::block::unregister_device(d);
-            dev::net::remove_device(d);
+            detach_services(d);
+            // SAFETY: the module's own remove callback for a device it owns.
+            unsafe { remove(d) };
             dev::set_driver(d, None);
         }
         l.image.unload();
@@ -307,13 +313,7 @@ impl Manager {
         dev::pm::forget(id);
         dev::irq::detach(id, None);
         dev::block::device_gone(id);
-        dev::net::remove_device(id);
-        dev::wifi::remove_device(id);
-        dev::audio::remove_device(id);
-        dev::capture::remove_device(id);
-        dev::camera::remove_device(id);
-        dev::display::remove_device(id);
-        crate::bt::remove_device(id);
+        detach_services(id);
         if let Some(i) = self.loaded.iter().position(|l| l.devices.contains(&id)) {
             let l = &mut self.loaded[i];
             l.devices.retain(|&x| x != id);
@@ -327,6 +327,39 @@ impl Manager {
             crate::debug!("drivers", "{} ({}) removed", d.description(), d.location());
         }
         released
+    }
+}
+
+/// Takes the services a driver registered for device `id` away from the
+/// kernel (network, Wi-Fi, audio, capture, camera, screen, Bluetooth), so
+/// that nothing calls into the module once it is gone. Both ways a driver
+/// lets go of a device, [`Manager::unload`] and [`Manager::remove_device`],
+/// use it, so that a new kind of service cannot be added to one and missed
+/// by the other. Called with the driver manager held: does not block.
+fn detach_services(id: u32) {
+    dev::net::remove_device(id);
+    dev::wifi::remove_device(id);
+    dev::audio::remove_device(id);
+    dev::capture::remove_device(id);
+    dev::camera::remove_device(id);
+    dev::display::remove_device(id);
+    crate::bt::remove_device(id);
+}
+
+/// After a probe that failed half-way: nothing the driver left behind may
+/// call into its module, which is unloaded, and a network card stops writing
+/// into memory that was freed. (Not other cards: a screen may still be
+/// shown from memory.)
+fn quiet(info: &justdk::DeviceInfo) {
+    const NETWORK: u8 = 0x02;
+    const COMMAND: u16 = 0x04;
+    const BUS_MASTER: u32 = 1 << 2;
+    dev::pm::forget(info.id);
+    dev::irq::detach(info.id, None);
+    detach_services(info.id);
+    if info.bus == justdk::BUS_PCI && info.class == NETWORK {
+        let c = dev::pci::read(info.location, COMMAND, 2);
+        dev::pci::write(info.location, COMMAND, 2, c & !BUS_MASTER);
     }
 }
 

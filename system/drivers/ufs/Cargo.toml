@@ -1,0 +1,19 @@
+[package]
+name = "ufs"
+description = "justOS driver: UFS flash storage"
+version = "1.0.0"
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "ufs"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+justdrv.workspace = true
+
+[lints]
+workspace = true

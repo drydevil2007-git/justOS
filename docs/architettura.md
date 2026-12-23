@@ -47,7 +47,7 @@ per UEFI (`tools/justtool/src/iso.rs`):
 | poi | stadio 2, kernel |
 | poi | immagine FAT dell'avvio UEFI: `BOOTX64.EFI`, `KERNEL.BIN`, `BOOTPACK.IMG`, `SYSTEM.IMG` |
 
-`SYSTEM.IMG` è il volume "System" (96 MiB, `make LIVE_SIZE=…`). Il loader
+`SYSTEM.IMG` è il volume "System" (192 MiB, `make LIVE_SIZE=…`). Il loader
 BIOS legge il pacchetto di avvio e il volume di sistema direttamente dai
 settori dell'immagine FAT, dove i file sono contigui e allineati a 2048
 byte. Entrambi i loader caricano il volume di sistema in memoria e lo
@@ -164,7 +164,8 @@ bus (SATA, NVMe, USB, virtio…) e cosa contiene, letto dalla tabella delle
 partizioni (MBR o GPT, i tipi e i GUID) e dai primi settori di ogni
 partizione: "contiene Windows (NTFS)", "contiene Windows (cifrato con
 BitLocker)", "contiene justOS", "contiene Linux", "è vuoto"… I dischi troppo piccoli, protetti da scrittura o con
-settori diversi da 512 byte compaiono ma non si possono scegliere.
+settori diversi da 512 e 4096 byte compaiono ma non si possono scegliere;
+quelli da 4096 si possono scegliere solo se justOS è partito da UEFI.
 
 **La conferma.** Ogni disco ha un codice di 6 cifre esadecimali, dallo
 SHA-256 di nome, modello, dimensione e primi due settori. L'interfaccia mostra
@@ -177,8 +178,8 @@ stesso nome, partizioni nuove) non si scrive niente.
 
 **Cosa viene scritto**, con la stessa disposizione di `justtool image`:
 
-1. si smontano i volumi del disco, si azzerano il primo MiB e gli ultimi 34
-   settori (la GPT di riserva: un firmware UEFI non deve più vederla);
+1. si smontano i volumi del disco, si azzerano il primo MiB e gli ultimi
+   20 KiB (la GPT di riserva: un firmware UEFI non deve più vederla);
 2. si formatta il volume JustFS "System" fino alla fine del disco (al più
    2 TiB, il limite dell'MBR);
 3. si copiano i file del sistema in esecuzione, uno per uno (non i blocchi:
@@ -202,15 +203,25 @@ firmato da Microsoft, e accanto `GRUBX64.EFI` (il loader firmato da justOS)
 e `MMX64.EFI`; il certificato da registrare è in `\JUSTOS\JUSTOS.CER`.
 L'installatore copia questi file come li trova.
 
-**Limiti.** Settori da 512 byte (i dischi da 4K nativi non si possono
-scegliere); su dischi oltre i 2 TiB se ne usano 2; con Secure Boot attivo
-serve la chiave di justOS registrata con MokManager; non si installa
-accanto a un altro sistema: il disco scelto è cancellato tutto.
+**Dischi con settori da 4096 byte** (4K nativi, UFS). La disposizione in byte
+è la stessa. La tabella delle partizioni e la FAT contano nei settori del
+disco, perché le legge il firmware (cluster da un settore); le strutture di
+justOS (tabella di avvio nell'MBR, `BOOT.CTL`, slot) contano sempre in unità
+da 512 byte (`Disk::read_units` e `write_units`: un settore scritto in parte
+si rilegge prima). Il BIOS non sa avviare questi dischi: ci si installa, e si
+parte, solo da UEFI; lo stadio 2 c'è lo stesso, per installare da lì su un
+altro disco. Provato solo in QEMU (NVMe e SCSI; su UFS solo l'installazione,
+non l'avvio), mai su un disco vero.
+
+**Limiti.** Su dischi con settori da 512 byte oltre i 2 TiB se ne usano 2 (16
+con settori da 4096); con Secure Boot attivo serve la chiave di justOS registrata con MokManager.
 
 `make test-install` installa da un disco IDE, da una chiavetta USB e dal CD
 su file che fanno da dischi (con un finto Windows su MBR e su GPT; SATA,
 NVMe, virtio), con BIOS e con UEFI, e poi avvia da solo ogni disco
-installato.
+installato. Un disco NVMe da 4096 byte per settore è installato, avviato,
+aggiornato e usato per installare su un altro disco; anche accanto a un
+finto Windows. `STAGES="8"` esegue solo una parte.
 
 ## Memoria
 
@@ -239,17 +250,37 @@ La metà bassa appartiene al programma in esecuzione.
 | scheduler | `task.rs` | thread del kernel su tutti i processori, round-robin preemptivo (10 ms), code di attesa, sleep |
 | sincronizzazione | `sync.rs` | `IrqLock` (spinlock con interruzioni spente), `Mutex` (cede il processore mentre aspetta) |
 | console | `console/` | terminale con sequenze ANSI su framebuffer, VGA testo e porta seriale; giornale di sistema; con la grafica attiva è una griglia mostrata dalla finestra Terminale |
+| giornale su disco | `syslog.rs` | copia il giornale in `sys:/system/log` e tiene quello dell'ultima sessione (vedi sotto) |
 | grafica | `gui/` | splash d'avvio, configurazione guidata, scrivania con animazioni, app di sistema, finestre dei programmi, schermata di errore ([gui.md](gui.md)); il disegno è nella libreria `justgfx` |
 | Linux | `linux/` | caricatore ELF (statico o con `ld.so`) e chiamate di sistema Linux ([compat.md](compat.md)) |
-| dispositivi | `dev/` | registro dei dispositivi, PCI, piattaforma (8042), IRQ condivisi, dischi e partizioni (MBR, GPT), tastiera, interfacce di rete, uscite audio (conversione, volume, WAV), controller video (risoluzioni) |
+| dispositivi | `dev/` | registro dei dispositivi, PCI, piattaforma (8042), IRQ condivisi, dischi e partizioni (`libs/justpart`: MBR con le partizioni logiche, GPT con i controlli e la copia di riserva), tastiera, interfacce di rete, uscite audio (conversione, volume, WAV), controller video (risoluzioni) |
 | driver | `driver/` | gestore dei driver, caricatore ELF dei moduli, tabella `KernelApi` |
 | file | `fs/` | volumi, percorsi `volume:/cartella/file`, montaggio automatico |
-| rete | `net.rs` | ARP, IPv4, ICMP, UDP, DHCP, DNS |
+| rete | `net/` | ARP, IPv4, ICMP, UDP, DHCP, DNS (il secondo server risponde quando il primo tace) |
+| musica | `player.rs`, `libs/justaudio` | MP3, FLAC e WAV decodificati in virgola fissa mentre suonano, con un paio di secondi di anticipo |
 | programmi | `user.rs` | processi, spazi di indirizzi, caricatore, chiamate di sistema (anche le finestre, `WIN_*`) |
 | negozio | `store.rs` | i pacchetti di `sys:/store`: elenco, installazione, rimozione |
 | ACPI | `acpi/` | tabelle, spegnimento (`_PTS`, S5), riavvio, pulsante di accensione; l'AML del firmware: GPE, embedded controller, batteria, alimentatore, coperchio, temperature |
 | sospensione | `sleep.rs`, `acpi/sleep.rs`, `dev/pm.rs` | sospensione in RAM (S3) e a corrente accesa (s2idle): dispositivi, processori, firmware e risveglio |
 | shell | `shell.rs` | l'interfaccia a riga di comando |
+
+### Il giornale dopo un blocco
+
+Il giornale vive in memoria (64 KiB). Quando il sistema è su un disco, un
+thread aggiunge ogni due secondi le righe nuove a `sys:/system/log/current.log`
+(1 MiB al massimo). All'avvio quello della sessione prima diventa
+`previous.log`. Il file `running` c'è solo mentre il sistema è acceso: se
+all'avvio c'è ancora, la sessione prima non è finita spegnendo (è mancata la
+corrente, il sistema si è bloccato), il suo giornale resta anche in
+`crash.log` e una notifica lo dice.
+
+Un panico del kernel non scrive sul disco: potrebbe avere in mano strutture
+rovinate. Mette il suo messaggio nel giornale e lascia al resto del sistema
+fino a tre secondi per salvarlo. Se succede a interruzioni spente (in un
+gestore di interruzione, con in mano lo scheduler) ci riescono solo gli altri
+processori, e non se si è fermato il primo, che tiene l'orologio e le
+interruzioni dei dischi: allora restano le righe fino a due secondi prima.
+Dal Terminale: `log previous` e `log crash`.
 
 ### ACPI e AML
 

@@ -1,0 +1,50 @@
+# PowerToys: its setup's logs, which are in UTF-16, then the program and
+# its settings.
+# download powertoys.exe gh:microsoft/PowerToys:PowerToysSetup-[0-9.]+-x64\.exe
+serial export WAYLAND_DISPLAY=
+serial export XDG_RUNTIME_DIR=
+serial export WINEDEBUG=-all
+serial cd sys:/usr/lib/wine
+serial ./wine64 wineboot --init
+wait 150
+serial export WAYLAND_DISPLAY=wayland-0
+serial export XDG_RUNTIME_DIR=/home/tmp
+# The console repeats the command: what is waited for is not written in it.
+serial export M=done
+serial export WINEDEBUG=err+all,fixme+msi,fixme+wintrust,fixme+appxdeploymentclient
+serial cd sys:/usr/bin
+serial ./sh -c "cd /usr/lib/wine && ./wine64 'Z:\home\powertoys.exe' /quiet /norestart /log 'Z:\home\powertoys.txt' 2>/home/powertoys.log; echo inst-powertoys=$?; for f in /home/powertoys*.txt; do echo log $f; tr -d '\000' < $f | cut -c1-300 | tail -n 25; done; echo wine-says; grep -a -v -E 'winediag|init_peb' /home/powertoys.log | sed 's/fixme/fxm/' | cut -c1-240 | tail -n 60; echo $M-powertoys"
+until 1500 done-powertoys
+wait 60
+shot installed
+# The setup ends before its last part does, which starts the program: again, saying
+# which libraries and classes its modules do not find.
+serial cd sys:/usr/lib/wine
+serial ./wine64 taskkill /f /im PowerToys.exe
+wait 15
+serial cd sys:/usr/bin
+serial ./sh -c "ls -d /home/.wine/drive_c/Program*Files/PowerToys/PowerToys.*exe /home/.wine/drive_c/Program*Files/PowerToys/*FindMyMouse*"
+wait 3
+serial cd sys:/usr/lib/wine
+serial ./wine64 reg add "HKCU\Software\Wine\Debug" /v RelayFromInclude /d "CoreMessagingXP.dll" /f
+serial ./wine64 reg add "HKCU\Software\Wine\Debug" /v RelayInclude /d "user32.*;combase.*;coremessaging.*;ntdll.NtRemoveIoCompletionEx;ntdll.NtCancelWaitCompletionPacket;ntdll.NtAssociateWaitCompletionPacket;ntdll.NtCreateWaitCompletionPacket;ntdll.NtCreateIoCompletion;ntdll.NtAlpcDisconnectPort;ntdll.NtClose;ntdll.NtAlpcConnectPort;ntdll.NtSetIoCompletionEx;ntdll.NtAlpcQueryInformation;ntdll.NtAllocateReserveObject;ntdll.NtAlpcSendWaitReceivePort;ntdll.NtAlpcAcceptConnectPort;ntdll.NtAlpcCreatePort;kernelbase.GetHandleInformation;kernelbase.CloseHandle;kernelbase.DuplicateHandle;kernelbase.CreateEventW;kernelbase.CreateWaitableTimerExW;kernelbase.OpenThread;kernelbase.OpenProcessToken;kernelbase.OpenThreadToken;kernelbase.OpenProcess;kernelbase.GetTokenInformation;kernelbase.CreateThread;kernelbase.LoadLibraryExW;kernelbase.RaiseException;kernelbase.RaiseFailFastException;kernelbase.SetThreadpoolWait;kernelbase.RegQueryValueExW;kernel32.RaiseFailFastException" /f
+wait 20
+serial cd sys:/usr/bin
+serial export WINEDEBUG=err+all,fixme+all,warn+module,trace+alpc,warn+alpc,warn+dcomp,PowerToys.Settings.exe:+relay
+serial ./sh -c "cd /usr/lib/wine && ./wine64 'C:\Program Files\PowerToys\PowerToys.exe' --open-settings 2>/home/ptrun.log; echo ptrun-ended=$?" &
+wait 120
+shot powertoys
+serial ./sh -c "echo missing; grep -a -E 'import_dll|not found|Failed to find library|unimplemented|could not load|entry point' /home/ptrun.log | sed 's/^[0-9a-f]*://; s/fixme/fxm/' | cut -c1-260 | sort | uniq -c | sort -rn | head -n 120"
+wait 10
+# A library that is there and does not load: what came just before.
+serial ./sh -c "echo unloaded; grep -a -E 'initialization failed|init_failed|Attempt to load library|failed to load|err:' /home/ptrun.log | sed 's/^[0-9a-f]*://; s/fixme/fxm/' | cut -c1-240 | sort | uniq -c | sort -rn | head -n 60"
+wait 5
+# What the library that gives up called before that, on its thread.
+serial ./sh -c "echo calls; t=$(grep -a -m1 'Call .*RaiseFailFastException' /home/ptrun.log | cut -c1-5); grep -a -n $t /home/ptrun.log | grep -a -m1 -B 260 'Call .*RaiseFailFastException' | sed 's/fixme/fxm/' | cut -c1-200"
+wait 40
+serial ./sh -c "echo rest; grep -a -v -E 'winediag|init_peb|warn:module|AlpcGetHeaderSize|AlpcGetMessageAttribute|AlpcInitializeMess|GetCurrentProcessorNumberEx|ThreadIsIoPending|PROCESSOR_PERFORMANCE|EtwEventSetInformation|Windows.Data.Json|CreateFile2 Ign|:(Call|Ret) ' /home/ptrun.log | sed 's/fixme/fxm/' | cut -c1-240 | tail -n 300"
+wait 30
+serial ./sh -c "echo logs; find /usr/lib/wine /home /root -path '*PowerToys*' -name 'runner-log*' -exec tail -n 40 {} \; 2>/dev/null | cut -c1-240"
+wait 5
+serial shutdown
+wait 30

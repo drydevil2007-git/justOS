@@ -10,7 +10,7 @@
 //! file on the volume, but `stat`, `access` and `unlink` know it.
 
 use super::fd::{self, Desc, Kind, O_NONBLOCK, O_RDWR};
-use super::{err, linux_path, user_bytes};
+use super::{err, linux_path, user_bytes, user_bytes_mut};
 use crate::sync::IrqLock;
 use crate::task::{self, WaitQueue};
 use alloc::collections::{BTreeMap, VecDeque};
@@ -140,11 +140,11 @@ fn write_name(addr: u64, lenp: u64, name: Option<&Name>) -> i64 {
         }
     }
     let k = cap.min(sa.len());
-    match user_bytes(addr, k as u64) {
+    match user_bytes_mut(addr, k as u64) {
         Ok(b) => b.copy_from_slice(&sa[..k]),
         Err(e) => return e,
     }
-    if let Ok(b) = user_bytes(lenp, 4) {
+    if let Ok(b) = user_bytes_mut(lenp, 4) {
         b.copy_from_slice(&(sa.len() as u32).to_le_bytes());
     }
     0
@@ -485,7 +485,7 @@ pub fn socketpair(ty: u64, out: u64) -> i64 {
         fd::sys_close(fa as i32);
         return fb;
     }
-    match user_bytes(out, 8) {
+    match user_bytes_mut(out, 8) {
         Ok(o) => {
             o[0..4].copy_from_slice(&(fa as i32).to_le_bytes());
             o[4..8].copy_from_slice(&(fb as i32).to_le_bytes());
@@ -1025,16 +1025,17 @@ fn control_fds(ptr: u64, len: u64) -> Result<Vec<Arc<Desc>>, i64> {
         return Ok(fds);
     }
     let c = user_bytes(ptr, len.min(64 * 1024))?.to_vec();
-    let mut off = 0;
-    while off + 16 <= c.len() {
-        let clen = u64::from_le_bytes(c[off..off + 8].try_into().unwrap()) as usize;
+    let mut off = 0usize;
+    while off.checked_add(16).is_some_and(|e| e <= c.len()) {
+        let clen = usize::try_from(u64::from_le_bytes(c[off..off + 8].try_into().unwrap())).map_err(|_| -err::EINVAL)?;
         let level = u32::from_le_bytes(c[off + 8..off + 12].try_into().unwrap());
         let kind = u32::from_le_bytes(c[off + 12..off + 16].try_into().unwrap());
-        if clen < 16 || off + clen > c.len() {
+        let Some(end) = off.checked_add(clen) else { return Err(-err::EINVAL) };
+        if clen < 16 || end > c.len() {
             return Err(-err::EINVAL);
         }
         if level == SOL_SOCKET && kind == SCM_RIGHTS {
-            for f in c[off + 16..off + clen].as_chunks::<4>().0 {
+            for f in c[off + 16..end].as_chunks::<4>().0 {
                 fds.push(fd::get(i32::from_le_bytes(*f)).ok_or(-err::EBADF)?);
             }
             if fds.len() > MAX_FDS {
@@ -1042,7 +1043,11 @@ fn control_fds(ptr: u64, len: u64) -> Result<Vec<Arc<Desc>>, i64> {
             }
         }
         // SCM_CREDENTIALS and the rest: nothing to do.
-        off += (clen + 7) & !7;
+        let aligned = clen.checked_add(7).ok_or(-err::EINVAL)? & !7;
+        off = match off.checked_add(aligned) {
+            Some(next) => next,
+            None => break,
+        };
     }
     Ok(fds)
 }
@@ -1088,7 +1093,7 @@ pub fn recvmsg(s: &Unix, d: &Desc, msg: u64, cap: usize, flags: u64) -> Result<(
         // msg_namelen is at offset 8.
         if s.ty != Ty::Stream {
             write_name(name, msg + 8, g.from.as_ref());
-        } else if let Ok(b) = user_bytes(msg + 8, 4) {
+        } else if let Ok(b) = user_bytes_mut(msg + 8, 4) {
             b.copy_from_slice(&0u32.to_le_bytes());
         }
     }
@@ -1116,6 +1121,7 @@ pub fn recvmsg(s: &Unix, d: &Desc, msg: u64, cap: usize, flags: u64) -> Result<(
         }
     }
     // The descriptors that fit go in the control buffer; the others close.
+    let mut installed = Vec::new();
     if !g.fds.is_empty() {
         let left = if control != 0 { controllen.saturating_sub(c.len() as u64) } else { 0 };
         let room = if left >= 16 { ((left - 16) / 4) as usize } else { 0 };
@@ -1125,24 +1131,37 @@ pub fn recvmsg(s: &Unix, d: &Desc, msg: u64, cap: usize, flags: u64) -> Result<(
         }
         if k > 0 {
             let cloexec = flags & MSG_CMSG_CLOEXEC != 0;
-            c.extend_from_slice(&((16 + 4 * k) as u64).to_le_bytes());
-            c.extend_from_slice(&SOL_SOCKET.to_le_bytes());
-            c.extend_from_slice(&SCM_RIGHTS.to_le_bytes());
             for f in g.fds.iter().take(k) {
                 let n = fd::install(f.clone(), cloexec);
-                c.extend_from_slice(&(n as i32).to_le_bytes());
+                if n < 0 {
+                    mflags |= MSG_CTRUNC;
+                    break;
+                }
+                installed.push(n as i32);
+            }
+            if !installed.is_empty() {
+                c.extend_from_slice(&((16 + 4 * installed.len()) as u64).to_le_bytes());
+                c.extend_from_slice(&SOL_SOCKET.to_le_bytes());
+                c.extend_from_slice(&SCM_RIGHTS.to_le_bytes());
+                for &n in &installed {
+                    c.extend_from_slice(&n.to_le_bytes());
+                }
             }
         }
     }
     let mut used = 0u64;
     if !c.is_empty() {
-        if let Ok(b) = user_bytes(control, c.len() as u64) {
+        if let Ok(b) = user_bytes_mut(control, c.len() as u64) {
             b.copy_from_slice(&c);
+            used = ((c.len() as u64 + 7) & !7).min(controllen);
+        } else {
+            for fd_num in installed {
+                fd::sys_close(fd_num);
+            }
         }
-        used = ((c.len() as u64 + 7) & !7).min(controllen);
     }
     drop(g.fds);
-    if let Ok(b) = user_bytes(msg + 40, 12) {
+    if let Ok(b) = user_bytes_mut(msg + 40, 12) {
         b[0..8].copy_from_slice(&used.to_le_bytes());
         b[8..12].copy_from_slice(&mflags.to_le_bytes());
     }

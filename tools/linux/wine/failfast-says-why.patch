@@ -1,0 +1,49 @@
+RaiseFailFastException writes in the log what for (the code, its parameters)
+and where from: a program that ends this way says nothing else, and Windows'
+error reporting, where it would be read, is not here.
+
+diff --git a/dlls/kernelbase/debug.c b/dlls/kernelbase/debug.c
+--- a/dlls/kernelbase/debug.c
++++ b/dlls/kernelbase/debug.c
+@@ -416,7 +416,31 @@
+  */
+ void WINAPI DECLSPEC_HOTPATCH RaiseFailFastException( EXCEPTION_RECORD *record, CONTEXT *context, DWORD flags )
+ {
++    void *frames[24];
++    WCHAR name[MAX_PATH];
++    HMODULE module;
++    DWORD i, count;
++
+     FIXME( "(%p, %p, %ld) stub\n", record, context, flags );
++    if (record)
++    {
++        ERR( "code %#lx, flags %#lx, address %p\n", record->ExceptionCode, record->ExceptionFlags, record->ExceptionAddress );
++        for (i = 0; i < min( record->NumberParameters, EXCEPTION_MAXIMUM_PARAMETERS ); i++)
++            ERR( " parameter %lu: %#Ix\n", i, record->ExceptionInformation[i] );
++    }
++    /* where it was called from: the program's own report of it goes nowhere */
++    count = RtlCaptureStackBackTrace( 1, ARRAY_SIZE(frames), frames, NULL );
++    for (i = 0; i < count; i++)
++    {
++        if (!GetModuleHandleExW( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
++                                 frames[i], &module ))
++        {
++            ERR( " from %p\n", frames[i] );
++            continue;
++        }
++        if (!GetModuleFileNameW( module, name, ARRAY_SIZE(name) )) name[0] = 0;
++        ERR( " from %s+%#Ix\n", debugstr_w( name ), (char *)frames[i] - (char *)module );
++    }
+     TerminateProcess( GetCurrentProcess(), STATUS_FAIL_FAST_EXCEPTION );
+ }
+ 
+diff --git a/dlls/kernelbase/kernelbase.h b/dlls/kernelbase/kernelbase.h
+--- a/dlls/kernelbase/kernelbase.h
++++ b/dlls/kernelbase/kernelbase.h
+@@ -55,4 +55,6 @@
+ #define HeapReAlloc(heap, flags, ptr, size) RtlReAllocateHeap(heap, flags, ptr, size)
+ #define HeapFree(heap, flags, ptr) RtlFreeHeap(heap, flags, ptr)
+ 
++void WINAPI RaiseFailFastException( EXCEPTION_RECORD *record, CONTEXT *context, DWORD flags );
++
+ #endif /* __WINE_KERNELBASE_H */

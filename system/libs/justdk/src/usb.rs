@@ -300,6 +300,13 @@ pub type UsbReport = unsafe extern "C" fn(cb_ctx: *mut c_void, data: *const u8, 
 /// Keeps polling an interrupt IN endpoint, calling `report` with each
 /// packet (from the controller's thread), until `poll_stop`.
 pub type UsbPollStart = unsafe extern "C" fn(ctx: *mut c_void, endpoint: u8, report: UsbReport, cb_ctx: *mut c_void) -> Status;
+/// Fills the next isochronous OUT packet (one service interval): writes up
+/// to `capacity` bytes at `data` and returns how many (0: an empty packet).
+/// Called from the controller's interrupt path: it must not block.
+pub type UsbIsoFill = unsafe extern "C" fn(cb_ctx: *mut c_void, data: *mut u8, capacity: u32) -> u32;
+/// Starts streaming an isochronous OUT endpoint, asking `fill` for every
+/// packet, until `poll_stop`.
+pub type UsbIsoOutStart = unsafe extern "C" fn(ctx: *mut c_void, endpoint: u8, fill: UsbIsoFill, cb_ctx: *mut c_void) -> Status;
 pub type UsbEndpointOp = unsafe extern "C" fn(ctx: *mut c_void, endpoint: u8) -> Status;
 /// Switches the interface to alternate setting `alt`: the host controller
 /// sets up that setting's endpoints (isochronous ones too), then sends
@@ -335,6 +342,9 @@ pub struct UsbInterface {
     /// controller's interrupt path, until `poll_stop`. Same rules as
     /// `poll_start`'s callback.
     pub iso_start: UsbPollStart,
+    /// Starts streaming an isochronous OUT endpoint of the current
+    /// alternate setting (see [`UsbIsoOutStart`]); `poll_stop` stops it.
+    pub iso_out_start: UsbIsoOutStart,
 }
 
 // SAFETY: the host controller driver serialises access behind `ctx`.

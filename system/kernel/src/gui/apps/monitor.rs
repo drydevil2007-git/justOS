@@ -845,7 +845,7 @@ impl Monitor {
         let mut brand = [0u8; 48];
         let name = String::from(crate::arch::cpu::brand(&mut brand));
         let n = crate::arch::smp::count().max(1);
-        Self::draw_title(c, m, "CPU", &format!("{name} · {n} {}", if n == 1 { "processore" } else { "processori" }));
+        Self::draw_title(c, m, "CPU", &format!("{name} · {n} {}", justlang::tr(if n == 1 { "processore" } else { "processori" })));
         let g = Rect::new(m.x + 20, m.y + HEADER + 4, m.w - 40, 176);
         graph(c, g, &[(&widen(&self.cpu_hist), ui::GREEN)], 1000, "100%");
         // Every processor, small.

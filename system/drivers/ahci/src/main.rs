@@ -50,6 +50,11 @@ const CMD_FR: u32 = 1 << 14;
 const CMD_CR: u32 = 1 << 15;
 
 const SIG_ATA: u32 = 0x0000_0101;
+/// The disk's signature has not been received yet.
+const SIG_NONE: u32 = u32::MAX;
+
+/// PxTFD: the device is busy, or wants data.
+const TFD_BUSY: u32 = 0x88;
 
 const ATA_READ_DMA_EXT: u8 = 0x25;
 const ATA_WRITE_DMA_EXT: u8 = 0x35;
@@ -100,8 +105,18 @@ impl Port {
         self.write(P_CMD, self.read(P_CMD) | CMD_ST);
     }
 
-    /// Stops the port and gives it its command list and FIS area.
+    /// Sets the port up and starts it.
     fn setup(&self) -> bool {
+        let ok = self.receive();
+        if ok {
+            self.start();
+        }
+        ok
+    }
+
+    /// Stops the port, gives it its command list and FIS area and lets it
+    /// receive what the device sends: first of all its signature.
+    fn receive(&self) -> bool {
         if !self.stop() {
             return false;
         }
@@ -113,7 +128,7 @@ impl Port {
         self.write(P_SERR, u32::MAX);
         self.write(P_IS, u32::MAX);
         self.write(P_IE, 0);
-        self.start();
+        self.write(P_CMD, self.read(P_CMD) | CMD_FRE);
         true
     }
 
@@ -135,7 +150,7 @@ impl Port {
             return E_IO;
         }
         // A hard disk takes seconds to spin up.
-        if justdrv::wait_until(15_000, || self.read(P_TFD) & 0x88 == 0) {
+        if justdrv::wait_until(15_000, || self.read(P_TFD) & TFD_BUSY == 0) {
             OK
         } else {
             E_TIMEOUT
@@ -145,7 +160,7 @@ impl Port {
     /// Runs one ATA command on slot 0. `bytes` of data move through the
     /// bounce buffer; `write` is the direction.
     fn command(&self, cmd: u8, lba: u64, count: u32, bytes: usize, write: bool) -> Status {
-        if !justdrv::wait_until(1000, || self.read(P_TFD) & 0x88 == 0) {
+        if !justdrv::wait_until(1000, || self.read(P_TFD) & TFD_BUSY == 0) {
             return E_TIMEOUT;
         }
         let m = &self.mem;
@@ -310,14 +325,26 @@ unsafe extern "C" fn resume(ctx: *mut c_void) -> Status {
     result
 }
 
-fn setup_port(dev: u32, hba: Mmio, index: usize) -> Result<&'static Disk, Status> {
+/// The disk on a port, None if the device there is not a disk.
+fn setup_port(dev: u32, hba: Mmio, index: usize) -> Result<Option<&'static Disk>, Status> {
     let base = 0x100 + index * 0x80;
     let (Some(mem), Some(bounce)) = (Dma::new(4096), Dma::new(MAX_SECTORS as usize * 512)) else { return Err(E_NOMEM) };
     let port = Port { hba, base, mem, bounce };
-    if !port.setup() {
+    if !port.receive() {
         justdrv::warn!("port {index} does not stop");
         return Err(E_IO);
     }
+    // A disk the firmware never started sends its signature only now, and a
+    // hard disk takes seconds to spin up.
+    if !justdrv::wait_until(15_000, || port.read(P_TFD) & TFD_BUSY == 0) {
+        port.stop();
+        return Err(E_TIMEOUT);
+    }
+    if port.read(P_SIG) != SIG_ATA {
+        port.stop();
+        return Ok(None);
+    }
+    port.start();
 
     let st = port.command(ATA_IDENTIFY, 0, 0, 512, false);
     if st != OK {
@@ -346,7 +373,7 @@ fn setup_port(dev: u32, hba: Mmio, index: usize) -> Result<&'static Disk, Status
     if n < 0 {
         Err(n)
     } else {
-        Ok(disk)
+        Ok(Some(disk))
     }
 }
 
@@ -368,6 +395,19 @@ fn probe(dev: &DeviceInfo) -> Status {
     let ports = hba.read32(PI);
     let slots = (hba.read32(CAP) >> 8 & 0x1F) + 1;
     justdrv::debug!("{} ports implemented, {slots} command slots", ports.count_ones());
+    // Firmware that starts only the disk it boots from can leave the others
+    // without power or spin-up.
+    let mut woken = false;
+    for base in (0..32).filter(|i| ports & (1 << i) != 0).map(|i| 0x100 + i * 0x80) {
+        let cmd = hba.read32(base + P_CMD);
+        if cmd & CMD_SUD == 0 {
+            hba.write32(base + P_CMD, cmd | CMD_POD | CMD_SUD);
+            woken |= hba.read32(base + P_CMD) & CMD_SUD != 0;
+        }
+    }
+    if woken {
+        justdrv::sleep_ms(200); // for the links to come up
+    }
     let mut disks = Vec::new();
     for i in 0..32 {
         if ports & (1 << i) == 0 {
@@ -378,11 +418,12 @@ fn probe(dev: &DeviceInfo) -> Status {
         if ssts & 0xF != 3 || (ssts >> 8) & 0xF != 1 {
             continue; // no device, or not active
         }
-        if hba.read32(base + P_SIG) != SIG_ATA {
+        if !matches!(hba.read32(base + P_SIG), SIG_ATA | SIG_NONE) {
             continue; // ATAPI, port multiplier, enclosure...
         }
         match setup_port(dev.id, hba, i) {
-            Ok(d) => disks.push(d),
+            Ok(Some(d)) => disks.push(d),
+            Ok(None) => {}
             Err(e) => justdrv::warn!("port {i}: {}", justdrv::status_name(e)),
         }
     }

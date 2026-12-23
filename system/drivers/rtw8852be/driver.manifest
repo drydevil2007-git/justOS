@@ -1,10 +1,15 @@
-# Realtek RTL8852BE (802.11ax, Wi-Fi 6) PCIe cards. Unfinished: it brings
-# the chip up and reads it, the firmware download is still to come; it adds
-# no Wi-Fi radio yet. See README.md.
+# Realtek RTL8852BE, RTL8852CE and RTL8852AE (802.11ax, Wi-Fi 6/6E) PCIe
+# cards. The
+# driver loads the firmware and registers a Wi-Fi radio. Not yet tested on
+# physical cards; see system/drivers/rtw8852be/README.md and
+# docs/wifi-hardware-test.md.
 name        = rtw8852be
 version     = 0.1.0
 class       = network
-description = Realtek RTL8852BE Wi-Fi card
+description = Realtek RTL8852BE/RTL8852CE/RTL8852AE Wi-Fi card
 author      = justOS
 match       = pci 10ec:b852
 match       = pci 10ec:b85b
+match       = pci 10ec:c852
+match       = pci 10ec:8852
+match       = pci 10ec:a85a

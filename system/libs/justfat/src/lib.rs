@@ -455,6 +455,9 @@ impl<D: BlockDevice> FatFs<D> {
         self.bitmap_clusters = self.chain(first, false, len)?;
         let mut bits = vec![0u8; self.used.len()];
         let cs = self.geo.cluster as usize;
+        if self.bitmap_clusters.len() < bits.len().div_ceil(cs) {
+            return Err(Error::Corrupt);
+        }
         for (i, piece) in bits.chunks_mut(cs).enumerate() {
             let at = self.geo.offset(self.bitmap_clusters[i]);
             read_bytes(&mut self.dev, at, piece)?;
@@ -469,8 +472,14 @@ impl<D: BlockDevice> FatFs<D> {
         self.free = self.geo.clusters - bits.iter().map(|b| b.count_ones()).sum::<u32>();
         self.used = bits;
         if let Some((first, len)) = upcase {
+            if len > 256 * 1024 {
+                return Err(Error::Corrupt);
+            }
             let clusters = self.chain(first, false, len)?;
             let mut raw = vec![0u8; len as usize];
+            if clusters.len() < raw.len().div_ceil(cs) {
+                return Err(Error::Corrupt);
+            }
             for (i, piece) in raw.chunks_mut(cs).enumerate() {
                 let at = self.geo.offset(clusters[i]);
                 read_bytes(&mut self.dev, at, piece)?;
@@ -562,12 +571,13 @@ impl<D: BlockDevice> FatFs<D> {
         if first == 0 {
             return Ok(out);
         }
-        let want = len.div_ceil(self.geo.cluster as u64) as u32;
+        let want = u32::try_from(len.div_ceil(self.geo.cluster as u64)).map_err(|_| Error::Corrupt)?;
         if contiguous {
-            if !self.geo.valid(first) || !self.geo.valid(first + want.max(1) - 1) {
+            let last = first.checked_add(want.max(1) - 1).ok_or(Error::Corrupt)?;
+            if !self.geo.valid(first) || !self.geo.valid(last) {
                 return Err(Error::Corrupt);
             }
-            return Ok((first..first + want).collect());
+            return Ok((0..want).map(|i| first + i).collect());
         }
         let mut c = first;
         loop {
@@ -682,11 +692,15 @@ impl<D: BlockDevice> FatFs<D> {
 
     /// The cluster holding the `index`-th cluster of a node.
     fn cluster_at(&mut self, id: NodeId, info: &Info, index: u32) -> Result<u32> {
-        if info.first == 0 {
+        if info.first == 0 || !self.geo.valid(info.first) {
             return Err(Error::Corrupt);
         }
         if info.contiguous {
-            return Ok(info.first + index);
+            let c = info.first.checked_add(index).ok_or(Error::Corrupt)?;
+            if !self.geo.valid(c) {
+                return Err(Error::Corrupt);
+            }
+            return Ok(c);
         }
         let (mut i, mut c) =
             if self.pos.0 == id && self.pos.1 <= index && self.pos.2 != 0 { (self.pos.1, self.pos.2) } else { (0, info.first) };

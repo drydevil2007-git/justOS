@@ -1,0 +1,411 @@
+--- a/dlls/d2d1/d2d1_private.h
++++ b/dlls/d2d1/d2d1_private.h
+@@ -29,7 +29,7 @@
+ #include <math.h>
+ #define COBJMACROS
+ #include "d2d1_3.h"
+-#include "d2d1effectauthor.h"
++#include "d2d1effectauthor_1.h"
+ #include "d3d11_1.h"
+ #ifdef D2D1_INIT_GUID
+ #include "initguid.h"
+@@ -769,7 +769,7 @@
+ 
+ struct d2d_effect_context
+ {
+-    ID2D1EffectContext ID2D1EffectContext_iface;
++    ID2D1EffectContext2 ID2D1EffectContext_iface;
+     LONG refcount;
+ 
+     struct d2d_device_context *device_context;
+--- a/dlls/d2d1/effect.c
++++ b/dlls/d2d1/effect.c
+@@ -3198,19 +3198,21 @@
+     free(props->data.ptr);
+ }
+ 
+-static inline struct d2d_effect_context *impl_from_ID2D1EffectContext(ID2D1EffectContext *iface)
++static inline struct d2d_effect_context *impl_from_ID2D1EffectContext(ID2D1EffectContext2 *iface)
+ {
+     return CONTAINING_RECORD(iface, struct d2d_effect_context, ID2D1EffectContext_iface);
+ }
+ 
+-static HRESULT STDMETHODCALLTYPE d2d_effect_context_QueryInterface(ID2D1EffectContext *iface, REFIID iid, void **out)
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_QueryInterface(ID2D1EffectContext2 *iface, REFIID iid, void **out)
+ {
+     TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
+ 
+-    if (IsEqualGUID(iid, &IID_ID2D1EffectContext)
++    if (IsEqualGUID(iid, &IID_ID2D1EffectContext2)
++            || IsEqualGUID(iid, &IID_ID2D1EffectContext1)
++            || IsEqualGUID(iid, &IID_ID2D1EffectContext)
+             || IsEqualGUID(iid, &IID_IUnknown))
+     {
+-        ID2D1EffectContext_AddRef(iface);
++        ID2D1EffectContext2_AddRef(iface);
+         *out = iface;
+         return S_OK;
+     }
+@@ -3221,7 +3223,7 @@
+     return E_NOINTERFACE;
+ }
+ 
+-static ULONG STDMETHODCALLTYPE d2d_effect_context_AddRef(ID2D1EffectContext *iface)
++static ULONG STDMETHODCALLTYPE d2d_effect_context_AddRef(ID2D1EffectContext2 *iface)
+ {
+     struct d2d_effect_context *effect_context = impl_from_ID2D1EffectContext(iface);
+     ULONG refcount = InterlockedIncrement(&effect_context->refcount);
+@@ -3231,7 +3233,7 @@
+     return refcount;
+ }
+ 
+-static ULONG STDMETHODCALLTYPE d2d_effect_context_Release(ID2D1EffectContext *iface)
++static ULONG STDMETHODCALLTYPE d2d_effect_context_Release(ID2D1EffectContext2 *iface)
+ {
+     struct d2d_effect_context *effect_context = impl_from_ID2D1EffectContext(iface);
+     ULONG refcount = InterlockedDecrement(&effect_context->refcount);
+@@ -3247,7 +3249,7 @@
+     return refcount;
+ }
+ 
+-static void STDMETHODCALLTYPE d2d_effect_context_GetDpi(ID2D1EffectContext *iface, float *dpi_x, float *dpi_y)
++static void STDMETHODCALLTYPE d2d_effect_context_GetDpi(ID2D1EffectContext2 *iface, float *dpi_x, float *dpi_y)
+ {
+     struct d2d_effect_context *effect_context = impl_from_ID2D1EffectContext(iface);
+ 
+@@ -3256,7 +3258,7 @@
+     ID2D1DeviceContext6_GetDpi(&effect_context->device_context->ID2D1DeviceContext6_iface, dpi_x, dpi_y);
+ }
+ 
+-static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateEffect(ID2D1EffectContext *iface,
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateEffect(ID2D1EffectContext2 *iface,
+         REFCLSID clsid, ID2D1Effect **effect)
+ {
+     struct d2d_effect_context *effect_context = impl_from_ID2D1EffectContext(iface);
+@@ -3267,7 +3269,7 @@
+             clsid, effect);
+ }
+ 
+-static HRESULT STDMETHODCALLTYPE d2d_effect_context_GetMaximumSupportedFeatureLevel(ID2D1EffectContext *iface,
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_GetMaximumSupportedFeatureLevel(ID2D1EffectContext2 *iface,
+         const D3D_FEATURE_LEVEL *levels, UINT32 level_count, D3D_FEATURE_LEVEL *max_level)
+ {
+     struct d2d_effect_context *effect_context = impl_from_ID2D1EffectContext(iface);
+@@ -3284,7 +3286,7 @@
+     return S_OK;
+ }
+ 
+-static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateTransformNodeFromEffect(ID2D1EffectContext *iface,
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateTransformNodeFromEffect(ID2D1EffectContext2 *iface,
+         ID2D1Effect *effect, ID2D1TransformNode **node)
+ {
+     struct d2d_effect_node *object;
+@@ -3301,7 +3303,7 @@
+     return S_OK;
+ }
+ 
+-static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateBlendTransform(ID2D1EffectContext *iface,
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateBlendTransform(ID2D1EffectContext2 *iface,
+         UINT32 num_inputs, const D2D1_BLEND_DESCRIPTION *description, ID2D1BlendTransform **transform)
+ {
+     TRACE("iface %p, num_inputs %u, description %p, transform %p,\n", iface, num_inputs, description, transform);
+@@ -3309,7 +3311,7 @@
+     return d2d_blend_transform_create(num_inputs, description, transform);
+ }
+ 
+-static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateBorderTransform(ID2D1EffectContext *iface,
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateBorderTransform(ID2D1EffectContext2 *iface,
+         D2D1_EXTEND_MODE mode_x, D2D1_EXTEND_MODE mode_y, ID2D1BorderTransform **transform)
+ {
+     TRACE("iface %p, mode_x %#x, mode_y %#x, transform %p.\n", iface, mode_x, mode_y, transform);
+@@ -3317,7 +3319,7 @@
+     return d2d_border_transform_create(mode_x, mode_y, transform);
+ }
+ 
+-static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateOffsetTransform(ID2D1EffectContext *iface,
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateOffsetTransform(ID2D1EffectContext2 *iface,
+         D2D1_POINT_2L offset, ID2D1OffsetTransform **transform)
+ {
+     TRACE("iface %p, offset %s, transform %p.\n", iface, debug_d2d_point_2l(&offset), transform);
+@@ -3325,7 +3327,7 @@
+     return d2d_offset_transform_create(offset, transform);
+ }
+ 
+-static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateBoundsAdjustmentTransform(ID2D1EffectContext *iface,
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateBoundsAdjustmentTransform(ID2D1EffectContext2 *iface,
+         const D2D1_RECT_L *output_rect, ID2D1BoundsAdjustmentTransform **transform)
+ {
+     TRACE("iface %p, output_rect %s, transform %p.\n", iface, debug_d2d_rect_l(output_rect), transform);
+@@ -3333,7 +3335,7 @@
+     return d2d_bounds_adjustment_transform_create(output_rect, transform);
+ }
+ 
+-static HRESULT STDMETHODCALLTYPE d2d_effect_context_LoadPixelShader(ID2D1EffectContext *iface,
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_LoadPixelShader(ID2D1EffectContext2 *iface,
+         REFGUID shader_id, const BYTE *buffer, UINT32 buffer_size)
+ {
+     struct d2d_effect_context *effect_context = impl_from_ID2D1EffectContext(iface);
+@@ -3360,7 +3362,7 @@
+     return hr;
+ }
+ 
+-static HRESULT STDMETHODCALLTYPE d2d_effect_context_LoadVertexShader(ID2D1EffectContext *iface,
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_LoadVertexShader(ID2D1EffectContext2 *iface,
+         REFGUID shader_id, const BYTE *buffer, UINT32 buffer_size)
+ {
+     struct d2d_effect_context *effect_context = impl_from_ID2D1EffectContext(iface);
+@@ -3387,7 +3389,7 @@
+     return hr;
+ }
+ 
+-static HRESULT STDMETHODCALLTYPE d2d_effect_context_LoadComputeShader(ID2D1EffectContext *iface,
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_LoadComputeShader(ID2D1EffectContext2 *iface,
+         REFGUID shader_id, const BYTE *buffer, UINT32 buffer_size)
+ {
+     struct d2d_effect_context *effect_context = impl_from_ID2D1EffectContext(iface);
+@@ -3414,7 +3416,7 @@
+     return hr;
+ }
+ 
+-static BOOL STDMETHODCALLTYPE d2d_effect_context_IsShaderLoaded(ID2D1EffectContext *iface, REFGUID shader_id)
++static BOOL STDMETHODCALLTYPE d2d_effect_context_IsShaderLoaded(ID2D1EffectContext2 *iface, REFGUID shader_id)
+ {
+     struct d2d_effect_context *effect_context = impl_from_ID2D1EffectContext(iface);
+     struct d2d_device *device = effect_context->device_context->device;
+@@ -3424,7 +3426,7 @@
+     return d2d_device_get_indexed_object(&device->shaders, shader_id, NULL);
+ }
+ 
+-static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateResourceTexture(ID2D1EffectContext *iface,
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateResourceTexture(ID2D1EffectContext2 *iface,
+         const GUID *id,  const D2D1_RESOURCE_TEXTURE_PROPERTIES *texture_properties,
+         const BYTE *data, const UINT32 *strides, UINT32 data_size, ID2D1ResourceTexture **texture)
+ {
+@@ -3450,7 +3452,7 @@
+     return hr;
+ }
+ 
+-static HRESULT STDMETHODCALLTYPE d2d_effect_context_FindResourceTexture(ID2D1EffectContext *iface,
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_FindResourceTexture(ID2D1EffectContext2 *iface,
+         const GUID *id, ID2D1ResourceTexture **texture)
+ {
+     struct d2d_effect_context *effect_context = impl_from_ID2D1EffectContext(iface);
+@@ -3463,7 +3465,7 @@
+     return S_OK;
+ }
+ 
+-static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateVertexBuffer(ID2D1EffectContext *iface,
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateVertexBuffer(ID2D1EffectContext2 *iface,
+         const D2D1_VERTEX_BUFFER_PROPERTIES *buffer_properties, const GUID *id,
+         const D2D1_CUSTOM_VERTEX_BUFFER_PROPERTIES *custom_buffer_properties,
+         ID2D1VertexBuffer **buffer)
+@@ -3493,7 +3495,7 @@
+     return hr;
+ }
+ 
+-static HRESULT STDMETHODCALLTYPE d2d_effect_context_FindVertexBuffer(ID2D1EffectContext *iface,
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_FindVertexBuffer(ID2D1EffectContext2 *iface,
+         const GUID *id, ID2D1VertexBuffer **buffer)
+ {
+     struct d2d_effect_context *effect_context = impl_from_ID2D1EffectContext(iface);
+@@ -3507,7 +3509,7 @@
+     return S_OK;
+ }
+ 
+-static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateColorContext(ID2D1EffectContext *iface,
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateColorContext(ID2D1EffectContext2 *iface,
+         D2D1_COLOR_SPACE space, const BYTE *profile, UINT32 profile_size, ID2D1ColorContext **color_context)
+ {
+     struct d2d_effect_context *effect_context = impl_from_ID2D1EffectContext(iface);
+@@ -3519,7 +3521,7 @@
+             space, profile, profile_size, color_context);
+ }
+ 
+-static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateColorContextFromFilename(ID2D1EffectContext *iface,
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateColorContextFromFilename(ID2D1EffectContext2 *iface,
+         const WCHAR *filename, ID2D1ColorContext **color_context)
+ {
+     struct d2d_effect_context *effect_context = impl_from_ID2D1EffectContext(iface);
+@@ -3530,7 +3532,7 @@
+             filename, color_context);
+ }
+ 
+-static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateColorContextFromWicColorContext(ID2D1EffectContext *iface,
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateColorContextFromWicColorContext(ID2D1EffectContext2 *iface,
+         IWICColorContext *wic_color_context, ID2D1ColorContext **color_context)
+ {
+     struct d2d_effect_context *effect_context = impl_from_ID2D1EffectContext(iface);
+@@ -3541,7 +3543,7 @@
+             wic_color_context, color_context);
+ }
+ 
+-static HRESULT STDMETHODCALLTYPE d2d_effect_context_CheckFeatureSupport(ID2D1EffectContext *iface,
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_CheckFeatureSupport(ID2D1EffectContext2 *iface,
+         D2D1_FEATURE feature, void *data, UINT32 data_size)
+ {
+     struct d2d_effect_context *effect_context = impl_from_ID2D1EffectContext(iface);
+@@ -3563,7 +3565,7 @@
+             d3d11_feature, data, data_size);
+ }
+ 
+-static BOOL STDMETHODCALLTYPE d2d_effect_context_IsBufferPrecisionSupported(ID2D1EffectContext *iface,
++static BOOL STDMETHODCALLTYPE d2d_effect_context_IsBufferPrecisionSupported(ID2D1EffectContext2 *iface,
+         D2D1_BUFFER_PRECISION precision)
+ {
+     struct d2d_effect_context *effect_context = impl_from_ID2D1EffectContext(iface);
+@@ -3574,7 +3576,42 @@
+             precision);
+ }
+ 
+-static const ID2D1EffectContextVtbl d2d_effect_context_vtbl =
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateLookupTable3D(ID2D1EffectContext2 *iface,
++        D2D1_BUFFER_PRECISION precision, const UINT32 *extents, const BYTE *data,
++        UINT32 data_count, const UINT32 *strides, ID2D1LookupTable3D **lookup_table)
++{
++    struct d2d_effect_context *effect_context = impl_from_ID2D1EffectContext(iface);
++
++    TRACE("iface %p, precision %u, extents %p, data %p, data_count %u, strides %p, lookup_table %p.\n",
++            iface, precision, extents, data, data_count, strides, lookup_table);
++
++    return ID2D1DeviceContext6_CreateLookupTable3D(&effect_context->device_context->ID2D1DeviceContext6_iface,
++            precision, extents, data, data_count, strides, lookup_table);
++}
++
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateColorContextFromDxgiColorSpace(ID2D1EffectContext2 *iface,
++        DXGI_COLOR_SPACE_TYPE color_space, ID2D1ColorContext1 **color_context)
++{
++    struct d2d_effect_context *effect_context = impl_from_ID2D1EffectContext(iface);
++
++    TRACE("iface %p, color_space %u, color_context %p.\n", iface, color_space, color_context);
++
++    return ID2D1DeviceContext6_CreateColorContextFromDxgiColorSpace(
++            &effect_context->device_context->ID2D1DeviceContext6_iface, color_space, color_context);
++}
++
++static HRESULT STDMETHODCALLTYPE d2d_effect_context_CreateColorContextFromSimpleColorProfile(
++        ID2D1EffectContext2 *iface, const D2D1_SIMPLE_COLOR_PROFILE *simple_profile, ID2D1ColorContext1 **color_context)
++{
++    struct d2d_effect_context *effect_context = impl_from_ID2D1EffectContext(iface);
++
++    TRACE("iface %p, simple_profile %p, color_context %p.\n", iface, simple_profile, color_context);
++
++    return ID2D1DeviceContext6_CreateColorContextFromSimpleColorProfile(
++            &effect_context->device_context->ID2D1DeviceContext6_iface, simple_profile, color_context);
++}
++
++static const ID2D1EffectContext2Vtbl d2d_effect_context_vtbl =
+ {
+     d2d_effect_context_QueryInterface,
+     d2d_effect_context_AddRef,
+@@ -3600,6 +3637,9 @@
+     d2d_effect_context_CreateColorContextFromWicColorContext,
+     d2d_effect_context_CheckFeatureSupport,
+     d2d_effect_context_IsBufferPrecisionSupported,
++    d2d_effect_context_CreateLookupTable3D,
++    d2d_effect_context_CreateColorContextFromDxgiColorSpace,
++    d2d_effect_context_CreateColorContextFromSimpleColorProfile,
+ };
+ 
+ void d2d_effect_context_init(struct d2d_effect_context *effect_context, struct d2d_device_context *device_context)
+@@ -3620,7 +3660,7 @@
+             ID2D1Image_Release(effect->inputs[i]);
+     }
+     free(effect->inputs);
+-    ID2D1EffectContext_Release(&effect->effect_context->ID2D1EffectContext_iface);
++    ID2D1EffectContext2_Release(&effect->effect_context->ID2D1EffectContext_iface);
+     if (effect->graph)
+         ID2D1TransformGraph_Release(&effect->graph->ID2D1TransformGraph_iface);
+     d2d_effect_properties_cleanup(&effect->properties);
+@@ -4535,7 +4575,7 @@
+ 
+     if (!(object = calloc(1, sizeof(*object))))
+     {
+-        ID2D1EffectContext_Release(&effect_context->ID2D1EffectContext_iface);
++        ID2D1EffectContext2_Release(&effect_context->ID2D1EffectContext_iface);
+         return E_OUTOFMEMORY;
+     }
+ 
+@@ -4575,7 +4615,7 @@
+     else
+         object->impl = (ID2D1EffectImpl *)impl;
+ 
+-    if (FAILED(hr = ID2D1EffectImpl_Initialize(object->impl, &effect_context->ID2D1EffectContext_iface,
++    if (FAILED(hr = ID2D1EffectImpl_Initialize(object->impl, (ID2D1EffectContext *)&effect_context->ID2D1EffectContext_iface,
+             &object->graph->ID2D1TransformGraph_iface)))
+     {
+         WARN("Failed to initialize effect, hr %#lx.\n", hr);
+--- a/include/Makefile.in
++++ b/include/Makefile.in
+@@ -111,6 +111,7 @@
+ 	d2d1_2.idl \
+ 	d2d1_3.idl \
+ 	d2d1effectauthor.idl \
++	d2d1effectauthor_1.idl \
+ 	d2d1effects.idl \
+ 	d2d1effects_1.idl \
+ 	d2d1effects_2.idl \
+--- /dev/null
++++ b/include/d2d1effectauthor_1.idl
+@@ -0,0 +1,54 @@
++/*
++ * Direct2D effect authoring, revisions 1 and 2
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++import "d2d1_3.idl";
++import "d2d1effectauthor.idl";
++
++[
++    object,
++    uuid(84ab595a-fc81-4546-bacd-e8ef4d8abe7a),
++    local,
++]
++interface ID2D1EffectContext1 : ID2D1EffectContext
++{
++    HRESULT CreateLookupTable3D(
++        [in] D2D1_BUFFER_PRECISION precision,
++        [in] const UINT32 *extents,
++        [in] const BYTE *data,
++        [in] UINT32 data_count,
++        [in] const UINT32 *strides,
++        [out] ID2D1LookupTable3D **lookup_table
++    );
++}
++
++[
++    object,
++    uuid(577ad2a0-9fc7-4dda-8b18-dab810140052),
++    local,
++]
++interface ID2D1EffectContext2 : ID2D1EffectContext1
++{
++    HRESULT CreateColorContextFromDxgiColorSpace(
++        [in] DXGI_COLOR_SPACE_TYPE color_space,
++        [out] ID2D1ColorContext1 **color_context
++    );
++    HRESULT CreateColorContextFromSimpleColorProfile(
++        [in] const D2D1_SIMPLE_COLOR_PROFILE *simple_profile,
++        [out] ID2D1ColorContext1 **color_context
++    );
++}
+--- a/libs/uuid/d2d.c
++++ b/libs/uuid/d2d.c
+@@ -19,4 +19,4 @@
+ #include "d3d10_1.h"
+ #include "initguid.h"
+ #include "d2d1_3.h"
+-#include "d2d1effectauthor.h"
++#include "d2d1effectauthor_1.h"

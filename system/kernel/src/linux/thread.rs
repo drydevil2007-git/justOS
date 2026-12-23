@@ -3,7 +3,7 @@
 //! for new processes (fork, vfork, posix_spawn), futexes, and thread exit
 //! with its `clear_child_tid` wake-up. Signals are in [`super::signal`].
 
-use super::{err, ns, user_bytes, with_state};
+use super::{err, ns, user_bytes, user_bytes_mut, with_state};
 use crate::arch::cpu;
 use crate::arch::idt::TrapFrame;
 use crate::mem::paging;
@@ -62,13 +62,13 @@ pub fn sys_clone(frame: &TrapFrame, flags: u64, stack: u64, ptid: u64, ctid: u64
     let lt = ns::local(tid + 100_000);
     if flags & CLONE_PARENT_SETTID != 0 {
         super::mm::populate(ptid, 4);
-        if let Ok(b) = user_bytes(ptid, 4) {
+        if let Ok(b) = user_bytes_mut(ptid, 4) {
             b.copy_from_slice(&lt.to_le_bytes());
         }
     }
     if flags & CLONE_CHILD_SETTID != 0 {
         super::mm::populate(ctid, 4);
-        if let Ok(b) = user_bytes(ctid, 4) {
+        if let Ok(b) = user_bytes_mut(ctid, 4) {
             b.copy_from_slice(&lt.to_le_bytes());
         }
     }
@@ -121,7 +121,7 @@ fn clone_process(frame: &TrapFrame, flags: u64, stack: u64, ptid: u64, ctid: u64
     let id = ns::local(pid).to_le_bytes();
     if flags & CLONE_PARENT_SETTID != 0 {
         super::mm::populate(ptid, 4);
-        if let Ok(b) = user_bytes(ptid, 4) {
+        if let Ok(b) = user_bytes_mut(ptid, 4) {
             b.copy_from_slice(&id);
         }
     }
@@ -129,7 +129,7 @@ fn clone_process(frame: &TrapFrame, flags: u64, stack: u64, ptid: u64, ctid: u64
         let own = ns::local_in(pid, pid).to_le_bytes();
         if share {
             super::mm::populate(ctid, 4);
-            if let Ok(b) = user_bytes(ctid, 4) {
+            if let Ok(b) = user_bytes_mut(ctid, 4) {
                 b.copy_from_slice(&own);
             }
         } else {
@@ -188,7 +188,7 @@ pub fn sys_exit(code: i64) -> ! {
     }
     if let Some(ctid) = ctid {
         if ctid != 0 {
-            if let Ok(b) = user_bytes(ctid, 4) {
+            if let Ok(b) = user_bytes_mut(ctid, 4) {
                 b.copy_from_slice(&0u32.to_le_bytes());
             }
             futex_wake(futex_key(ctid, true), 1, u32::MAX);
@@ -277,23 +277,40 @@ fn futex_wait(addr: u64, shared: bool, val: u32, deadline: Option<u64>, bitset: 
     if bitset == 0 {
         return -err::EINVAL;
     }
-    super::mm::populate(addr, 4);
-    let key = futex_key(addr, shared);
+    if addr >= user::USER_TOP || addr.checked_add(4).is_none_or(|e| e > user::USER_TOP) {
+        return -err::EFAULT;
+    }
+    let cr3 = cpu::read_cr3();
+    let page = addr & !0xfff;
+    let page2 = (addr + 3) & !0xfff;
     let me = task::current_tid();
-    {
+    let mut attempts = 0;
+    loop {
+        super::mm::populate(addr, 4);
+        let key = futex_key(addr, shared);
         // Compare and queue under the lock futex_wake takes: a thread that
         // changes the word and then wakes (on any processor) either changed
         // it before the compare or finds this one queued, so no wake-up is
         // lost.
         let mut w = WAITERS.lock();
-        let cur = match user_bytes(addr, 4) {
-            Ok(b) => u32::from_le_bytes(b[..4].try_into().unwrap()),
-            Err(e) => return e,
-        };
+        let ok = paging::entry_in(cr3, page).is_some()
+            && paging::user_accessible(cr3, page)
+            && (page2 == page || (paging::entry_in(cr3, page2).is_some() && paging::user_accessible(cr3, page2)));
+        if !ok {
+            drop(w);
+            attempts += 1;
+            if attempts >= 4 {
+                return -err::EFAULT;
+            }
+            continue;
+        }
+        // SAFETY: `addr..addr+4` is below USER_TOP and its page(s) are present and user-accessible.
+        let cur = unsafe { core::ptr::read_unaligned(addr as *const u32) };
         if cur != val {
             return -err::EAGAIN;
         }
         w.push(Waiter { key, tid: me, bitset, woken: false });
+        break;
     }
     let woken = |me: Tid| WAITERS.lock().iter().any(|x| x.tid == me && x.woken);
     let result = loop {
@@ -336,10 +353,13 @@ fn thread_alive(tid: u32) -> bool {
 
 /// Compare-and-swap of a word of the program's memory.
 fn swap_u32(addr: u64, old: u32, new: u32) -> Result<bool, i64> {
+    if addr % 4 != 0 {
+        return Err(-err::EINVAL);
+    }
     super::mm::populate(addr, 4);
-    let b = user_bytes(addr, 4)?;
-    // SAFETY: four mapped, aligned bytes of the program's memory.
-    let word = unsafe { &*(b.as_ptr() as *const core::sync::atomic::AtomicU32) };
+    let b = user_bytes_mut(addr, 4)?;
+    // SAFETY: four mapped, aligned, writable bytes of the program's memory.
+    let word = unsafe { &*(b.as_mut_ptr() as *const core::sync::atomic::AtomicU32) };
     let order = core::sync::atomic::Ordering::SeqCst;
     Ok(word.compare_exchange(old, new, order, order).is_ok())
 }
@@ -492,14 +512,33 @@ pub fn sys_futex(addr: u64, op: u64, val: u64, ts: u64, addr2: u64, val3: u64) -
             if addr2 % 4 != 0 {
                 return -err::EINVAL;
             }
-            super::mm::populate(addr2, 4);
-            let old = {
+            if addr2 >= user::USER_TOP || addr2.checked_add(4).is_none_or(|e| e > user::USER_TOP) {
+                return -err::EFAULT;
+            }
+            let cr3 = cpu::read_cr3();
+            let page = addr2 & !0xfff;
+            let mut attempts = 0;
+            let old = loop {
                 let _w = WAITERS.lock();
-                let Ok(b) = user_bytes(addr2, 4) else { return -err::EFAULT };
+                let writable = paging::entry_in(cr3, page).is_some_and(|e| {
+                    e & (paging::PRESENT | paging::USER | paging::WRITE) == (paging::PRESENT | paging::USER | paging::WRITE)
+                }) && paging::user_accessible(cr3, page);
+                if !writable {
+                    drop(_w);
+                    attempts += 1;
+                    if attempts > 4 {
+                        return -err::EFAULT;
+                    }
+                    super::mm::populate(addr2, 4);
+                    if !super::mm::fault(addr2, true) {
+                        return -err::EFAULT;
+                    }
+                    continue;
+                }
                 // Atomically: threads on other processors change the word
                 // with atomic instructions meanwhile.
-                // SAFETY: four mapped, aligned bytes of the program's memory.
-                let word = unsafe { &*(b.as_ptr() as *const core::sync::atomic::AtomicU32) };
+                // SAFETY: four mapped, aligned, writable bytes of the program's memory.
+                let word = unsafe { &*(addr2 as *const core::sync::atomic::AtomicU32) };
                 let order = core::sync::atomic::Ordering::SeqCst;
                 let r = word.try_update(order, order, |old| {
                     Some(match opcode & 7 {
@@ -510,7 +549,7 @@ pub fn sys_futex(addr: u64, op: u64, val: u64, ts: u64, addr2: u64, val3: u64) -
                         _ => old ^ oparg,
                     })
                 });
-                r.unwrap_or_else(|old| old)
+                break r.unwrap_or_else(|old| old);
             };
             let mut n = futex_wake(key(addr), val as u32, u32::MAX);
             let hit = match cmp {
@@ -586,7 +625,10 @@ pub fn sys_set_thread_area(ptr: u64) -> i64 {
     match index {
         Some(i) => {
             if entry == -1 {
-                b[..4].copy_from_slice(&((gdt::TLS_FIRST + i) as u32).to_le_bytes());
+                match user_bytes_mut(ptr, 4) {
+                    Ok(w) => w.copy_from_slice(&((gdt::TLS_FIRST + i) as u32).to_le_bytes()),
+                    Err(e) => return e,
+                }
             }
             0
         }

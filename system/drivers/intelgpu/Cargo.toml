@@ -1,0 +1,26 @@
+[package]
+name = "intelgpu"
+description = "justOS driver: Intel integrated graphics (Broadwell to Raptor Lake, Meteor Lake to Lunar Lake)"
+version = "0.10.0"
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+
+# The device table, the register layouts and the command and context
+# encoders: a library, so that they are tested on the build machine.
+[lib]
+name = "intel_gt"
+path = "src/gt.rs"
+test = true
+
+[[bin]]
+name = "intelgpu"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+justdrv.workspace = true
+
+[lints]
+workspace = true

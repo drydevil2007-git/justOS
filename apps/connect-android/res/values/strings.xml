@@ -49,8 +49,10 @@
     <!-- Toasts -->
     <string name="toast_connected">Connected to %1$s</string>
     <string name="toast_connect_failed">Could not connect: %1$s</string>
+    <string name="link_from_pc">Link from the computer: tap to open</string>
     <string name="toast_clip_received">Clipboard received from the computer</string>
     <string name="toast_clipboard_empty">The clipboard is empty</string>
+    <string name="toast_link_sent">Link opened on the computer</string>
     <string name="toast_clipboard_sent">Clipboard sent</string>
     <string name="toast_not_connected">Not connected to a computer</string>
     <string name="toast_nothing_to_send">Nothing to send</string>

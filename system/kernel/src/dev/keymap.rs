@@ -63,10 +63,38 @@ const IT: &[Entry] = &[
     (0x64, '<', '>', N),
 ];
 
+/// German (QWERTZ): Y and Z are swapped in `translate`.
+const DE: &[Entry] = &[
+    (0x1E, '1', '!', N),
+    (0x1F, '2', '"', '²'),
+    (0x20, '3', '§', '³'),
+    (0x21, '4', '$', N),
+    (0x22, '5', '%', N),
+    (0x23, '6', '&', N),
+    (0x24, '7', '/', '{'),
+    (0x25, '8', '(', '['),
+    (0x26, '9', ')', ']'),
+    (0x27, '0', '=', '}'),
+    (0x2D, 'ß', '?', '\\'),
+    (0x2E, '´', '`', N),
+    (0x2F, 'ü', 'Ü', N),
+    (0x30, '+', '*', '~'),
+    (0x31, '#', '\'', N),
+    (0x32, '#', '\'', N),
+    (0x33, 'ö', 'Ö', N),
+    (0x34, 'ä', 'Ä', N),
+    (0x35, '^', '°', N),
+    (0x36, ',', ';', N),
+    (0x37, '.', ':', N),
+    (0x38, '-', '_', N),
+    (0x64, '<', '>', '|'),
+];
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Layout {
     Us,
     It,
+    De,
 }
 
 impl Layout {
@@ -74,6 +102,7 @@ impl Layout {
         match name {
             "us" | "en" => Some(Layout::Us),
             "it" => Some(Layout::It),
+            "de" => Some(Layout::De),
             _ => None,
         }
     }
@@ -82,19 +111,29 @@ impl Layout {
         match self {
             Layout::Us => "us",
             Layout::It => "it",
+            Layout::De => "de",
         }
     }
 
-    pub const ALL: [Layout; 2] = [Layout::Us, Layout::It];
+    pub const ALL: [Layout; 3] = [Layout::Us, Layout::It, Layout::De];
 }
 
 /// The character a key produces, if any.
 pub fn translate(layout: Layout, usage: u8, shift: bool, altgr: bool, caps: bool) -> Option<char> {
     if (0x04..=0x1D).contains(&usage) {
-        let base = (b'a' + usage - 0x04) as char;
+        let mut base = (b'a' + usage - 0x04) as char;
+        if layout == Layout::De {
+            base = match base {
+                'y' => 'z',
+                'z' => 'y',
+                c => c,
+            };
+        }
         if altgr {
             return match (layout, base) {
-                (Layout::It, 'e') => Some('€'),
+                (Layout::It | Layout::De, 'e') => Some('€'),
+                (Layout::De, 'q') => Some('@'),
+                (Layout::De, 'm') => Some('µ'),
                 _ => None,
             };
         }
@@ -110,6 +149,7 @@ pub fn translate(layout: Layout, usage: u8, shift: bool, altgr: bool, caps: bool
     let table = match layout {
         Layout::Us => US,
         Layout::It => IT,
+        Layout::De => DE,
     };
     let &(_, normal, shifted, alt) = table.iter().chain(COMMON).find(|e| e.0 == usage)?;
     let c = if altgr {

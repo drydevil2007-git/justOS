@@ -28,7 +28,7 @@ use core::ffi::c_void;
 use justdk::syscall::{self as sys, Error};
 
 const STACK_PAGES: u64 = 64;
-pub(crate) const USER_TOP: u64 = 0x0000_8000_0000_0000;
+pub(crate) const USER_TOP: u64 = 0x0000_7FFF_FFFF_F000;
 const MAX_HANDLES: usize = 64;
 
 enum Handle {
@@ -588,9 +588,10 @@ pub(crate) fn wait_vfork(child: u32) {
 /// Writes `data` at `addr` in another process's memory (fork's
 /// CLONE_CHILD_SETTID). Pages it never touched are left alone.
 pub(crate) fn write_in(pid: u32, addr: u64, data: &[u8]) {
-    let Some(cr3) = PROCS.lock().get(&pid).map(|p| p.cr3) else { return };
+    let procs = PROCS.lock();
+    let Some(cr3) = procs.get(&pid).map(|p| p.cr3).filter(|&c| c != 0) else { return };
     for (i, b) in data.iter().enumerate() {
-        let at = addr + i as u64;
+        let Some(at) = addr.checked_add(i as u64) else { return };
         if at >= USER_TOP {
             return;
         }
@@ -763,6 +764,9 @@ pub(crate) fn job_event(pid: u32, status: u32) -> Option<u32> {
     parent
 }
 
+/// waitid's option to look at a child without taking it.
+pub(crate) const WNOWAIT: u32 = 0x0100_0000;
+
 /// Waits for a child of the calling process to end, or (with `jobs`: 2
 /// for stops, 8 for continues, as wait4's WUNTRACED and WCONTINUED) to
 /// stop or go on.
@@ -793,11 +797,13 @@ pub(crate) fn wait_child(want: Option<u32>, nohang: bool, jobs: u32, stop: impl 
         }
         match ended {
             Some((id, Waited::Exited(code))) => {
-                procs.remove(&id);
+                if jobs & WNOWAIT == 0 {
+                    procs.remove(&id);
+                }
                 Some(Ok(Some((id, Waited::Exited(code)))))
             }
             Some((id, Waited::Job(s))) => {
-                if let Some(p) = procs.get_mut(&id) {
+                if let Some(p) = procs.get_mut(&id).filter(|_| jobs & WNOWAIT == 0) {
                     p.wait_event = None;
                 }
                 Some(Ok(Some((id, Waited::Job(s)))))
@@ -848,10 +854,30 @@ fn settle(pid: u32, reap: bool) {
 
 /// Maps `pages` fresh user pages at `virt` in the running address space.
 pub(crate) fn map_user(virt: u64, pages: u64) -> Option<()> {
+    let bytes = pages.checked_mul(PAGE_SIZE)?;
+    let end = virt.checked_add(bytes)?;
+    if virt == 0 || end > USER_TOP {
+        return None;
+    }
     let cr3 = cpu::read_cr3();
     for i in 0..pages {
-        let phys = frame::alloc()?;
-        paging::map_in(cr3, virt + i * PAGE_SIZE, phys, paging::USER | paging::WRITE)?;
+        let Some(phys) = frame::alloc() else {
+            for j in 0..i {
+                if let Some(p) = paging::unmap_in(cr3, virt + j * PAGE_SIZE) {
+                    frame::free(p);
+                }
+            }
+            return None;
+        };
+        if paging::map_in(cr3, virt + i * PAGE_SIZE, phys, paging::USER | paging::WRITE).is_none() {
+            frame::free(phys);
+            for j in 0..i {
+                if let Some(p) = paging::unmap_in(cr3, virt + j * PAGE_SIZE) {
+                    frame::free(p);
+                }
+            }
+            return None;
+        }
     }
     Some(())
 }
@@ -1023,12 +1049,18 @@ pub(crate) fn terminate(code: i64) -> ! {
 pub(crate) fn exit_thread(code: i64) -> ! {
     let pid = task::current_pid();
     let me = task::current_tid();
-    let others = PROCS.lock().get(&pid).is_some_and(|p| p.threads.iter().any(|&t| t != me));
-    if !others {
+    let last = {
+        let mut procs = PROCS.lock();
+        match procs.get_mut(&pid) {
+            Some(p) => {
+                p.threads.retain(|&t| t != me);
+                p.threads.is_empty()
+            }
+            None => true,
+        }
+    };
+    if last {
         terminate(code);
-    }
-    if let Some(p) = PROCS.lock().get_mut(&pid) {
-        p.threads.retain(|&t| t != me);
     }
     // A thread in execve may be waiting for this one.
     EXITED.notify_all();
@@ -1039,6 +1071,7 @@ fn teardown(pid: u32, cr3: u64) -> ! {
     cpu::disable_irq();
     // Descriptors (sockets, pipes) are closed before the memory goes.
     cpu::enable_irq();
+    HTTP_LEFT.lock().retain(|(p, _)| *p != pid);
     crate::linux::forget(pid);
     crate::linux::signal::forget_stopped(pid);
     cpu::disable_irq();
@@ -1056,7 +1089,14 @@ fn teardown(pid: u32, cr3: u64) -> ! {
     drop_capture(pid);
     settle(pid, reap);
     EXITED.notify_all();
+    // Those who wait on a pidfd.
+    crate::linux::signal::SIGNALS.notify_all();
     task::exit();
+}
+
+/// Whether there is a process `pid`, running or ended and not waited for.
+pub(crate) fn known(pid: u32) -> bool {
+    PROCS.lock().contains_key(&pid)
 }
 
 /// The first thread of the calling process.
@@ -1527,8 +1567,10 @@ pub fn check_kill(frame: &mut TrapFrame) {
         if kill_requested() {
             terminate(-130);
         }
+        cpu::disable_irq();
     }
     crate::linux::signal::at_interrupt(frame);
+    cpu::disable_irq();
 }
 
 /// Process `pid` and the ones it started (and theirs), those running.
@@ -1585,6 +1627,40 @@ pub(crate) fn user_slice<'a>(ptr: u64, len: u64) -> Result<&'a mut [u8], Error> 
     // SAFETY: every page of the range is mapped for user access in the
     // current address space. Other threads of the process may write to it
     // too, as they could on Linux; the kernel only copies bytes.
+    Ok(unsafe { core::slice::from_raw_parts_mut(ptr as *mut u8, len as usize) })
+}
+
+/// Checks that `len` bytes at `ptr` are mapped *writable* user memory of the
+/// running process (resolving valid copy-on-write pages) and returns them.
+pub(crate) fn user_slice_mut<'a>(ptr: u64, len: u64) -> Result<&'a mut [u8], Error> {
+    if len == 0 {
+        return Ok(&mut []);
+    }
+    let end = ptr.checked_add(len).ok_or(Error::BadAddress)?;
+    if ptr == 0 || end > USER_TOP {
+        return Err(Error::BadAddress);
+    }
+    crate::linux::mm::populate(ptr, len);
+    let cr3 = cpu::read_cr3();
+    let mut page = mem::align_down(ptr, PAGE_SIZE);
+    while page < end {
+        let mut e = paging::entry_in(cr3, page).ok_or(Error::BadAddress)?;
+        if e & (paging::PRESENT | paging::USER) != (paging::PRESENT | paging::USER) {
+            return Err(Error::BadAddress);
+        }
+        if e & paging::WRITE == 0 {
+            if !crate::linux::mm::fault(page, true) {
+                return Err(Error::BadAddress);
+            }
+            e = paging::entry_in(cr3, page).ok_or(Error::BadAddress)?;
+            if e & (paging::PRESENT | paging::USER | paging::WRITE) != (paging::PRESENT | paging::USER | paging::WRITE) {
+                return Err(Error::BadAddress);
+            }
+        }
+        page += PAGE_SIZE;
+    }
+    // SAFETY: every page of the range is mapped user-writable in the current
+    // address space.
     Ok(unsafe { core::slice::from_raw_parts_mut(ptr as *mut u8, len as usize) })
 }
 
@@ -1711,7 +1787,7 @@ pub(crate) fn unshare_fs() {
 
 /// Is `[addr, addr + len)` a page-aligned range of the user half?
 fn user_range(addr: u64, len: u64) -> Result<u64, Error> {
-    let pages = mem::align_up(len.max(1), PAGE_SIZE) / PAGE_SIZE;
+    let pages = len.max(1).div_ceil(PAGE_SIZE);
     let end = pages.checked_mul(PAGE_SIZE).and_then(|b| addr.checked_add(b)).ok_or(Error::BadAddress)?;
     if addr == 0 || !addr.is_multiple_of(PAGE_SIZE) || end > USER_TOP {
         return Err(Error::BadAddress);
@@ -1795,6 +1871,9 @@ pub(crate) fn key_code(ev: crate::dev::input::KeyEvent) -> u64 {
         | Key::VolumeUp
         | Key::VolumeDown
         | Key::Mute
+        | Key::PlayPause
+        | Key::NextTrack
+        | Key::PrevTrack
         | Key::Super => 0,
     };
     let mut v = code as u64;
@@ -1991,17 +2070,28 @@ fn call(n: u64, a: [u64; 5]) -> Result<u64, Error> {
             if !write {
                 return Err(Error::ReadOnly);
             }
-            let data = data.to_vec();
-            fs::write_at(&path, pos, &data).map_err(fs_error)?;
-            with_handle(a[0], |h| h.file().map(|(_, pos, _)| *pos += data.len() as u64))??;
-            Ok(data.len() as u64)
+            // All of it, 1 MiB at a time: the kernel's copy stays small, and
+            // a caller never gets a short write it would not retry.
+            let mut done = 0;
+            for chunk in data.chunks(1 << 20) {
+                let chunk = chunk.to_vec();
+                if let Err(e) = fs::write_at(&path, pos + done as u64, &chunk) {
+                    // What was written stays written, as on Linux.
+                    return if done > 0 { Ok(done as u64) } else { Err(fs_error(e)) };
+                }
+                done += chunk.len();
+                with_handle(a[0], |h| h.file().map(|(_, pos, _)| *pos += chunk.len() as u64))??;
+            }
+            Ok(done as u64)
         }
         sys::READ => {
             let (path, pos) = with_handle(a[0], |h| h.file().map(|(path, pos, _)| (path.clone(), *pos)))??;
-            let buf = user_slice(a[1], a[2])?;
-            let mut tmp = alloc::vec![0u8; buf.len().min(1 << 20)];
+            let want = (a[2] as usize).min(1 << 20);
+            let _ = user_slice_mut(a[1], want as u64)?;
+            let mut tmp = alloc::vec![0u8; want];
             let n = fs::read_at(&path, pos, &mut tmp).map_err(fs_error)?;
-            buf[..n].copy_from_slice(&tmp[..n]);
+            let buf = user_slice_mut(a[1], n as u64)?;
+            buf.copy_from_slice(&tmp[..n]);
             with_handle(a[0], |h| h.file().map(|(_, pos, _)| *pos += n as u64))??;
             Ok(n as u64)
         }
@@ -2080,18 +2170,18 @@ fn call(n: u64, a: [u64; 5]) -> Result<u64, Error> {
                 return Err(Error::BadHandle);
             }
             // Check the buffers before taking a message off the queue.
-            user_slice(a[1], a[2])?;
-            user_slice(a[4], 24)?;
+            let _ = user_slice_mut(a[1], a[2])?;
+            let _ = user_slice_mut(a[4], 24)?;
             let timeout = (a[3] != sys::FOREVER).then_some(a[3]);
             let m = crate::ipc::recv(id, task::current_pid(), timeout, &kill_requested)?;
             let reply = match m.reply {
                 Some(r) => install(Handle::Port { id: r, own: false }).inspect_err(|_| crate::ipc::drop_sender(r)).unwrap_or(0),
                 None => 0,
             };
-            let buf = user_slice(a[1], a[2])?;
+            let buf = user_slice_mut(a[1], a[2])?;
             let n = m.data.len().min(buf.len());
             buf[..n].copy_from_slice(&m.data[..n]);
-            let info = user_slice(a[4], 24)?;
+            let info = user_slice_mut(a[4], 24)?;
             for (i, w) in [m.data.len() as u64, m.sender as u64, reply].iter().enumerate() {
                 info[i * 8..i * 8 + 8].copy_from_slice(&w.to_le_bytes());
             }
@@ -2100,23 +2190,23 @@ fn call(n: u64, a: [u64; 5]) -> Result<u64, Error> {
         sys::PORT_CALL => {
             let id = port_of(a[0])?.0;
             let data = user_slice(a[1], a[2].min(sys::PORT_MSG_MAX + 1))?.to_vec();
-            user_slice(a[3], a[4])?;
+            let _ = user_slice_mut(a[3], a[4])?;
             let answer = crate::ipc::call(id, data, task::current_pid(), None, &kill_requested)?;
-            let buf = user_slice(a[3], a[4])?;
+            let buf = user_slice_mut(a[3], a[4])?;
             let n = answer.len().min(buf.len());
             buf[..n].copy_from_slice(&answer[..n]);
             Ok(answer.len() as u64)
         }
         sys::PROC_NAME => {
             let name = process_name(a[0] as u32).ok_or(Error::NotFound)?;
-            let buf = user_slice(a[1], a[2])?;
+            let buf = user_slice_mut(a[1], a[2])?;
             let n = name.len().min(buf.len());
             buf[..n].copy_from_slice(&name.as_bytes()[..n]);
             Ok(name.len() as u64)
         }
         sys::APP_ID => {
             let id = current_app().ok_or(Error::NotFound)?.id;
-            let buf = user_slice(a[0], a[1])?;
+            let buf = user_slice_mut(a[0], a[1])?;
             let n = id.len().min(buf.len());
             buf[..n].copy_from_slice(&id.as_bytes()[..n]);
             Ok(id.len() as u64)
@@ -2133,7 +2223,7 @@ fn call(n: u64, a: [u64; 5]) -> Result<u64, Error> {
         sys::PICK_FILE => {
             let save = a[0] == sys::PICK_SAVE;
             let suggested = user_str(a[1], a[2])?.to_string();
-            user_slice(a[3], a[4])?;
+            let _ = user_slice_mut(a[3], a[4])?;
             if !crate::gui::active() {
                 return Err(Error::Unknown);
             }
@@ -2142,7 +2232,7 @@ fn call(n: u64, a: [u64; 5]) -> Result<u64, Error> {
             let path = fs::abs(&chosen).map_err(fs_error)?;
             // What the user chose, the app may use (and save over).
             grant(task::current_pid(), path, true);
-            let buf = user_slice(a[3], a[4])?;
+            let buf = user_slice_mut(a[3], a[4])?;
             let n = chosen.len().min(buf.len());
             buf[..n].copy_from_slice(&chosen.as_bytes()[..n]);
             Ok(chosen.len() as u64)
@@ -2155,7 +2245,7 @@ fn call(n: u64, a: [u64; 5]) -> Result<u64, Error> {
                 let kind = if st.kind == justfs::Kind::Dir { 'd' } else { 'f' };
                 text.push_str(&alloc::format!("{}\t{}\t{}\n", e.name, kind, st.size));
             }
-            let buf = user_slice(a[2], a[3])?;
+            let buf = user_slice_mut(a[2], a[3])?;
             let n = text.len().min(buf.len());
             buf[..n].copy_from_slice(&text.as_bytes()[..n]);
             Ok(text.len() as u64)
@@ -2184,6 +2274,11 @@ fn call(n: u64, a: [u64; 5]) -> Result<u64, Error> {
             // Then Debian's programs, by name, as the Terminal finds them.
             let path = find_program(&name, &cwd).or_else(|| find_linux_program(&name)).ok_or(Error::NotFound)?;
             crate::sandbox::check(&path, false)?;
+            if current_app().is_some() {
+                if !path.name().to_ascii_lowercase().ends_with(".app") || script(&path, &args)?.is_some() {
+                    return Err(Error::Denied);
+                }
+            }
             let capture = a[4] & sys::SPAWN_CAPTURE != 0;
             let me = task::current_pid();
             if capture {
@@ -2201,14 +2296,14 @@ fn call(n: u64, a: [u64; 5]) -> Result<u64, Error> {
         sys::ENV => {
             let name = user_str(a[0], a[1])?;
             let value = crate::linux::env_var(name).ok_or(Error::NotFound)?;
-            let buf = user_slice(a[2], a[3])?;
+            let buf = user_slice_mut(a[2], a[3])?;
             let n = value.len().min(buf.len());
             buf[..n].copy_from_slice(&value.as_bytes()[..n]);
             Ok(value.len() as u64)
         }
         sys::PROC_OUTPUT => {
             let me = task::current_pid();
-            let buf = user_slice(a[1], a[2])?;
+            let buf = user_slice_mut(a[1], a[2])?;
             let mut map = CAPTURED.lock();
             let (owner, kept) = map.get_mut(&(a[0] as u32)).ok_or(Error::NotFound)?;
             if *owner != me {
@@ -2221,23 +2316,29 @@ fn call(n: u64, a: [u64; 5]) -> Result<u64, Error> {
         }
         sys::WAIT => wait(a[0] as u32).map(|c| c as u64).ok_or(Error::NotFound),
         sys::MAP => {
-            let pages = mem::align_up(a[0].max(1), PAGE_SIZE) / PAGE_SIZE;
+            let pages = a[0].max(1).div_ceil(PAGE_SIZE);
             if pages > 1 << 18 {
                 return Err(Error::NoMemory);
             }
+            let bytes = pages.checked_mul(PAGE_SIZE).ok_or(Error::NoMemory)?;
+            let limit = (sys::USER_STACK_TOP - STACK_PAGES * PAGE_SIZE).min(USER_TOP);
             let pid = task::current_pid();
             let at = {
                 let mut procs = PROCS.lock();
                 let p = procs.get_mut(&pid).ok_or(Error::Unknown)?;
                 let at = p.heap_next;
-                p.heap_next += pages * PAGE_SIZE;
+                let end = at.checked_add(bytes).ok_or(Error::NoMemory)?;
+                if end > limit {
+                    return Err(Error::NoMemory);
+                }
+                p.heap_next = end;
                 at
             };
             map_user(at, pages).ok_or(Error::NoMemory)?;
             Ok(at)
         }
         sys::SYSINFO => {
-            let out = user_slice(a[0], (sys::SYSINFO_WORDS * 8) as u64)?;
+            let out = user_slice_mut(a[0], (sys::SYSINFO_WORDS * 8) as u64)?;
             let (free, total) = frame::stats();
             let devs = crate::dev::list();
             let words = [
@@ -2263,7 +2364,7 @@ fn call(n: u64, a: [u64; 5]) -> Result<u64, Error> {
             let pid = task::current_pid();
             let view = PROCS.lock().get(&pid).map(|p| p.fs.clone()).ok_or(Error::Unknown)?;
             let cwd = view.lock().cwd.to_string();
-            let buf = user_slice(a[0], a[1])?;
+            let buf = user_slice_mut(a[0], a[1])?;
             let n = cwd.len().min(buf.len());
             buf[..n].copy_from_slice(&cwd.as_bytes()[..n]);
             Ok(cwd.len() as u64)
@@ -2297,9 +2398,10 @@ fn call(n: u64, a: [u64; 5]) -> Result<u64, Error> {
         sys::WIN_SCALE => crate::gui::window::scale(task::current_pid(), a[0]),
         sys::THEME => Ok(crate::gui::window::theme()),
         sys::WIN_EVENT => {
-            let out = user_slice(a[1], 32)?;
+            let _ = user_slice_mut(a[1], 32)?;
             match crate::gui::window::next_event(task::current_pid(), a[0], a[2])? {
                 Some(ev) => {
+                    let out = user_slice_mut(a[1], 32)?;
                     for (i, w) in ev.iter().enumerate() {
                         out[i * 8..i * 8 + 8].copy_from_slice(&w.to_le_bytes());
                     }
@@ -2311,7 +2413,7 @@ fn call(n: u64, a: [u64; 5]) -> Result<u64, Error> {
         sys::WIN_CLOSE => crate::gui::window::close(task::current_pid(), a[0]).map(|_| 0),
         sys::WIN_DROPPED => {
             let text = crate::gui::window::dropped(task::current_pid(), a[0])?;
-            let buf = user_slice(a[1], a[2])?;
+            let buf = user_slice_mut(a[1], a[2])?;
             let n = text.len().min(buf.len());
             buf[..n].copy_from_slice(&text.as_bytes()[..n]);
             Ok(text.len() as u64)
@@ -2326,13 +2428,16 @@ fn call(n: u64, a: [u64; 5]) -> Result<u64, Error> {
             crate::gui::window::set_menus(task::current_pid(), a[0], &text).map(|_| 0)
         }
         sys::HTTP => {
+            if a[1] > 16 << 20 {
+                return Err(Error::TooLarge);
+            }
             let req = user_slice(a[0], a[1])?.to_vec();
-            user_slice(a[2], a[3])?;
+            let _ = user_slice_mut(a[2], a[3])?;
             if !crate::sandbox::device_allowed(task::current_pid(), "network") {
                 return Err(Error::Denied);
             }
             let reply = http_request(&req)?;
-            let buf = user_slice(a[2], a[3])?;
+            let buf = user_slice_mut(a[2], a[3])?;
             let n = reply.len().min(buf.len());
             buf[..n].copy_from_slice(&reply[..n]);
             let len = reply.len() as u64;
@@ -2353,7 +2458,7 @@ fn call(n: u64, a: [u64; 5]) -> Result<u64, Error> {
                 }
                 left.remove(i).1
             };
-            let buf = user_slice(a[0], a[1])?;
+            let buf = user_slice_mut(a[0], a[1])?;
             buf[..reply.len()].copy_from_slice(&reply);
             Ok(reply.len() as u64)
         }
@@ -2419,10 +2524,139 @@ pub fn fault(frame: &mut TrapFrame, what: &str) {
     };
     // A Linux program may handle it (SIGSEGV and the like); the journal
     // says where it was all the same.
+    // A stack overflow (the fault just by the stack pointer): the return
+    // addresses on the stack say which calls went round, for the journal.
+    let mut calls = String::new();
+    if frame.vector == 14 && cr2.abs_diff(frame.rsp) < 0x10000 {
+        // The faulting push leaves rsp inside the guard area itself: start
+        // the scan at the first readable page above it.
+        let mut start = frame.rsp;
+        let mut slice = user_slice(start, 8 * 1024);
+        for _ in 0..4 {
+            if slice.is_ok() { break; }
+            start = (start | 0xfff) + 1;
+            slice = user_slice(start, 8 * 1024);
+        }
+        if slice.is_ok() {
+            // Up to 8 MiB above it (a whole default Windows stack), so deep
+            // recursion, or a frame that takes most of the stack, shows where it began:
+            // a repeat of the call just before is counted, and past the first
+            // frames a call already listed is left out.
+            let pid = task::current_pid();
+            // Each with how far above the stack pointer it was first seen (KiB),
+            // so a frame that takes megabytes shows as a jump in the offsets.
+            let mut seen: Vec<(String, usize, u64)> = Vec::new();
+            // Past the first 40, the outermost calls (where the thread
+            // began the recursion), and how much of the stack was read.
+            let mut outer: Vec<(String, u64)> = Vec::new();
+            let mut read_kib = 0u64;
+            // How often each call is on the whole stack: a recursion that
+            // goes round through several libraries shows as the calls with
+            // the highest counts.
+            let mut counts: Vec<(String, u32)> = Vec::new();
+            // Zero words per MiB (a big buffer left mostly empty shows as
+            // whole megabytes of zeros), and addresses in code no file
+            // backs (a JIT's, which a recursion through it pushes over and
+            // over): value, count, first offset in KiB, start of its area.
+            let mut zeros = [0u32; 8];
+            let mut jit: Vec<(u64, u32, u64, u64)> = Vec::new();
+            // 32-bit code (a WoW64 Windows program) pushes 4-byte return
+            // addresses: read the stack in words of the code's size.
+            let size = if frame.cs == u64::from(crate::arch::gdt::USER_CODE32) { 4 } else { 8 };
+            for chunk in 0..1024u64 {
+                let Ok(words) = user_slice(start + chunk * 8 * 1024, 8 * 1024) else { break };
+                read_kib += 8;
+                for (i, w) in words.chunks_exact(size).enumerate() {
+                    let at = (chunk * 8 * 1024 + (i * size) as u64) / 1024;
+                    let mut b = [0u8; 8];
+                    b[..size].copy_from_slice(w);
+                    let v = u64::from_le_bytes(b);
+                    if v == 0 {
+                        zeros[(at / 1024) as usize] += 1;
+                    }
+                    if v < 0x10000 || v >= 0x8000_0000_0000 {
+                        continue;
+                    }
+                    let d = crate::linux::mm::describe(pid, v);
+                    if d.starts_with('(') || d.starts_with("0x") || !d.contains('+') {
+                        if let Some(area) = crate::linux::mm::anon_code(pid, v) {
+                            if let Some(j) = jit.iter().position(|e| e.0 == v) {
+                                jit[j].1 += 1;
+                            } else if jit.len() < 64 {
+                                jit.push((v, 1, at, area));
+                            }
+                        }
+                        continue;
+                    }
+                    if let Some(i) = counts.iter().position(|(s, _)| *s == d) {
+                        counts[i].1 += 1;
+                    } else if counts.len() < 96 {
+                        counts.push((d.clone(), 1));
+                    }
+                    if seen.len() >= 40 {
+                        if !seen.iter().any(|(s, _, _)| *s == d) && !outer.iter().any(|(s, _)| *s == d) {
+                            if outer.len() >= 16 {
+                                outer.remove(0);
+                            }
+                            outer.push((d, at));
+                        }
+                        continue;
+                    }
+                    if let Some(last) = seen.last_mut() {
+                        if last.0 == d {
+                            last.1 += 1;
+                            continue;
+                        }
+                    }
+                    if seen.len() >= 8 && seen.iter().any(|(s, _, _)| *s == d) {
+                        continue;
+                    }
+                    seen.push((d, 1, at));
+                }
+            }
+            for (d, n, at) in &seen {
+                calls.push_str(if calls.is_empty() { "; stack: " } else { " < " });
+                calls.push_str(d);
+                if *n > 1 {
+                    calls.push_str(&alloc::format!(" x{n}"));
+                }
+                calls.push_str(&alloc::format!(" @{at}K"));
+                if calls.len() > 1500 {
+                    break;
+                }
+            }
+            if !outer.is_empty() {
+                calls.push_str(" ... outer:");
+                for (d, at) in &outer {
+                    calls.push_str(&alloc::format!(" {d}@{at}K"));
+                }
+            }
+            counts.sort_by(|a, b| b.1.cmp(&a.1));
+            if counts.first().is_some_and(|c| c.1 > 4) {
+                calls.push_str(" ... most:");
+                for (d, n) in counts.iter().take(10).filter(|c| c.1 > 1) {
+                    calls.push_str(&alloc::format!(" {d} x{n}"));
+                }
+            }
+            if !jit.is_empty() {
+                jit.sort_by(|a, b| b.1.cmp(&a.1));
+                calls.push_str(" ... run-time code:");
+                for (v, n, at, area) in jit.iter().take(8) {
+                    calls.push_str(&alloc::format!(" {v:#x} (area {area:#x}) x{n} @{at}K"));
+                }
+            }
+            let words_mib = 1024 * 1024 / size as u32;
+            calls.push_str(" ... zero words per MiB:");
+            for (m, z) in zeros.iter().enumerate().take(read_kib.div_ceil(1024) as usize) {
+                calls.push_str(&alloc::format!(" {m}:{}%", z * 100 / words_mib));
+            }
+            calls.push_str(&alloc::format!(" ({read_kib} KiB read)"));
+        }
+    }
     if crate::linux::signal::fault(frame, cr2) {
         crate::debug!(
             "linux",
-            "{} (process {}, thread {}): {what} at {place}{extra}, to its handler",
+            "{} (process {}, thread {}): {what} at {place}{extra}, to its handler{calls}",
             current_name(),
             task::current_pid(),
             task::current_tid()
@@ -2468,7 +2702,8 @@ pub fn processes() -> Vec<ProcInfo> {
 
 /// The memory of process `pid`: its own and what it shares, in bytes.
 pub fn memory_of(pid: u32) -> (u64, u64) {
-    let cr3 = PROCS.lock().get(&pid).filter(|p| !p.shared_vm).map_or(0, |p| p.cr3);
+    let procs = PROCS.lock();
+    let cr3 = procs.get(&pid).filter(|p| !p.shared_vm).map_or(0, |p| p.cr3);
     if cr3 == 0 {
         (0, 0)
     } else {
@@ -2478,17 +2713,16 @@ pub fn memory_of(pid: u32) -> (u64, u64) {
 
 /// The running programs and the memory each has.
 pub fn processes_with_memory() -> Vec<ProcInfo> {
-    PROCS
-        .lock()
+    let procs = PROCS.lock();
+    procs
         .iter()
         .filter(|(_, p)| p.state == State::Running)
-        .map(|(&pid, p)| (pid, p.name.clone(), p.label.clone(), p.cr3, p.shared_vm))
-        .collect::<Vec<_>>()
-        .into_iter()
-        .map(|(pid, name, label, cr3, shared_vm)| {
+        .map(|(&pid, p)| {
             // A vfork child runs in its parent's memory: none of it is its own.
-            let (memory, shared) = if shared_vm || cr3 == 0 { (0, 0) } else { crate::mem::paging::resident(cr3) };
-            ProcInfo { pid, label: label.unwrap_or_else(|| name.clone()), name, memory, shared }
+            let (memory, shared) = if p.shared_vm || p.cr3 == 0 { (0, 0) } else { crate::mem::paging::resident(p.cr3) };
+            let name = p.name.clone();
+            let label = p.label.clone().unwrap_or_else(|| name.clone());
+            ProcInfo { pid, label, name, memory, shared }
         })
         .collect()
 }

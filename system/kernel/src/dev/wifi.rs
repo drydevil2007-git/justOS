@@ -11,9 +11,9 @@
 use crate::sync::IrqLock;
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
-use justdk::{Status, WifiDesc, WifiLink, E_INVAL, OK};
+use justdk::{Status, WifiDesc, WifiKey, WifiLink, E_INVAL, E_UNSUPPORTED, OK, WIFI_FULLMAC};
 use justwifi::sim;
-use justwifi::sta::{Link, RxInfo};
+use justwifi::sta::{CardKey, Link, RxInfo};
 
 type Mac = [u8; 6];
 
@@ -165,11 +165,51 @@ pub fn set_link(radio: u32, link: Option<&Link>) -> Status {
     unsafe { ((*d).set_link)((*d).ctx, p) }
 }
 
+/// A key for a card that encrypts by itself.
+pub fn set_key(radio: u32, key: &CardKey) -> Status {
+    let backend = match RADIOS.lock().get(radio as usize) {
+        Some(Some(r)) => r.backend,
+        _ => return E_INVAL,
+    };
+    let Backend::Driver(d) = backend else { return E_UNSUPPORTED };
+    if !fullmac(&backend) || key.key.len() > 32 {
+        return E_INVAL;
+    }
+    let mut k = WifiKey {
+        pairwise: key.pairwise as u8,
+        index: key.index,
+        tkip: key.tkip as u8,
+        len: key.key.len() as u8,
+        key: [0; 32],
+        _pad: [0; 4],
+        rsc: key.rsc,
+    };
+    k.key[..key.key.len()].copy_from_slice(&key.key);
+    // SAFETY: as in `send`; `k` lives for the call, and a full MAC
+    // descriptor has the field.
+    unsafe {
+        match (*d).set_key {
+            Some(f) => f((*d).ctx, &k),
+            None => E_UNSUPPORTED,
+        }
+    }
+}
+
+/// Does the card associate and encrypt by itself?
+fn fullmac(b: &Backend) -> bool {
+    match b {
+        // SAFETY: the descriptor stays valid while the radio exists.
+        Backend::Driver(d) => unsafe { (**d).flags & WIFI_FULLMAC != 0 },
+        Backend::Sim(_) => false,
+    }
+}
+
 pub struct RadioInfo {
     pub index: u32,
     pub device: u32,
     pub mac: Mac,
     pub channels: Vec<u8>,
+    pub fullmac: bool,
     /// The test radio's Ethernet interface.
     pub sim: Option<u32>,
     pub rx: u64,
@@ -187,6 +227,7 @@ pub fn list() -> Vec<RadioInfo> {
             device: r.device,
             mac: r.mac,
             channels: r.channels.clone(),
+            fullmac: fullmac(&r.backend),
             sim: match r.backend {
                 Backend::Sim(i) => Some(i),
                 Backend::Driver(_) => None,

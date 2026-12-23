@@ -6,6 +6,11 @@
 //!
 //! Everything runs in software: the card sends and receives plain 802.11
 //! frames (it adds and checks the FCS, acknowledges, retries).
+//!
+//! Some cards ("full MAC") associate and encrypt by themselves. For those
+//! ([`Station::set_fullmac`]) the station still chooses the network and runs
+//! the supplicant's handshakes, but data frames go to and come from the
+//! driver in clear, and the keys are handed over with [`Out::Key`].
 
 use crate::crypto::{bip_check, ccmp_decrypt, ccmp_encrypt, psk};
 use crate::eap::{EapConfig, EapError, Peer};
@@ -48,8 +53,24 @@ pub enum Out {
     Ether(Vec<u8>),
     /// Joined a network (the IP stack may ask for an address) or left it.
     Link(Option<Link>),
+    /// A key for a card that encrypts by itself (full MAC only).
+    Key(CardKey),
     /// A line for the system log.
     Log(String),
+}
+
+/// A key the card encrypts and decrypts with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CardKey {
+    /// For frames to and from the access point (index 0); the group's
+    /// otherwise.
+    pub pairwise: bool,
+    pub index: u8,
+    /// TKIP (group key only, 32 bytes) rather than CCMP (16).
+    pub tkip: bool,
+    pub key: Vec<u8>,
+    /// The packet number of the last frame the sender used it for.
+    pub rsc: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,8 +208,14 @@ struct Conn {
 /// How long to listen on a channel while scanning (ms).
 const DWELL_ACTIVE: u64 = 60;
 const DWELL_PASSIVE: u64 = 120;
+/// More for a full MAC card: its firmware scans the channel and reports after.
+const DWELL_FULLMAC: u64 = 60;
+/// How long a full MAC card's firmware may take to associate.
+const ASSOC_FULLMAC: u64 = 6000;
 /// No beacon for this long: the network is gone.
 const BEACON_LOSS_MS: u64 = 8000;
+/// The most access points remembered.
+pub(crate) const MAX_BSS: usize = 512;
 /// Networks heard longer ago than this are forgotten.
 const BSS_AGE_MS: u64 = 60_000;
 
@@ -235,6 +262,8 @@ pub struct Station {
     /// The SHA-256 of the authentication server's certificate, after an
     /// 802.1X login.
     eap_pin: Option<[u8; 32]>,
+    /// The card associates and encrypts by itself.
+    fullmac: bool,
 }
 
 /// Randomness for TLS until [`Station::set_tls`] gives the system's:
@@ -288,7 +317,15 @@ impl Station {
             tls_rng: weak_rng,
             wall: 0,
             eap_pin: None,
+            fullmac: false,
         }
+    }
+
+    /// The card associates, encrypts and watches the beacons by itself.
+    /// What its firmware does not leave to us is not offered: SAE and
+    /// protected management frames.
+    pub fn set_fullmac(&mut self, on: bool) {
+        self.fullmac = on;
     }
 
     /// What 802.1X's TLS needs: the trusted roots, the system's random
@@ -325,6 +362,9 @@ impl Station {
     }
 
     fn tune(&mut self, ch: u8) {
+        if self.fullmac && self.scan.is_none() {
+            return; // the firmware goes to the network's channel by itself
+        }
         if self.channel != ch {
             self.channel = ch;
             self.out.push(Out::Channel(ch));
@@ -417,12 +457,15 @@ impl Station {
             }
         }
         let s = self.scan.as_mut().unwrap();
-        s.until = now + if probe { DWELL_ACTIVE } else { DWELL_PASSIVE };
+        s.until = now + if probe { DWELL_ACTIVE } else { DWELL_PASSIVE } + if self.fullmac { DWELL_FULLMAC } else { 0 };
     }
 
     /// Tells the access point we sleep (before leaving its channel) or are
     /// awake again: a null data frame with the power management bit.
     fn power_save(&mut self, on: bool) {
+        if self.fullmac {
+            return; // the firmware does
+        }
         let Some(c) = &self.conn else { return };
         let bssid = c.bss.bssid;
         let seq = self.next_seq();
@@ -544,7 +587,13 @@ impl Station {
             _ => {
                 let Some(pw) = password.clone() else { return self.fail(Failure::NeedPassword) };
                 let akms = &rsn.as_ref().unwrap().akms;
-                let pick = if akms.contains(&frame::AKM_SAE) {
+                let pick = if self.fullmac && akms.contains(&frame::AKM_PSK) {
+                    Akm::Psk
+                } else if akms.contains(&frame::AKM_SAE) {
+                    if self.fullmac {
+                        self.log(String::from("this card's firmware does not do WPA3"));
+                        return self.fail(Failure::Unsupported);
+                    }
                     Akm::Sae
                 } else if akms.contains(&frame::AKM_PSK_SHA256) {
                     Akm::PskSha256
@@ -582,7 +631,11 @@ impl Station {
             if ap_mfpr && !bip_ok {
                 return self.fail(Failure::Unsupported);
             }
-            pmf = ap_mfpc && bip_ok;
+            if ap_mfpr && self.fullmac {
+                self.log(String::from("the network requires protected management frames, which this card's firmware does not do"));
+                return self.fail(Failure::Unsupported);
+            }
+            pmf = ap_mfpc && bip_ok && !self.fullmac;
             let mut caps = 0;
             if pmf || akm == Akm::Sae && bip_ok {
                 caps |= frame::RSN_CAP_MFPC;
@@ -697,9 +750,10 @@ impl Station {
     fn send_assoc(&mut self, now: u64) {
         let seq = self.next_seq();
         let mac = self.mac;
+        let wait = if self.fullmac { ASSOC_FULLMAC } else { 300 };
         let c = self.conn.as_mut().unwrap();
         c.step = Step::Assoc;
-        c.deadline = now + 300;
+        c.deadline = now + wait;
         let rsn = (!c.rsn_ie.is_empty()).then(|| c.rsn_ie[2..].to_vec());
         let f = frame::assoc_request(&c.bss, &mac, seq, rsn.as_deref(), c.rsnx);
         self.state = State::Associating;
@@ -713,8 +767,10 @@ impl Station {
     pub fn deadline(&self) -> Option<u64> {
         let mut d = self.scan.as_ref().map(|s| s.until);
         if let Some(c) = &self.conn {
-            let t = if c.step == Step::Up { c.last_beacon + BEACON_LOSS_MS } else { c.deadline };
-            d = Some(d.map_or(t, |x| x.min(t)));
+            if c.step != Step::Up || !self.fullmac {
+                let t = if c.step == Step::Up { c.last_beacon + BEACON_LOSS_MS } else { c.deadline };
+                d = Some(d.map_or(t, |x| x.min(t)));
+            }
         }
         if let Some(r) = self.reconnect_at {
             d = Some(d.map_or(r, |x| x.min(r)));
@@ -744,7 +800,8 @@ impl Station {
         }
         let Some(c) = &mut self.conn else { return };
         if c.step == Step::Up {
-            if now > c.last_beacon + BEACON_LOSS_MS {
+            // (A full MAC card tells when the beacons stop.)
+            if !self.fullmac && now > c.last_beacon + BEACON_LOSS_MS {
                 self.fail(Failure::Lost);
             }
             return;
@@ -758,7 +815,7 @@ impl Station {
         match step {
             Step::Auth | Step::SaeCommit | Step::SaeConfirm if tries < 4 => self.send_auth(now),
             Step::SaeConfirm => self.fail(Failure::WrongPassword),
-            Step::Assoc if tries < 4 => self.send_assoc(now),
+            Step::Assoc if tries < if self.fullmac { 2 } else { 4 } => self.send_assoc(now),
             Step::Keys => {
                 let f = if c.got_msg1 { Failure::WrongPassword } else { Failure::Timeout };
                 self.fail(f)
@@ -781,6 +838,13 @@ impl Station {
                     if let Some(c) = &mut self.conn {
                         if c.bss.bssid == b.bssid {
                             c.last_beacon = now;
+                        }
+                    }
+                    if self.bss.len() >= MAX_BSS && !self.bss.contains_key(&b.bssid) {
+                        // Someone makes networks up: the longest unheard goes.
+                        let ours = self.conn.as_ref().map(|c| c.bss.bssid);
+                        if let Some(old) = self.bss.values().filter(|b| Some(b.bssid) != ours).min_by_key(|b| b.seen).map(|b| b.bssid) {
+                            self.bss.remove(&old);
                         }
                     }
                     self.bss.insert(b.bssid, b);
@@ -1021,7 +1085,9 @@ impl Station {
         } else {
             body.to_vec()
         };
-        let protected = h.flags & frame::FLAG_PROTECTED != 0;
+        // A full MAC card decrypts: once it has the keys, what it passes on
+        // was protected on the air.
+        let protected = h.flags & frame::FLAG_PROTECTED != 0 || self.fullmac && c.ptk.is_some();
         for e in frame::to_ethernet(h, &plain) {
             if e.len() < 14 {
                 continue;
@@ -1167,17 +1233,18 @@ impl Station {
             let frame = m4.build_signed(akm, &ptk.kck);
             self.send_eapol(frame);
             let c = self.conn.as_mut().unwrap();
-            c.ptk = Some(ptk);
-            c.tx_pn = 0;
-            c.rx_pn = [0; 17];
-            if let Some(g) = kd.gtk {
-                c.gtk_pn = u64::from_le_bytes([k.rsc[0], k.rsc[1], k.rsc[2], k.rsc[3], k.rsc[4], k.rsc[5], 0, 0]);
-                c.gtk = Some(g);
+            // A repeated message 3 is answered but does not install the same
+            // key again: the packet numbers would start over (KRACK).
+            if c.ptk.as_ref().is_none_or(|p| p.tk != ptk.tk) {
+                if self.fullmac {
+                    self.out.push(Out::Key(CardKey { pairwise: true, index: 0, tkip: false, key: ptk.tk.to_vec(), rsc: 0 }));
+                }
+                c.ptk = Some(ptk);
+                c.tx_pn = 0;
+                c.rx_pn = [0; 17];
             }
-            if let Some((ig, ipn)) = kd.igtk {
-                c.igtk = Some(ig);
-                c.igtk_pn = ipn;
-            }
+            self.group_keys(kd, &k.rsc);
+            let c = self.conn.as_mut().unwrap();
             if c.step != Step::Up {
                 self.log(format!("4-way handshake done ({akm:?})"));
                 self.up();
@@ -1193,20 +1260,34 @@ impl Station {
             c.replay = Some(k.replay);
             let Some(data) = eapol::decrypt_data(&ptk.kek, &k.data) else { return };
             let kd = eapol::parse_key_data(&data);
-            if let Some(g) = kd.gtk {
-                c.gtk_pn = u64::from_le_bytes([k.rsc[0], k.rsc[1], k.rsc[2], k.rsc[3], k.rsc[4], k.rsc[5], 0, 0]);
-                let id = g.id;
-                c.gtk = Some(g);
+            if let Some(id) = kd.gtk.as_ref().map(|g| g.id) {
                 self.log(format!("group key {id} installed"));
-            }
-            let c = self.conn.as_mut().unwrap();
-            if let Some((ig, ipn)) = kd.igtk {
-                c.igtk = Some(ig);
-                c.igtk_pn = ipn;
             }
             let mut m2 = Key { eapol_version: k.eapol_version, info: version | eapol::KI_MIC | eapol::KI_SECURE, replay: k.replay, ..Key::default() };
             let frame = m2.build_signed(akm, &ptk.kck);
             self.send_eapol(frame);
+            self.group_keys(kd, &k.rsc);
+        }
+    }
+
+    /// Installs the group keys the access point sent, unless they are the
+    /// ones in use (their packet numbers must not go back).
+    fn group_keys(&mut self, kd: eapol::KeyData, rsc: &[u8]) {
+        let Some(c) = &mut self.conn else { return };
+        if let Some(g) = kd.gtk {
+            if c.gtk.as_ref().is_none_or(|o| o.id != g.id || o.key != g.key) {
+                c.gtk_pn = u64::from_le_bytes([rsc[0], rsc[1], rsc[2], rsc[3], rsc[4], rsc[5], 0, 0]);
+                if self.fullmac {
+                    self.out.push(Out::Key(CardKey { pairwise: false, index: g.id, tkip: c.group_tkip, key: g.key.to_vec(), rsc: c.gtk_pn }));
+                }
+                c.gtk = Some(g);
+            }
+        }
+        if let Some((ig, ipn)) = kd.igtk {
+            if c.igtk.as_ref().is_none_or(|o| o.id != ig.id || o.key != ig.key) {
+                c.igtk = Some(ig);
+                c.igtk_pn = ipn;
+            }
         }
     }
 
@@ -1237,6 +1318,7 @@ impl Station {
         }
         let body = frame::llc(ethertype, &eth[14..]);
         let f = match &c.ptk {
+            Some(_) if self.fullmac => [h, body].concat(),
             Some(ptk) => {
                 h[1] |= frame::FLAG_PROTECTED;
                 c.tx_pn += 1;

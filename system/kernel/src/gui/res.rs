@@ -102,17 +102,63 @@ pub fn with_icon_at<T>(name: &str, size: i32, k: i32, f: impl FnOnce(&Canvas) ->
         let guard = ICONS.lock();
         return guard.as_ref()?.files.get(&key)?.as_ref().map(f);
     }
+    let today = (name == "calendar").then(|| crate::time::from_epoch(crate::time::now()));
     let mut guard = ICONS.lock();
     let icons = guard.as_mut()?;
     let id = icons.names.iter().position(|n| n == name)?;
+    if let Some(d) = &today {
+        // The day it was drawn for: a new day draws it again.
+        let stamp = d.year * 400 + d.month * 32 + d.day;
+        if CALENDAR_DAY.swap(stamp, core::sync::atomic::Ordering::Relaxed) != stamp {
+            icons.cache.retain(|key, _| key.0 != id);
+        }
+    }
     if !icons.cache.contains_key(&(id, size, k)) {
         let cols = icons.atlas.w / CELL;
+        if cols <= 0 {
+            return None;
+        }
         let cell = Rect::new((id as i32 % cols) * CELL, (id as i32 / cols) * CELL, CELL, CELL);
-        let img = icons.atlas.crop(cell);
+        let mut img = icons.atlas.crop(cell);
+        if let Some(d) = &today {
+            draw_today(&mut img, d);
+        }
         let img = if size == CELL && k == 1 { img } else { img.scaled_at(size, size, k) };
         icons.cache.insert((id, size, k), img);
     }
     Some(f(&icons.cache[&(id, size, k)]))
+}
+
+/// The day the calendar's icon shows (year * 400 + month * 32 + day).
+static CALENDAR_DAY: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+/// Writes today on the calendar's icon (128 px), over the day the picture
+/// was drawn with: the day of the week, red, and the day of the month.
+fn draw_today(img: &mut Canvas, d: &crate::time::DateTime) {
+    use super::text;
+    use justgfx::Font;
+    // The white sheet between the two lines and the number.
+    img.fill(Rect::new(30, 33, 68, 55), 0xFFFF_FFFF);
+    // Three letters (LUN, MON), two in German as calendars there write them (SO).
+    let letters = if justlang::current() == justlang::Lang::De { 2 } else { 3 };
+    let day: String = justlang::weekday(d.weekday as usize).chars().take(letters).flat_map(char::to_uppercase).collect();
+    let num = alloc::format!("{}", d.day);
+    // Each text with the top of its capitals where the picture has them
+    // (y 36 and 60), centred on x 64.
+    // `bold`: drawn twice a pixel apart, as heavy as the picture's number.
+    let put = |img: &mut Canvas, font: Font, s: &str, size: i32, top: i32, color: u32, bold: bool| {
+        let (_, ascent) = text::metrics(font);
+        let w = text::width(font, s) + bold as i32;
+        let (x, y) = (64 - w / 2, top - (ascent - size * 72 / 100));
+        justlang::raw(|| {
+            text::draw(img, font, x, y, s, color);
+            if bold {
+                text::draw(img, font, x + 1, y, s, color);
+            }
+        });
+    };
+    put(img, Font::Caps, &day, 11, 36, 0xFFFF_685F, false);
+    put(img, Font::Title, &num, 32, 60, 0xFF56_575B, true);
 }
 
 /// The justOS logo (`logo.qoi`: the symbol and the wordmark, from the

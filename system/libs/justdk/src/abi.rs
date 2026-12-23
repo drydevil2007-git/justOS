@@ -245,7 +245,8 @@ pub struct BlockDesc {
 /// Key press/release: `code` is a USB HID usage (page 7), `value` one of
 /// [`KEY_RELEASED`], [`KEY_PRESSED`], [`KEY_REPEAT`].
 pub const INPUT_KEY: u32 = 1;
-/// Relative motion: `code` is [`AXIS_X`], [`AXIS_Y`] or [`AXIS_WHEEL`].
+/// Relative motion: `code` is [`AXIS_X`], [`AXIS_Y`], [`AXIS_WHEEL`] or
+/// [`AXIS_HWHEEL`].
 pub const INPUT_REL: u32 = 2;
 /// Pointer button: `code` 0 = left, 1 = right, 2 = middle; `value` 1/0.
 pub const INPUT_BUTTON: u32 = 3;
@@ -277,6 +278,10 @@ pub const AXIS_WHEEL: u32 = 2;
 /// then a finger: a long touch is the right button, touching a text field
 /// brings up the keyboard on the screen.
 pub const AXIS_TOUCH: u32 = 3;
+/// With [`INPUT_REL`]: the horizontal wheel (a tilting wheel, a pan
+/// control, two fingers sideways on a touchpad), in notches; positive
+/// scrolls right.
+pub const AXIS_HWHEEL: u32 = 4;
 
 // ----------------------------------------------------------------------------
 // Network
@@ -307,6 +312,31 @@ pub type WifiChannel = unsafe extern "C" fn(ctx: *mut c_void, channel: u32) -> S
 /// cards that filter by BSSID or keep power save state need to know.
 pub type WifiSetLink = unsafe extern "C" fn(ctx: *mut c_void, link: *const WifiLink) -> Status;
 
+/// Gives a card that encrypts by itself ([`WIFI_FULLMAC`]) a key.
+pub type WifiSetKey = unsafe extern "C" fn(ctx: *mut c_void, key: *const WifiKey) -> Status;
+
+/// [`WifiDesc::flags`]: the card's firmware associates and encrypts by
+/// itself. The kernel sends data frames in clear and takes them in clear,
+/// hands the keys to [`WifiDesc::set_key`] and leaves the beacons to the
+/// card (the driver passes a deauthentication when the network is lost).
+pub const WIFI_FULLMAC: u32 = 1;
+
+/// A key for [`WifiSetKey`].
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct WifiKey {
+    /// 1: for frames to and from the access point; 0: the group's.
+    pub pairwise: u8,
+    pub index: u8,
+    /// 1: TKIP (32 bytes), 0: CCMP (16 bytes).
+    pub tkip: u8,
+    pub len: u8,
+    pub key: [u8; 32],
+    pub _pad: [u8; 4],
+    /// The packet number of the last frame sent with it.
+    pub rsc: u64,
+}
+
 /// The network a Wi-Fi station joined.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -331,14 +361,23 @@ pub struct WifiDesc {
     /// The channels the card may use; null for every channel justOS knows.
     pub channels: *const u8,
     pub channel_count: u32,
-    pub _pad2: u32,
+    /// [`WIFI_FULLMAC`], or 0.
+    pub flags: u32,
     pub send: WifiSend,
     pub set_channel: WifiChannel,
     pub set_link: WifiSetLink,
+    /// Read only with [`WIFI_FULLMAC`].
+    pub set_key: Option<WifiSetKey>,
 }
 
 // ----------------------------------------------------------------------------
 // Sound
+
+/// The sound goes to this output by itself only when there is no other (a
+/// monitor's loudspeakers); it can always be chosen.
+pub const AUDIO_SECONDARY: u32 = 1;
+/// Nothing is plugged into this output now: it is not offered.
+pub const AUDIO_UNPLUGGED: u32 = 2;
 
 /// Queues `frames` frames of interleaved signed 16-bit samples (`channels`
 /// per frame, at `rate`). Blocks while the device's buffer is full; returns
@@ -660,6 +699,38 @@ pub struct KernelApi {
     /// [`GpuDesc`]); returns its number. Programs reach it as a Linux
     /// render node (/dev/dri/renderD128 and on).
     pub gpu_register: unsafe extern "C" fn(device: u32, desc: *const GpuDesc) -> Status,
+    // Intel graphics
+    /// Registers an Intel GPU that runs programs' batch buffers (see
+    /// [`I915Desc`]); programs reach it through the Linux i915 interface
+    /// (/dev/dri/renderD129), the one Mesa's iris and anv drivers speak.
+    pub i915_register: unsafe extern "C" fn(device: u32, desc: *const I915Desc) -> Status,
+    // AMD graphics
+    /// Registers an AMD GPU that runs programs' command buffers (see
+    /// [`AmdgpuDesc`]); programs reach it through the Linux amdgpu interface
+    /// (/dev/dri/renderD130), the one Mesa's radeonsi and radv drivers speak.
+    pub amdgpu_register: unsafe extern "C" fn(device: u32, desc: *const AmdgpuDesc) -> Status,
+    // Network links
+    /// The link of network interface `iface` (the number `net_register`
+    /// returned) came up or went down. Until a driver says otherwise it is
+    /// up. The kernel asks for an address when it comes back. Safe from any
+    /// thread and in interrupt handlers.
+    pub net_link: unsafe extern "C" fn(iface: u32, up: bool),
+
+    // ACPI
+    /// The first ACPI table with this signature, checked, header included;
+    /// null if the firmware has none. It stays where it is, read-only.
+    pub acpi_table: unsafe extern "C" fn(signature: *const u8, len: *mut usize) -> *const u8,
+    // Sound outputs that come and go
+    /// Says how the kernel should treat sound output `output` (the number
+    /// `audio_register` returned): [`AUDIO_SECONDARY`] and
+    /// [`AUDIO_UNPLUGGED`], or 0 for an ordinary one. Safe from any thread
+    /// (not from interrupt handlers).
+    pub audio_state: unsafe extern "C" fn(output: u32, state: u32) -> Status,
+    // Intel graphics
+    /// The table that describes an Intel GPU's hardware, as its GuC firmware
+    /// gives it (Meteor Lake and later: Mesa needs it), copied. To be called
+    /// before `i915_register`.
+    pub i915_hwconfig: unsafe extern "C" fn(device: u32, table: *const u8, len: usize) -> Status,
 }
 
 // ----------------------------------------------------------------------------
@@ -708,6 +779,195 @@ pub struct GpuDesc {
 // SAFETY: the context belongs to the driver, whose submit is thread-safe.
 unsafe impl Send for GpuDesc {}
 unsafe impl Sync for GpuDesc {}
+
+// ----------------------------------------------------------------------------
+// Intel graphics
+
+/// A buffer a batch uses: `pages` physical pages (4 KiB each), to be seen at
+/// `addr` in the address space (canonical form cut to 48 bits). `key` names
+/// the buffer: the same key at the same address with the same size is
+/// already mapped from an earlier batch.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct I915Object {
+    pub addr: u64,
+    pub pages: *const u64,
+    pub count: usize,
+    pub key: u64,
+    /// Bit 0: the batch writes it.
+    pub flags: u32,
+    pub _pad: u32,
+}
+
+/// A new address space: its number (1 and on) or an error.
+pub type I915VmCreate = unsafe extern "C" fn(ctx: *mut c_void) -> Status;
+pub type I915VmDestroy = unsafe extern "C" fn(ctx: *mut c_void, vm: u32);
+/// Runs a batch on `engine` (0: render) in address space `vm`: maps the
+/// objects, then runs `len` bytes from `batch` (an address in `vm`). Returns
+/// once the batch is queued; `done(cookie, 0)` is called once the GPU
+/// finished it (`done(cookie, 1)` if it hung and the engine was reset), from
+/// the driver's thread. The pages stay the caller's until then.
+pub type I915Submit = unsafe extern "C" fn(
+    ctx: *mut c_void,
+    vm: u32,
+    engine: u32,
+    objects: *const I915Object,
+    count: usize,
+    batch: u64,
+    len: u64,
+    done: GpuDone,
+    cookie: *mut c_void,
+) -> Status;
+/// Reads a register programs may read (the render engine's timestamp,
+/// 0x2358): OK and the value, or an error.
+pub type I915RegRead = unsafe extern "C" fn(ctx: *mut c_void, offset: u64, out: *mut u64) -> Status;
+
+/// An Intel GPU's description and calls (see [`KernelApi::i915_register`]).
+#[repr(C)]
+pub struct I915Desc {
+    pub ctx: *mut c_void,
+    /// The command streamer's timestamp frequency, in Hz.
+    pub timestamp_hz: u64,
+    /// Bit masks of the enabled slices and of the subslices of each slice
+    /// (for Gen12 the dual subslices), and the EUs of a subslice.
+    pub slice_mask: u32,
+    pub subslice_mask: u32,
+    pub eu_per_subslice: u32,
+    /// 1 if the GPU shares the processor's last-level cache.
+    pub llc: u32,
+    pub vm_create: I915VmCreate,
+    pub vm_destroy: I915VmDestroy,
+    pub submit: I915Submit,
+    pub reg_read: I915RegRead,
+}
+
+// SAFETY: the context belongs to the driver, whose calls are thread-safe.
+unsafe impl Send for I915Desc {}
+unsafe impl Sync for I915Desc {}
+
+// ----------------------------------------------------------------------------
+// AMD graphics
+
+/// [`AmdgpuMap::kind`]: pages of the computer's memory (`pages`).
+pub const AMDGPU_MAP_SYSTEM: u32 = 0;
+/// Video memory, from the offset `video`.
+pub const AMDGPU_MAP_VIDEO: u32 = 1;
+/// No memory: reads give zeros, writes are lost.
+pub const AMDGPU_MAP_SPARSE: u32 = 2;
+/// Takes the mapping away.
+pub const AMDGPU_MAP_NONE: u32 = 3;
+
+/// A change of an address space: `count` pages (4 KiB) from `addr`. A range
+/// that is already mapped is to be taken away first.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AmdgpuMap {
+    pub vm: u32,
+    /// `AMDGPU_MAP_*`.
+    pub kind: u32,
+    pub addr: u64,
+    pub count: u64,
+    /// The physical pages; read during the call only.
+    pub pages: *const u64,
+    pub video: u64,
+    /// The `AMDGPU_VM_PAGE_*` and `AMDGPU_VM_MTYPE_*` bits of the DRM
+    /// interface.
+    pub flags: u32,
+    pub _pad: u32,
+}
+
+/// A command buffer: `dwords` at `addr` in the job's address space.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AmdgpuIb {
+    pub addr: u64,
+    pub dwords: u32,
+    /// The `AMDGPU_IB_FLAG_*` bits of the DRM interface.
+    pub flags: u32,
+}
+
+/// A new address space: its number (1 and on) or an error.
+pub type AmdgpuVmCreate = unsafe extern "C" fn(ctx: *mut c_void) -> Status;
+/// Its jobs and changes still queued are done first.
+pub type AmdgpuVmDestroy = unsafe extern "C" fn(ctx: *mut c_void, vm: u32);
+/// Takes `bytes` of video memory, zeroed, at a multiple of `align` (both
+/// multiples of 4 KiB); `visible`: where the processor can reach it.
+pub type AmdgpuAlloc = unsafe extern "C" fn(ctx: *mut c_void, bytes: u64, align: u64, visible: bool, offset: *mut u64) -> Status;
+pub type AmdgpuFree = unsafe extern "C" fn(ctx: *mut c_void, offset: u64, bytes: u64);
+/// Changes and jobs are done in the order they are given. These return once
+/// the work is queued; `done(cookie, 0)` is called from the driver's thread
+/// when it is over (another answer: it failed), and the memory it uses stays
+/// the caller's until then. If they return an error `done` is not called.
+pub type AmdgpuVmMap = unsafe extern "C" fn(ctx: *mut c_void, map: *const AmdgpuMap, done: GpuDone, cookie: *mut c_void) -> Status;
+/// Runs command buffers on the graphics ring. `client` names the DRM
+/// context: the GPU's state is loaded anew when it changes.
+pub type AmdgpuSubmit = unsafe extern "C" fn(
+    ctx: *mut c_void,
+    vm: u32,
+    client: u64,
+    ibs: *const AmdgpuIb,
+    count: usize,
+    done: GpuDone,
+    cookie: *mut c_void,
+) -> Status;
+/// The GPU's clock, the one its timestamps count.
+pub type AmdgpuClock = unsafe extern "C" fn(ctx: *mut c_void) -> u64;
+
+/// An AMD GPU's description and calls (see [`KernelApi::amdgpu_register`]).
+#[repr(C)]
+pub struct AmdgpuDesc {
+    pub ctx: *mut c_void,
+    pub pci_device: u32,
+    pub pci_revision: u32,
+    /// `AMDGPU_FAMILY_*` and the revisions, as Linux numbers them.
+    pub family: u32,
+    pub chip_revision: u32,
+    pub external_revision: u32,
+    /// The graphics block's version (major, minor); above the 8 bits of the
+    /// minor one, `PA_SC_TILE_STEERING_OVERRIDE` where it is not 0.
+    pub gc_major: u32,
+    pub gc_minor: u32,
+    pub clock_khz: u32,
+    pub shader_engines: u32,
+    pub arrays_per_engine: u32,
+    /// Compute units of a shader array, disabled ones included.
+    pub units_per_array: u32,
+    /// The working units of each array: engine * 4 + array.
+    pub units: [u32; 16],
+    pub backends_per_engine: u32,
+    pub backends_mask: u32,
+    pub gb_addr_config: u32,
+    pub tcc_blocks: u32,
+    pub tcc_disabled: u32,
+    pub wave_size: u32,
+    pub gprs: u32,
+    pub gs_threads: u32,
+    pub gs_table_depth: u32,
+    pub gs_prim_depth: u32,
+    pub double_offchip_lds: u32,
+    pub vram_bits: u32,
+    /// Firmware versions: ME, PFP, CE, MEC, RLC, SDMA.
+    pub firmware: [u32; 6],
+    /// Highest shader and memory clocks, in kHz.
+    pub shader_khz: u64,
+    pub memory_khz: u64,
+    /// Video memory programs may use, and the part the processor reaches,
+    /// at physical address `visible_phys` + offset.
+    pub vram_size: u64,
+    pub visible_size: u64,
+    pub visible_phys: u64,
+    pub vm_create: AmdgpuVmCreate,
+    pub vm_destroy: AmdgpuVmDestroy,
+    pub mem_alloc: AmdgpuAlloc,
+    pub mem_free: AmdgpuFree,
+    pub vm_map: AmdgpuVmMap,
+    pub submit: AmdgpuSubmit,
+    pub clock: AmdgpuClock,
+}
+
+// SAFETY: the context belongs to the driver, whose calls are thread-safe.
+unsafe impl Send for AmdgpuDesc {}
+unsafe impl Sync for AmdgpuDesc {}
 
 // ----------------------------------------------------------------------------
 // Cameras

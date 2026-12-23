@@ -1,6 +1,6 @@
 [package]
 name = "rtw8852be"
-description = "justOS driver: Realtek RTL8852BE Wi-Fi 6 cards"
+description = "justOS driver: Realtek RTL8852BE and RTL8852CE Wi-Fi 6/6E cards"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true

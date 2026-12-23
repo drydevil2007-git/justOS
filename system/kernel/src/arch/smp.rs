@@ -210,6 +210,7 @@ pub fn service() {
     if ONLINE.load(Ordering::Relaxed) <= 1 {
         return;
     }
+    let irq = cpu::irq_save();
     let want = TLB_GEN.load(Ordering::Acquire);
     let me = &CPUS[this_cpu()];
     let asked = me.flush_asked.load(Ordering::Acquire);
@@ -218,6 +219,7 @@ pub fn service() {
         me.tlb_seen.fetch_max(want, Ordering::Release);
         me.flush_done.store(asked, Ordering::Release);
     }
+    cpu::irq_restore(irq);
 }
 
 /// Makes every processor forget the kernel mappings it has cached (after
@@ -226,6 +228,7 @@ pub fn shootdown() {
     if ONLINE.load(Ordering::Acquire) <= 1 {
         return;
     }
+    let irq = cpu::irq_save();
     let gen = TLB_GEN.fetch_add(1, Ordering::AcqRel) + 1;
     let me = this_cpu();
     flush_all();
@@ -245,6 +248,7 @@ pub fn shootdown() {
             spins += 1;
         }
     }
+    cpu::irq_restore(irq);
 }
 
 /// Loads the address space `pml4` on this processor, after saying so: a
@@ -275,6 +279,7 @@ pub fn shootdown_user(pml4: u64) {
     if ONLINE.load(Ordering::Acquire) <= 1 {
         return;
     }
+    let irq = cpu::irq_save();
     core::sync::atomic::fence(Ordering::SeqCst);
     let me = this_cpu();
     let mut asked = [0u64; MAX_CPUS];
@@ -287,6 +292,7 @@ pub fn shootdown_user(pml4: u64) {
         }
     }
     if sent == 0 {
+        cpu::irq_restore(irq);
         return;
     }
     let mut spins = 0u64;
@@ -299,6 +305,7 @@ pub fn shootdown_user(pml4: u64) {
             spins += 1;
         }
     }
+    cpu::irq_restore(irq);
     USER_FLUSHES.fetch_add(1, Ordering::Relaxed);
     USER_IPIS.fetch_add(sent, Ordering::Relaxed);
     USER_SPINS.fetch_add(spins, Ordering::Relaxed);
@@ -318,6 +325,7 @@ pub fn user_flush_stats() -> (u64, u64, u64) {
 /// Waits until no other processor has `pml4` loaded, before it is freed:
 /// the other threads of a program that ended may still be switching away.
 pub fn wait_unloaded(pml4: u64) {
+    let irq = cpu::irq_save();
     let me = this_cpu();
     for (i, c) in CPUS.iter().enumerate() {
         while loaded_elsewhere(c, me, i, pml4) {
@@ -325,6 +333,7 @@ pub fn wait_unloaded(pml4: u64) {
             cpu::relax();
         }
     }
+    cpu::irq_restore(irq);
 }
 
 /// Copies the start-up code and its page tables below 1 MiB, and fills in
@@ -387,7 +396,7 @@ pub fn start() {
     }
     let Some(bsp) = apic::enable() else { return };
     CPUS[0].apic_id.store(bsp, Ordering::Relaxed);
-    let per_ms = apic::timer_calibrate();
+    let per_ms = super::tick::apic_per_ms().unwrap_or_else(apic::timer_calibrate);
     TIMER_PER_MS.store(per_ms, Ordering::Relaxed);
     let mut next = 1;
     for id in ids.into_iter().filter(|&id| id != bsp) {

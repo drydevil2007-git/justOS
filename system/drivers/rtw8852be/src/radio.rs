@@ -142,6 +142,7 @@ impl Radio {
             let buf = dma_bytes(&st.rings.rpq.bufs[slot]);
             let Some(d) = RxDesc::parse(buf, desc::RXBD_INFO_LEN) else { continue };
             let at = desc::RXBD_INFO_LEN + d.payload();
+            let at = at.min(buf.len());
             let end = (at + d.pkt_size).min(buf.len());
             let mut failed = 0;
             let mut seqs = alloc::vec::Vec::new();
@@ -150,14 +151,14 @@ impl Radio {
                 if r.status != 0 {
                     failed += 1;
                 }
-                seqs.push(r.seq);
+                seqs.push((r.qsel, r.seq));
             }
             st.tx_failed += failed;
-            for s in seqs {
-                for ring in [&mut st.rings.mgmt, &mut st.rings.ach0] {
-                    if let Some(b) = ring.busy.get_mut(s as usize & 0x7F) {
-                        *b = false;
-                    }
+            for (qsel, s) in seqs {
+                // The page's number counts in its own queue only.
+                let ring = if qsel == desc::QSEL_B0_MGMT { &mut st.rings.mgmt } else { &mut st.rings.ach0 };
+                if let Some(b) = ring.busy.get_mut(s as usize) {
+                    *b = false;
                 }
             }
         }
@@ -187,11 +188,21 @@ impl Radio {
             return E_BUSY;
         }
         let slot = ring.wp as usize % ring.bufs.len();
+        if ring.busy[slot] {
+            // The card took the descriptor but still reads the page: its
+            // release report has not come.
+            return E_BUSY;
+        }
         let buf = &ring.bufs[slot];
         let b = buf.as_mut_slice();
         b[pci::TX_FRAME_AT..pci::TX_FRAME_AT + frame.len()].copy_from_slice(frame);
         let phys = buf.phys();
-        let n = desc::wd_page(b, &d, slot as u16, frame.len(), phys + pci::TX_FRAME_AT as u64);
+        let at = phys + pci::TX_FRAME_AT as u64;
+        let n = if chip.c {
+            desc::wd_page_v1(b, &d, slot as u16, frame.len(), at)
+        } else {
+            desc::wd_page(b, &d, slot as u16, frame.len(), at)
+        };
         ring.busy[slot] = true;
         ring.push(chip, n, phys);
         st.tx_frames += 1;
@@ -314,7 +325,8 @@ pub(crate) fn start(dev: &justdrv::DeviceInfo, radio: Radio) -> Status {
         _pad: [0; 2],
         channels: CHANNELS.as_ptr(),
         channel_count: CHANNELS.len() as u32,
-        _pad2: 0,
+        flags: 0,
+        set_key: None,
         send: c_send,
         set_channel: c_set_channel,
         set_link: c_set_link,

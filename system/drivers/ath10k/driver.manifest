@@ -1,0 +1,11 @@
+# Qualcomm Atheros Wi-Fi 5 cards: QCA6174 (QCA6174A, QCA6164) and QCA9377
+# (firmware from system/firmware/ath10k). Not yet tried on a card.
+# See README.md.
+name        = ath10k
+version     = 0.1.0
+class       = network
+description = Qualcomm Atheros Wi-Fi 5 card (QCA6174, QCA9377)
+author      = justOS
+match       = pci 168c:003e
+match       = pci 168c:0041
+match       = pci 168c:0042

@@ -1,0 +1,8 @@
+# The network card VMware gives its virtual machines (ESXi, Workstation,
+# Fusion).
+name        = vmxnet3
+version     = 1.0.0
+class       = network
+description = VMware VMXNET3 Ethernet
+author      = justOS
+match       = pci 15ad:07b0

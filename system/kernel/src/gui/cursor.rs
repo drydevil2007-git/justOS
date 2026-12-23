@@ -50,8 +50,11 @@ pub struct Cursor {
     /// A tablet's last position (units), for movements while locked.
     abs: Option<(i32, i32)>,
     wheel: Option<i32>,
+    hwheel: Option<i32>,
     /// Wheel movement since the last poll (positive: towards the user).
     pub scrolled: i32,
+    /// The horizontal wheel's notches since the last poll (right positive).
+    pub hscrolled: i32,
     /// Not drawn: a window holds the pointer locked (a game).
     pub hidden: bool,
 }
@@ -448,7 +451,7 @@ impl Cursor {
         // Movements from now on count: the first one is not taken for where
         // the device starts (a pointer that has not moved yet is at 0, 0).
         let p = input::pointer().unwrap_or_default();
-        Cursor { x: w / 2, y: h / 2, buttons: 0, img: arrow(scale), size: (W, H), hot: (HOT, HOT), shape: Shape::Arrow, pics: Vec::new(), changed: false, morph: None, fields: Vec::new(), drawn: None, raw: Some((p.x, p.y)), abs: None, wheel: Some(p.wheel), scrolled: 0, hidden: false }
+        Cursor { x: w / 2, y: h / 2, buttons: 0, img: arrow(scale), size: (W, H), hot: (HOT, HOT), shape: Shape::Arrow, pics: Vec::new(), changed: false, morph: None, fields: Vec::new(), drawn: None, raw: Some((p.x, p.y)), abs: None, wheel: Some(p.wheel), hwheel: Some(p.hwheel), scrolled: 0, hscrolled: 0, hidden: false }
     }
 
     /// The screen has another scale: the arrow is drawn for it and keeps
@@ -544,6 +547,8 @@ impl Cursor {
         // The wheel counts up as it turns towards the user: scrolling down.
         self.scrolled = self.wheel.map_or(0, |w| p.wheel - w);
         self.wheel = Some(p.wheel);
+        self.hscrolled = self.hwheel.map_or(0, |w| p.hwheel - w);
+        self.hwheel = Some(p.hwheel);
         let (old_x, old_y) = (self.x, self.y);
         if p.absolute {
             // Tablets report screen pixels.
@@ -571,6 +576,8 @@ impl Cursor {
         self.buttons = p.buttons;
         self.scrolled = self.wheel.map_or(0, |w| p.wheel - w);
         self.wheel = Some(p.wheel);
+        self.hscrolled = self.hwheel.map_or(0, |w| p.hwheel - w);
+        self.hwheel = Some(p.hwheel);
         if p.absolute {
             let now = (super::pixels_to_units(p.x), super::pixels_to_units(p.y));
             let moved = self.abs.map_or((0, 0), |(ax, ay)| (now.0 - ax, now.1 - ay));

@@ -6,6 +6,7 @@ mod aml;
 pub mod ec;
 mod gpe;
 pub mod i2c;
+pub mod kbdlight;
 pub mod power;
 pub mod sleep;
 
@@ -119,6 +120,12 @@ fn table(phys: u64) -> Option<&'static [u8]> {
     }
     let t = bytes(phys, len);
     checksum_ok(t).then_some(t)
+}
+
+/// The first table with this signature.
+pub fn named(signature: &[u8; 4]) -> Option<&'static [u8]> {
+    let phys = ACPI.lock().tables.iter().find(|(s, _)| s == signature).map(|&(_, p)| p);
+    phys.and_then(table)
 }
 
 pub fn init(rsdp_hint: u64, memory: &'static [MemoryRegion]) {
@@ -379,6 +386,7 @@ fn write_sleep_type(f: &Fadt, (a, b): (u16, u16), go: bool) {
 
 /// Turns the machine off. Returns only if every method failed.
 pub fn power_off() {
+    crate::syslog::stop();
     crate::fs::sync_all();
     // The firmware prepares (_PTS: lights, fans, the embedded controller)
     // and says which sleep type S5 is.
@@ -410,6 +418,7 @@ pub fn power_off() {
 
 /// Restarts the machine.
 pub fn reboot() -> ! {
+    crate::syslog::stop();
     crate::fs::sync_all();
     cpu::disable_irq();
     restart(true)

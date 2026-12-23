@@ -1,0 +1,22 @@
+# Atheros (Qualcomm) AR813x, AR815x, AR816x, AR817x and Killer E2200, E2400
+# and E2500: the Ethernet of many laptops and gaming boards of 2008-2018.
+# Written from OpenBSD's alc(4); verified on the model in tools/qemu, not
+# yet on hardware.
+name        = alc
+version     = 1.0.0
+class       = network
+description = Atheros AR813x-AR817x and Killer E2x00 Ethernet
+author      = justOS
+match       = pci 1969:1063     # AR8131 (L1C)
+match       = pci 1969:1062     # AR8132 (L2C), 100 Mbit/s
+match       = pci 1969:1073     # AR8151 v1.0 (L1D)
+match       = pci 1969:1083     # AR8151 v2.0 (L1D)
+match       = pci 1969:2060     # AR8152 v1.1 (L2C), 100 Mbit/s
+match       = pci 1969:2062     # AR8152 v2.0 (L2C), 100 Mbit/s
+match       = pci 1969:1090     # AR8162, 100 Mbit/s
+match       = pci 1969:1091     # AR8161
+match       = pci 1969:10a0     # AR8172, 100 Mbit/s
+match       = pci 1969:10a1     # AR8171
+match       = pci 1969:e091     # Killer E2200
+match       = pci 1969:e0a1     # Killer E2400
+match       = pci 1969:e0b1     # Killer E2500

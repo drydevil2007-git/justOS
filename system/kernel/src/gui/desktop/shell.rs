@@ -27,16 +27,27 @@ use justshell::wm::Fullscreen;
 use justwifi::frame::Security;
 use justwifi::sta::State as WifiState;
 
-// just UI's colours: text at full, .62 and .42 white; fills of .07 and
+// just UI's colours: text at full, .71 and .63 white; fills of .07 and
 // .11 white; lines of .12 white; the brand violet, its green and red;
-// glass of rgba(16,18,26,.68) over the blurred wallpaper.
+// glass of rgba(16,18,26,.82) over the blurred wallpaper (as clear as
+// the text on it allows: `justkit::color`).
 
 /// The bar's colours: just UI's dark ones, turned over where the light
 /// theme reaches (the dock and the bar, when it is chosen: see
 /// `justkit::color::themed`). The lock screen and the launchpad, over the
 /// wallpaper, stay dark.
 pub(super) mod th {
-    use justkit::color::light;
+    use justkit::color::{self, light};
+
+    /// One of a (dark, light) pair.
+    #[inline]
+    fn pick(c: (u32, u32)) -> u32 {
+        if light() {
+            c.1
+        } else {
+            c.0
+        }
+    }
 
     /// A white at alpha `a` in the dark theme; black (a little weaker) in
     /// the light.
@@ -77,12 +88,12 @@ pub(super) mod th {
     /// Secondary text.
     #[inline]
     pub fn t2() -> u32 {
-        fg(0x9EFF_FFFF)
+        pick(color::BAR_TEXT_2)
     }
     /// Faint text.
     #[inline]
     pub fn t3() -> u32 {
-        fg(0x6BFF_FFFF)
+        pick(color::BAR_TEXT_3)
     }
     /// A surface on the glass.
     #[inline]
@@ -121,11 +132,7 @@ pub(super) mod th {
     /// The bar's glass over the blurred wallpaper.
     #[inline]
     pub fn glass() -> u32 {
-        if light() {
-            0xB8F4_F4F7
-        } else {
-            0xAD10_121A
-        }
+        pick(color::BAR_GLASS)
     }
     /// The bar's glass over a window (no blur there).
     #[inline]
@@ -310,7 +317,8 @@ fn vol_icon(v: u32) -> &'static str {
     }
 }
 
-/// The Wi-Fi symbol for the connection, and whether there is one.
+/// The network's symbol (the Wi-Fi's strength, or a cable), and whether
+/// there is a connection.
 fn wifi_icon() -> (&'static str, bool) {
     match crate::net::wifi::status() {
         Some(s) if s.state == WifiState::Connected => {
@@ -323,7 +331,11 @@ fn wifi_icon() -> (&'static str, bool) {
             };
             (icon, true)
         }
-        _ => ("wifi", false),
+        s => match crate::net::wired() {
+            Some(w) if w.address.is_some() => ("ethernet", true),
+            Some(_) if s.is_none() => ("ethernet", false),
+            _ => ("wifi", false),
+        },
     }
 }
 
@@ -332,6 +344,8 @@ fn wifi_icon() -> (&'static str, bool) {
 pub(super) enum Level {
     Volume,
     Brightness,
+    /// The keyboard's backlight (shown when a key changes it).
+    Keyboard,
 }
 
 /// What can be pressed on the bar (in its view's units) and round it.
@@ -846,7 +860,7 @@ impl Desktop {
     }
 
     pub(super) fn damage_bar(&self, l: &mut Looper) {
-        l.damage(self.dock_zone());
+        l.damage_over(self.dock_zone());
         self.sh.painted.set(Rect::EMPTY);
     }
 
@@ -998,7 +1012,7 @@ impl Desktop {
     /// next to the gear.
     fn head_parts(&self, s: BarState, w: i32) -> Vec<(Part, Rect)> {
         let name = self.account_name();
-        let tw = text::width(Font::Strong16, &name).max(text::width(Font::Small, "Account di questo computer"));
+        let tw = justlang::raw(|| text::width(Font::Strong16, &name)).max(text::width(Font::Small, "Account di questo computer"));
         let mut v = alloc::vec![(Part::Account, Rect::new(0, 0, 6 + 44 + 12 + tw + 20, 56)), (Part::Gear, Rect::new(w - 56, 0, 56, 56))];
         if matches!(s, BarState::Control | BarState::Notes) {
             let g = Self::tabs_rect(w);
@@ -1110,13 +1124,13 @@ impl Desktop {
     fn after_go(&mut self, l: &mut Looper, was: BarState, now: u64) {
         let s = self.sh.bar.state;
         if self.sh.dim.set(now, if s.dims_desktop() { 1.0 } else { 0.0 }) {
-            l.damage(self.screen());
+            l.damage_over(self.screen());
         }
         if self.sh.lp.set(now, if s == BarState::Launch { 1.0 } else { 0.0 }) {
-            l.damage(self.screen());
+            l.damage_over(self.screen());
         }
         if s.hides_windows() != was.hides_windows() || s.is_cc() != was.is_cc() {
-            l.damage(self.screen());
+            l.damage_over(self.screen());
         }
         self.sh.hover = None;
         if s == BarState::Idle {
@@ -1232,7 +1246,7 @@ impl Desktop {
             MenuAct::FolderUnpin => self.unpin_folder(l, &name),
             _ => {}
         }
-        l.damage(self.screen());
+        l.damage_over(self.screen());
     }
 
     /// The system's menu, over the mark.
@@ -1740,7 +1754,7 @@ impl Desktop {
             self.transient(l, BarState::Silent, SILENT_MS);
             return;
         }
-        let app = apps::BUILT_IN.iter().find(|(_, _, i)| *i == icon).map_or("justOS", |(_, n, _)| n);
+        let app = apps::BUILT_IN.iter().find(|(_, _, i)| *i == icon).map_or("justOS", |(_, n, _)| justlang::app_name(n));
         if self.sh.queue.len() >= 5 {
             self.sh.queue.pop_front();
         }
@@ -1932,8 +1946,9 @@ impl Desktop {
             Level::Volume => crate::gui::change_volume(v.min(100)),
             Level::Brightness => {
                 crate::gui::set_brightness(v.clamp(20, 100));
-                l.damage(self.screen());
+                l.damage_over(self.screen());
             }
+            Level::Keyboard => crate::acpi::kbdlight::set_percent(v),
         }
         self.sh.levels = (crate::dev::audio::volume(), crate::gui::brightness());
         self.sh.level = lv;
@@ -2212,6 +2227,12 @@ impl Desktop {
                 }
             }
             Part::Field => {}
+            // The cable has nothing to choose here: its page in Settings.
+            Part::Wifi | Part::WifiMore if crate::net::wifi::status().is_none() && crate::net::wired().is_some() => {
+                self.go(l, BarState::Idle);
+                apps::settings_at_wifi();
+                self.open_id(l, "settings");
+            }
             Part::Wifi => {
                 if Self::wifi_connected() {
                     crate::net::wifi::disconnect();
@@ -2381,7 +2402,7 @@ impl Desktop {
             Part::Found(i) => self.choose_found(l, i),
             Part::Dot(p) => {
                 self.sh.page = p;
-                l.damage(self.screen());
+                l.damage_over(self.screen());
             }
             // It opens when let go: dragged, it goes onto the desktop.
             Part::Folder(g) => self.sh.card_press = Some((g, x, y)),
@@ -2394,7 +2415,7 @@ impl Desktop {
                     } else {
                         self.pin_folder(l, &name);
                     }
-                    l.damage(self.screen());
+                    l.damage_over(self.screen());
                 }
             }
         }
@@ -2484,7 +2505,7 @@ impl Desktop {
             }
         }
         self.clamp_page();
-        l.damage(self.screen());
+        l.damage_over(self.screen());
     }
 
     fn clamp_page(&mut self) {
@@ -2502,7 +2523,7 @@ impl Desktop {
                 let max = rows.div_ceil(f.cols).saturating_sub(f.rows);
                 let top = self.sh.folder_top as i32 + lines.signum();
                 self.sh.folder_top = (top.max(0) as usize).min(max);
-                l.damage(self.screen());
+                l.damage_over(self.screen());
                 true
             }
             BarState::Launch => {
@@ -2511,7 +2532,7 @@ impl Desktop {
                     self.sh.wheel_at = now;
                     self.sh.page = if lines > 0 { self.sh.page + 1 } else { self.sh.page.saturating_sub(1) };
                     self.clamp_page();
-                    l.damage(self.screen());
+                    l.damage_over(self.screen());
                 }
                 true
             }
@@ -2567,7 +2588,7 @@ impl Desktop {
             self.sh.hover = p;
             self.damage_bar(l);
             if self.sh.bar.state == BarState::Launch {
-                l.damage(self.screen());
+                l.damage_over(self.screen());
             }
         }
     }
@@ -2585,7 +2606,15 @@ impl Desktop {
     /// The apps the query matches (indices into the entries).
     fn lp_list(&self) -> Vec<usize> {
         let q = self.sh.query.trim();
-        (0..self.sh.entries.len()).filter(|&i| q.is_empty() || launchpad::matches(&self.sh.entries[i].name, q)).collect()
+        // The app's name as shown (in the system's language) or as it is.
+        let name = |i: usize| &self.sh.entries[i].name;
+        let by_name = |i: usize| q.is_empty() || launchpad::matches(name(i), q) || launchpad::matches(&justlang::tr(name(i)), q);
+        let by_word =
+            |i: usize| matches!(self.sh.entries[i].launch, Launch::App(id) if apps::keyword_matches(id, &q.to_lowercase()));
+        // Those found by their name first: Enter opens the first.
+        let mut out: Vec<usize> = (0..self.sh.entries.len()).filter(|&i| by_name(i)).collect();
+        out.extend((0..self.sh.entries.len()).filter(|&i| !by_name(i) && by_word(i)));
+        out
     }
 
     fn lp_open(&mut self, l: &mut Looper, i: usize) {
@@ -2776,7 +2805,7 @@ pub(super) fn library(entries: &[apps::Entry], recent: &[String]) -> Vec<(String
         }
         groups.sort_by(|a, b| launchpad::group_rank(&a.0).cmp(&launchpad::group_rank(&b.0)).then(a.0.cmp(&b.0)));
         let mut suggested: Vec<usize> = Vec::new();
-        let names = recent.iter().map(String::as_str).chain(["File", "Note", "Musica", "Foto", "Impostazioni"]);
+        let names = recent.iter().map(String::as_str).chain([justlang::app_name("File"), "Note", "Musica", "Foto", "Impostazioni"]);
         for n in names {
             if let Some(i) = entries.iter().position(|e| e.name == n) {
                 if !suggested.contains(&i) && suggested.len() < 4 {
@@ -2900,12 +2929,12 @@ impl Desktop {
         self.sh.folder_from = from;
         self.sh.folder_top = 0;
         self.sh.fold.set(ms(), 1.0);
-        l.damage(self.screen());
+        l.damage_over(self.screen());
     }
 
     fn close_folder(&mut self, l: &mut Looper) {
         self.sh.fold.set(ms(), 0.0);
-        l.damage(self.screen());
+        l.damage_over(self.screen());
     }
 
     fn launch_part(&self, x: i32, y: i32) -> Option<Part> {
@@ -2948,6 +2977,9 @@ impl Desktop {
 
     pub(super) fn shell_tick(&mut self, l: &mut Looper) {
         self.drop_watch(l);
+        if crate::acpi::kbdlight::take_changed() {
+            self.show_hud(l, Level::Keyboard);
+        }
         let now = ms();
         if self.sh.merge_at != 0 && self.merge_drop().is_none() {
             self.sh.merge_at = 0;
@@ -3068,7 +3100,7 @@ impl Desktop {
         let now = ms();
         let busy = self.shell_moving();
         if self.sh.busy && !busy {
-            l.damage(self.screen());
+            l.damage_over(self.screen());
         }
         self.sh.busy = busy;
         if self.sh.bar.moving(now)
@@ -3086,18 +3118,18 @@ impl Desktop {
             || self.sh.veil.moving(now)
             || self.sh.fold.moving(now)
         {
-            l.damage(self.screen());
+            l.damage_over(self.screen());
         }
         // The folder shut: gone.
         if self.sh.folder.is_some() && self.sh.fold.target() <= 0.0 && !self.sh.fold.moving(now) {
             self.sh.folder = None;
-            l.damage(self.screen());
+            l.damage_over(self.screen());
         }
         if self.sh.bar.state == BarState::Launch && apps::search::searching(&self.sh.index) {
             let more = apps::search::step(&mut self.sh.index);
             if !more.is_empty() || !apps::search::searching(&self.sh.index) {
                 self.sh.found.extend(more);
-                l.damage(self.screen());
+                l.damage_over(self.screen());
             }
         }
         self.pin_timers(l);
@@ -3180,6 +3212,9 @@ impl Desktop {
         let (sh, _) = text::metrics(Font::Small);
         for (i, r) in self.lp_found_rows().into_iter().enumerate() {
             let f = &self.sh.found[i];
+            let section = justlang::tr(f.section).into_owned();
+            // Files: the user's names and words, drawn as they are.
+            let _raw = matches!(f.section, "File" | "Contenuto").then(justlang::Raw::begin);
             let bg = if hover == Some(Part::Found(i)) { 0x40FF_FFFF } else { 0x26FF_FFFF };
             c.fill_round(r, 14, fade(bg, a8));
             res::draw_icon_faded(c, f.icon, 26, r.x + 12, r.y + 9, a8);
@@ -3194,9 +3229,9 @@ impl Desktop {
                     text::draw(c, Font::Strong, x, ny, &name, fade(th::white(), a8));
                 }
             }
-            let detail = text::fit(Font::Small, &f.detail, r.right() - 14 - (x + nw + 12) - text::width(Font::Small, f.section) - 12);
+            let detail = text::fit(Font::Small, &f.detail, r.right() - 14 - (x + nw + 12) - text::width(Font::Small, &section) - 12);
             text::draw(c, Font::Small, x + nw + 12, r.y + (r.h - sh) / 2, &detail, fade(th::t2(), a8));
-            text::draw_right(c, Font::Small, r.right() - 14, r.y + (r.h - sh) / 2, f.section, fade(th::t3(), a8));
+            text::draw_right(c, Font::Small, r.right() - 14, r.y + (r.h - sh) / 2, &section, fade(th::t3(), a8));
         }
         let page = self.sh.page;
         for (i, d) in self.lp_dots().into_iter().enumerate() {
@@ -3755,7 +3790,7 @@ impl Desktop {
         layer.fill_circle(av.right() - 5, av.bottom() - 5, 8, 0xFF16_161A);
         layer.fill_circle(av.right() - 5, av.bottom() - 5, 6, GREEN);
         let tx = av.right() + 12;
-        text::draw(&mut layer, Font::Strong16, tx, 9, &name, th::white());
+        justlang::raw(|| text::draw(&mut layer, Font::Strong16, tx, 9, &name, th::white()));
         text::draw(&mut layer, Font::Small, tx, 31, "Account di questo computer", th::t2());
         let hot = |p: Part| self.sh.hover == Some(p);
         if hot(Part::Gear) {
@@ -3966,8 +4001,8 @@ impl Desktop {
             text::draw(c, Font::Text17, x + 3, y, "Cerca app", th::t3());
             0
         } else {
-            let shown = text::fit(Font::Text17, q, max);
-            text::draw(c, Font::Text17, x, y, &shown, th::white())
+            // What was typed, as it is.
+            justlang::raw(|| text::draw(c, Font::Text17, x, y, &text::fit(Font::Text17, q, max), th::white()))
         };
         c.fill(Rect::new(x + w + 1, o.1 + 20, 2, 20), th::white());
         let kr = Rect::new(o.0 + 540 - 18 - kw, o.1 + 18, kw, 24);
@@ -3982,10 +4017,12 @@ impl Desktop {
         let w = jbar::LOCK_W as i32;
         Self::avatar(c, Rect::new(o.0 + 10, o.1 + 10, 44, 44), &name, Font::Strong18);
         icons::draw(c, "lock", 18, o.0 + 68, o.1 + 23, th::white());
-        let hint = if settings::has_password() { "premi un tasto per sbloccare" } else { "premi un tasto per entrare" };
+        let hint = justlang::tr(if settings::has_password() { "premi un tasto per sbloccare" } else { "premi un tasto per entrare" });
         let sep = self.draw_lock_status(c, o, w);
         let (h, _) = text::metrics(Font::Text17);
         let line = format!("{name} · {hint}");
+        // The name as written, the hint already in the language.
+        let _raw = justlang::Raw::begin();
         let shown = text::fit(Font::Text17, &line, sep - 96 - 16);
         text::draw(c, Font::Text17, o.0 + 96, o.1 + (64 - h) / 2, &shown, th::white());
     }
@@ -3998,7 +4035,7 @@ impl Desktop {
         let pw = pct.as_ref().map_or(0, |p| 6 + text::width(Font::Label13, p));
         let right = w - 22;
         let x = right - 18 - pw;
-        icons::draw(c, if on { wifi } else { "wifi-off" }, 18, o.0 + x, o.1 + 23, if on { th::white() } else { th::t2() });
+        icons::draw(c, if on || wifi != "wifi" { wifi } else { "wifi-off" }, 18, o.0 + x, o.1 + 23, if on { th::white() } else { th::t2() });
         if let Some(p) = &pct {
             let (h, _) = text::metrics(Font::Label13);
             text::draw(c, Font::Label13, o.0 + x + 24, o.1 + (64 - h) / 2, p, th::t2());
@@ -4027,7 +4064,7 @@ impl Desktop {
         };
         let nx = o.0 + 66;
         let nw = UNLOCK_FIELD_X - 66 - 10;
-        text::draw(c, Font::Strong15, nx, o.1 + 13, &text::fit(Font::Strong15, &name, nw), th::white());
+        justlang::raw(|| text::draw(c, Font::Strong15, nx, o.1 + 13, &text::fit(Font::Strong15, &name, nw), th::white()));
         text::draw(c, Font::Label13, nx, o.1 + 34, &text::fit(Font::Label13, msg, nw), col);
         self.draw_lock_status(c, o, w);
         // The shake of a wrong PIN or password.
@@ -4104,13 +4141,25 @@ impl Desktop {
         let [r0, r1, r2] = CC_ROWS;
         // The three switches: a round badge, white with a dark symbol when on.
         let wifi = crate::net::wifi::status();
-        let wifi_on = wifi.as_ref().is_some_and(|s| s.state == WifiState::Connected);
+        // Without a Wi-Fi adapter the tile is the cable's, if there is one.
+        let wired = if wifi.is_none() { crate::net::wired() } else { None };
+        let wifi_on = match &wired {
+            Some(w) => w.address.is_some(),
+            None => wifi.as_ref().is_some_and(|s| s.state == WifiState::Connected),
+        };
+        let wired_sub = wired.as_ref().map(|w| match w.address {
+            Some(a) => format!("{a}"),
+            None if w.link => String::from("Connessione…"),
+            None => String::from("Cavo scollegato"),
+        });
+        let (net_icon, net_name) = if wired.is_some() { ("ethernet", "Ethernet") } else { ("wifi", "Wi-Fi") };
         let wifi_sub = match &wifi {
             Some(s) if s.state == WifiState::Connected => s.ssid.clone(),
             Some(s) if s.state != WifiState::Idle => s.text(),
             Some(_) => String::from("Non connesso"),
             None => String::from("Nessun adattatore"),
         };
+        let wifi_sub = wired_sub.unwrap_or(wifi_sub);
         let bt = crate::bt::adapter();
         let bt_on = bt.as_ref().is_some_and(|b| b.2);
         let bt_sub = match &bt {
@@ -4120,7 +4169,7 @@ impl Desktop {
         };
         let quiet_sub = String::from(if self.quiet { "Attivo" } else { "Spento" });
         let tiles = [
-            (Part::Wifi, Rect::new(c0.0, r0.0, c0.1, r0.1), [o_, i_, i_, i_], "wifi", "Wi-Fi", wifi_sub, wifi_on, Some(Part::WifiMore)),
+            (Part::Wifi, Rect::new(c0.0, r0.0, c0.1, r0.1), [o_, i_, i_, i_], net_icon, net_name, wifi_sub, wifi_on, Some(Part::WifiMore)),
             (Part::Bt, Rect::new(c0.0, r1.0, c0.1, r1.1), [i_; 4], "bt", "Bluetooth", bt_sub, bt_on, Some(Part::BtMore)),
             (Part::Quiet, Rect::new(c0.0, r2.0, c0.1, r2.1), [i_, i_, i_, o_], "moon", "Non disturbare", quiet_sub, self.quiet, None),
         ];
@@ -4531,6 +4580,7 @@ impl Desktop {
         let (value, icon) = match self.sh.level {
             Level::Volume => (v, vol_icon(v)),
             Level::Brightness => (b, "sun"),
+            Level::Keyboard => (crate::acpi::kbdlight::percent(), "keyboard"),
         };
         icons::draw(c, icon, 20, o.0 + 24, o.1 + 24, th::white());
         // just UI's slider: white on a track of white at 10%.

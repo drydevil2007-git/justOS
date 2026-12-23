@@ -2,3 +2,6 @@
 /build
 **/target
 __pycache__/
+
+# Screenshots of test runs shown to the owner, not part of the sources
+/schermate/

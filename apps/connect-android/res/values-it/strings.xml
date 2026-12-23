@@ -49,8 +49,10 @@
     <!-- Toasts -->
     <string name="toast_connected">Connesso a %1$s</string>
     <string name="toast_connect_failed">Connessione non riuscita: %1$s</string>
+    <string name="link_from_pc">Link dal computer: tocca per aprirlo</string>
     <string name="toast_clip_received">Appunti ricevuti dal computer</string>
     <string name="toast_clipboard_empty">Gli appunti sono vuoti</string>
+    <string name="toast_link_sent">Link aperto sul computer</string>
     <string name="toast_clipboard_sent">Appunti inviati</string>
     <string name="toast_not_connected">Nessun computer connesso</string>
     <string name="toast_nothing_to_send">Niente da inviare</string>

@@ -31,7 +31,7 @@ use justdrv::{
 };
 use justvirtio::{Queue, Virtio, DESC_NEXT, DESC_WRITE};
 use core::ffi::c_void;
-use core::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicI32, AtomicU32, AtomicUsize, Ordering};
 
 justdrv::driver! {
     name: "virtiogpu",
@@ -61,7 +61,7 @@ const SHM_HOST_VISIBLE: u8 = 1;
 const FORMAT_B8G8R8X8: u32 = 2;
 const HEADER: usize = 24;
 /// The largest monitor, and the largest screen of several side by side.
-const MAX_SIZE: (u32, u32) = (3840, 2160);
+const MAX_SIZE: (u32, u32) = (5120, 2880);
 const MAX_SCREEN: (u32, u32) = (7680, 4320);
 /// Outputs in a display info answer.
 const MAX_OUTPUTS: usize = 16;
@@ -104,6 +104,8 @@ const MODES: &[(u32, u32)] = &[
     (1920, 1200),
     (2560, 1440),
     (2560, 1600),
+    (3840, 2160),
+    (5120, 2880),
 ];
 
 struct Screen {
@@ -158,6 +160,8 @@ struct Gpu {
     ring: Mutex<Ring>,
     /// The current screen.
     screen: Mutex<Screen>,
+    /// The number of the last screen resource made on the host.
+    last_resource: AtomicU32,
     /// Commands out with a callback; the reaper polls while there are.
     callbacks: AtomicUsize,
     reaper: Event,
@@ -213,14 +217,16 @@ impl Ring {
     }
 }
 
-fn call_back(list: Answered) {
-    for (done, cookie, kind) in list {
-        // SAFETY: the kernel's callback with its own cookie.
-        unsafe { done(cookie, kind) };
-    }
-}
-
 impl Gpu {
+    /// Calls the callbacks reaped: whoever reaps them, they are out no more.
+    fn call_back(&self, list: Answered) {
+        self.callbacks.fetch_sub(list.len(), Ordering::AcqRel);
+        for (done, cookie, kind) in list {
+            // SAFETY: the kernel's callback with its own cookie.
+            unsafe { done(cookie, kind) };
+        }
+    }
+
     /// Sends `cmd` (header included). With `then` the answer goes to the
     /// callback; without, the call waits and copies the answer into
     /// `answer` (when given), returning its type (0: no answer in time).
@@ -249,7 +255,11 @@ impl Gpu {
                 ans.as_mut_slice()[..HEADER].fill(0);
                 let (cp, ap) = (page.phys(), ans.phys());
                 slot.state = match then {
-                    Some((done, cookie)) => Use::Callback(done, cookie),
+                    Some((done, cookie)) => {
+                        // Counted before the device can answer it.
+                        self.callbacks.fetch_add(1, Ordering::AcqRel);
+                        Use::Callback(done, cookie)
+                    }
                     None => Use::Waited,
                 };
                 let d = i as u16 * 2;
@@ -260,19 +270,18 @@ impl Gpu {
                 break i;
             }
             drop(r);
-            call_back(core::mem::take(&mut answered));
+            self.call_back(core::mem::take(&mut answered));
             if justdrv::time_ms().saturating_sub(start) > WAIT_MS {
                 return Err(E_BUSY);
             }
             justdrv::yield_now();
         };
         if then.is_some() {
-            self.callbacks.fetch_add(1, Ordering::AcqRel);
             self.reaper.signal();
-            call_back(answered);
+            self.call_back(answered);
             return Ok(0);
         }
-        call_back(core::mem::take(&mut answered));
+        self.call_back(core::mem::take(&mut answered));
         // Wait for the answer.
         loop {
             let mut r = self.ring.lock();
@@ -287,17 +296,17 @@ impl Gpu {
                 slot.big_cmd = None;
                 slot.big_answer = None;
                 drop(r);
-                call_back(answered);
+                self.call_back(answered);
                 return Ok(kind);
             }
             if justdrv::time_ms().saturating_sub(start) > WAIT_MS {
                 slot.state = Use::Abandoned;
                 drop(r);
-                call_back(answered);
+                self.call_back(answered);
                 return Ok(0);
             }
             drop(r);
-            call_back(core::mem::take(&mut answered));
+            self.call_back(core::mem::take(&mut answered));
             justdrv::yield_now();
         }
     }
@@ -328,9 +337,12 @@ impl Gpu {
         }) && self.ok(RESOURCE_ATTACH_BACKING, |c| {
             c.u32(id).u32(1).u64(memory.phys()).u32(memory.len() as u32).u32(0);
         });
-        if !made {
-            return false;
-        }
+        made && self.place(screen)
+    }
+
+    /// Points every output at its head's rectangle of `screen`.
+    fn place(&self, screen: &Screen) -> bool {
+        let id = screen.resource;
         let mut shown = true;
         for output in 0..self.scanouts {
             // A rectangle and resource 0 turn an output off.
@@ -370,6 +382,12 @@ impl Gpu {
             .collect()
     }
 
+    fn unref(&self, resource: u32) {
+        self.ok(RESOURCE_UNREF, |c| {
+            c.u32(resource).u32(0);
+        });
+    }
+
     /// Makes a screen of `size` and shows it on `heads`; the old screen
     /// goes once the new one shows.
     fn set_screen(&self, size: DisplayMode, heads: Vec<DisplayHead>, fb: &mut Framebuffer) -> Status {
@@ -389,15 +407,18 @@ impl Gpu {
         let Some(memory) = Dma::new(w as usize * h as usize * 4) else { return E_NOMEM };
         let mut screen = self.screen.lock();
         let (phys, virt) = (memory.phys(), memory.as_ptr() as u64);
-        let new = Screen { resource: screen.resource + 1, width: w, height: h, memory: Some(memory), heads };
+        let new = Screen { resource: self.last_resource.fetch_add(1, Ordering::AcqRel) + 1, width: w, height: h, memory: Some(memory), heads };
         if !self.show(&new) {
+            // The old screen stays: back on its outputs, and the new
+            // resource (if it was made) goes before its memory does.
+            if screen.resource != 0 {
+                self.place(&screen);
+            }
+            self.unref(new.resource);
             return E_IO;
         }
         if screen.resource != 0 {
-            let old = screen.resource;
-            self.ok(RESOURCE_UNREF, |c| {
-                c.u32(old).u32(0);
-            });
+            self.unref(screen.resource);
         }
         *fb = Framebuffer { phys, virt, width: w, height: h, pitch: w * 4, red: 16, green: 8, blue: 0, _pad: 0 };
         *screen = new;
@@ -421,7 +442,7 @@ unsafe extern "C" fn suspend(ctx: *mut c_void) -> Status {
     g.vio.reset();
     r.drop_all(&mut answered);
     drop(r);
-    call_back(answered);
+    g.call_back(answered);
     OK
 }
 
@@ -441,7 +462,7 @@ unsafe extern "C" fn resume(ctx: *mut c_void) -> Status {
         r.q.quiet();
         g.vio.ready();
         drop(r);
-        call_back(answered);
+        g.call_back(answered);
     }
     if screen.memory.is_none() {
         return OK;
@@ -576,8 +597,7 @@ unsafe extern "C" fn reap(ctx: *mut c_void) {
         }
         let mut answered = Answered::new();
         g.ring.lock().reap(&mut answered);
-        g.callbacks.fetch_sub(answered.len(), Ordering::AcqRel);
-        call_back(answered);
+        g.call_back(answered);
         justdrv::sleep_ms(1);
     }
 }
@@ -644,6 +664,7 @@ fn probe(dev: &DeviceInfo) -> Status {
         vio,
         ring: Mutex::new(Ring { q, slots }),
         screen: Mutex::new(Screen { resource: 0, width: 0, height: 0, memory: None, heads: Vec::new() }),
+        last_resource: AtomicU32::new(0),
         callbacks: AtomicUsize::new(0),
         reaper: Event::new(),
         preferred: (0, 0),

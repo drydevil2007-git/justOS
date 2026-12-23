@@ -1,0 +1,31 @@
+# Mesa's Intel drivers (iris for OpenGL, anv for Vulkan) on justOS's i915
+# interface, /dev/dri/renderD129, with the test device the shell's
+# "gpu intel-prova" registers: a Tiger Lake GPU that runs nothing (every
+# batch is reported done at once). Checks that both drivers find the
+# device and set up on it: vulkaninfo lists "Intel(R) Xe Graphics (TGL GT2)"
+# and eglinfo the iris renderer.
+#
+serial gpu intel-prova
+wait 2
+serial cd sys:/usr/bin
+serial ./sh -c "ls -l /dev/dri; ls /sys/dev/char; cat /sys/dev/char/226:129/device/uevent"
+wait 5
+serial ./sh -c "VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json ./vulkaninfo --summary 2>&1 | head -n 60"
+wait 60
+shot intel-vulkaninfo
+serial ./sh -c "VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json ./vulkaninfo 2>&1 | grep -a -i -E 'deviceName|driverName|driverInfo|apiVersion|ERROR|MESA' | head -n 30"
+wait 60
+serial ./sh -c "MESA_LOADER_DRIVER_OVERRIDE=iris EGL_PLATFORM=surfaceless ./eglinfo -B -p surfaceless 2>&1 | head -n 40"
+wait 40
+shot intel-eglinfo
+# Drawing on it: nothing is drawn (the device runs nothing), but the
+# programs must create their buffers, submit and present without errors.
+serial ./sh -c "VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json MESA_VK_WSI_DEBUG=sw ./vkcube --wsi wayland --c 300 2>&1 | tail -n 15"
+wait 40
+shot intel-vkcube
+serial ./sh -c "MESA_LOADER_DRIVER_OVERRIDE=iris timeout 15 ./es2gears_wayland 2>&1 | tail -n 15"
+wait 8
+shot intel-es2gears
+wait 22
+serial shutdown
+wait 20

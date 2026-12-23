@@ -9,7 +9,9 @@
 # timerfd and signalfd (init's main loop), edge-triggered epoll and short
 # sleeps (Firefox's event loop); one more the language programs get
 # (glibc's Italian locale, the translations of glibc and GTK); one more
-# the vector registers (AVX state across threads and in signal frames). Each is
+# the vector registers (AVX state across threads and in signal frames); one
+# more the DRM interfaces of the AMD and Intel GPUs (amdgpu, i915), on test
+# devices that run nothing. Each is
 # skipped (and noted) when its compiler is missing. A web server on this
 # machine answers their requests at 10.0.2.2.
 #
@@ -34,7 +36,7 @@ PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); pr
 mkdir www && echo "hello from the host" > www/hello.txt
 (cd www && exec python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1) & PID=$!
 
-C=0; R=0; G=0; D=0; B=0; A=0; M=0; T=0; L=0; V=0; BM=0; PI=0; MR=0; PV=0; P2=0; MX=0; JC=0
+C=0; R=0; G=0; D=0; B=0; A=0; M=0; T=0; L=0; V=0; BM=0; PI=0; MR=0; PV=0; P2=0; MX=0; JC=0; DG=0
 if command -v musl-gcc >/dev/null 2>&1 && musl-gcc -static -O2 -o ct "$HERE/linux/threads-net.c" -lpthread 2>/dev/null; then
     strip ct; put ct ct && C=1
 fi
@@ -77,6 +79,9 @@ fi
 if command -v gcc >/dev/null 2>&1 && gcc -O2 -o lc "$HERE/linux/locale-test.c" 2>/dev/null; then
     strip lc; put lc lc && L=1
 fi
+if command -v gcc >/dev/null 2>&1 && gcc -static -O2 -o dg "$HERE/linux/amdgpu-test.c" 2>/dev/null; then
+    strip dg; put dg dg && DG=1
+fi
 if command -v gcc >/dev/null 2>&1 && gcc -O2 -o av "$HERE/linux/avx-test.c" -lpthread 2>/dev/null; then
     strip av; put av av && V=1
 fi
@@ -109,6 +114,7 @@ fi
     [ $PV = 1 ] && { echo "./pv"; echo '@sleep 1'; }
     [ $MX = 1 ] && { echo "./mx"; echo '@sleep 3'; }
     [ $JC = 1 ] && { echo "./jc"; echo '@sleep 3'; echo "./jc pg"; echo '@sleep 3'; echo "./jc tty"; echo '@sleep 2'; echo '@raw \032'; echo 'jobs'; echo 'fg'; echo '@sleep 2'; }
+    [ $DG = 1 ] && { echo "gpu amd-prova"; echo "gpu intel-prova"; echo "./dg"; echo '@sleep 2'; }
     [ $P2 = 1 ] && { echo "./p2"; echo '@sleep 1'; }
     [ $M = 1 ] && { echo "./ms"; echo '@sleep 2'; }
     [ $T = 1 ] && { echo "./ft"; echo '@sleep 3'; }
@@ -141,7 +147,7 @@ fi
         'dt: memfd shared pread=shared child=child was here seal=1 link=/memfd:dt (deleted)' 'dt: shared anon 42' \
         'dt: memfd passed from the child exit=0' 'dt: shm_open hello 11 again 2' \
         'dt: nofile finite=1' 'dt: dup2 survives exec sock=1 cloexec=0' 'dt: dup2 exec got k exit=5' \
-        'dt: proc fd 50=1 1=1 close_range 0 closed=1' 'dt: pshared semaphore exit=6' \
+        'dt: proc fd 50=1 1=1 close_range 0 closed=1' 'dt: pshared semaphore exit=6' 'dt: named semaphore 1 wait any 1 exit=9' 'dt: pidfd 0 0 1 0 sig=15 pid=1' \
         "dt: inotify CaMaWaFaTbm'd'i'Db cookie=1 poll=1 again=1 rm=0 ignored=1" \
         'dt: seccomp probe=1 nnp=1 set=0,0 getpid=-1/88 getppid=4242 sys=110,1,9,1,1,1 gettid=66 prio=33,20 thread=77,1 mode=2' \
         'dt: seccomp kill 31' 'dt: strict write' 'dt: seccomp exit=0 strict 9' \
@@ -150,6 +156,7 @@ fi
         'dt: capset drop=0 chroot=1 back=0 none=0 up=1 now=0' \
         'dt: ns more=0 pid=1 ppid=0 child=2 nspid=1 host=0,dt-sandbox net=101 abstract=111' \
         'dt: ns waited=1 gone=1 ended=12' \
+        'dt: locks flock 0 11 0 record 0 11 0 0 child=0 ofd 0 11 0' \
         'dt: prompt wake pipe=1 unix=1 futex=1'
     [ $B = 1 ] && printf '%s\n' 'bt: version 8 nowrite=1' 'bt: ping ping pid=1 euid=1 e=0 busy=1' \
         'bt: register handle=1 type=1 increfs=1 acquire=1 e=0' 'bt: nested reply=via-nested-ok/0 e=0' \
@@ -174,11 +181,12 @@ fi
         'tf: periodic more=1 quiet=1 abs=1 late=1' 'sf: chld epoll=1 size=128 signo=17 status=7 pidok=1' \
         'sf: usr1 signo=10 code=0 pidok=1' 'sf: done usr2=1 left=1 back=1' \
         'et: eventfd first=1 again=0 level=2 more=1 mod=1 pipe=1,0,1' 'ns: short sleeps wait=1 select=1'
-    # The image's Linux tree has the Italian locale (LINUX_LOCALES), so
-    # the program gets it; without it LANG would be C.UTF-8.
-    [ $L = 1 ] && printf '%s\n' 'lc: LANG=it_IT.UTF-8 set=it_IT.UTF-8' 'lc: codeset=UTF-8 number=1.234.567,89' \
-        'lc: date=venerdì 20 novembre 2026' 'lc: error=File o directory non esistente' 'lc: gtk=A_nnulla Recenti'
+    # The image's Linux tree has the default English locale (LINUX_LOCALES),
+    # so the program gets it; without it LANG would be C.UTF-8.
+    [ $L = 1 ] && printf '%s\n' 'lc: LANG=en_US.UTF-8 set=en_US.UTF-8' 'lc: codeset=UTF-8 number=1,234,567.89' \
+        'lc: date=Friday 20 November 2026' 'lc: error=No such file or directory' 'lc: gtk=_Cancel Recent'
     # With AVX (QEMU=... -cpu max, or KVM) it checks more; either way:
+    [ $DG = 1 ] && printf '%s\n' 'dg: amdgpu 77 checks ok' 'dg: i915 29 checks ok'
     [ $V = 1 ] && echo 'av: done ok'
 } > expect.txt
 

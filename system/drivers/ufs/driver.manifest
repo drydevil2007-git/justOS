@@ -1,0 +1,8 @@
+# Universal Flash Storage (the soldered flash of tablets and thin laptops).
+name        = ufs
+version     = 1.0.0
+class       = storage
+description = UFS flash storage
+author      = justOS
+boot        = yes
+match       = pci-class 01:09

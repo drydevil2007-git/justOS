@@ -1,0 +1,22 @@
+# Realtek PCIe card readers (rtsx): the built-in SD slot of many laptops
+# (Dell, HP, Lenovo, Acer...) whose reader is not an SD host controller.
+# SD, SDHC/SDXC and MMC cards. Not yet tried on a real reader.
+name        = rtsx
+version     = 1.1.0
+class       = storage
+description = Realtek card reader (PCIe)
+author      = justOS
+match       = pci 10ec:5209
+match       = pci 10ec:5227
+match       = pci 10ec:522a
+match       = pci 10ec:5229
+match       = pci 10ec:5249
+match       = pci 10ec:524a
+match       = pci 10ec:525a
+match       = pci 10ec:5260
+match       = pci 10ec:5261
+match       = pci 10ec:5228
+match       = pci 10ec:5264
+match       = pci 10ec:5289
+match       = pci 10ec:5287
+match       = pci 10ec:5286

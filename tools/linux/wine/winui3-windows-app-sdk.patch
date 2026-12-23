@@ -1,0 +1,2669 @@
+What the libraries of the Windows App SDK (WinUI 3) import and Wine 10.0 has
+only as stubs, where a call ends the program, or not at all: ntdll's generic
+tables and splay trees, the fast activation of contexts (both from Wine 11.23)
+and the notices of WNF, which never come; combase's errors with a message
+(IRestrictedErrorInfo), kept where COM's are; the gestures of ninput and the
+pointer devices of user32, of which there are none; bcp47mrm.dll and
+elscore.dll; Direct2D's D2D1CreateDeviceContext, which was there without a
+name; and undocumented numbers, which answer that they are not done.
+
+--- a/configure
++++ b/configure
+@@ -22084,6 +22084,7 @@
+ wine_fn_config_makefile dlls/avifile.dll16 enable_win16
+ wine_fn_config_makefile dlls/avrt enable_avrt
+ wine_fn_config_makefile dlls/bcp47langs enable_bcp47langs
++wine_fn_config_makefile dlls/bcp47mrm enable_bcp47mrm
+ wine_fn_config_makefile dlls/bcrypt enable_bcrypt
+ wine_fn_config_makefile dlls/bcrypt/tests enable_tests
+ wine_fn_config_makefile dlls/bcryptprimitives enable_bcryptprimitives
+@@ -22315,6 +22316,7 @@
+ wine_fn_config_makefile dlls/dxtrans enable_dxtrans
+ wine_fn_config_makefile dlls/dxva2 enable_dxva2
+ wine_fn_config_makefile dlls/dxva2/tests enable_tests
++wine_fn_config_makefile dlls/elscore enable_elscore
+ wine_fn_config_makefile dlls/esent enable_esent
+ wine_fn_config_makefile dlls/evr enable_evr
+ wine_fn_config_makefile dlls/evr/tests enable_tests
+--- a/configure.ac
++++ b/configure.ac
+@@ -2424,6 +2424,7 @@
+ WINE_CONFIG_MAKEFILE(dlls/avifile.dll16,enable_win16)
+ WINE_CONFIG_MAKEFILE(dlls/avrt)
+ WINE_CONFIG_MAKEFILE(dlls/bcp47langs)
++WINE_CONFIG_MAKEFILE(dlls/bcp47mrm)
+ WINE_CONFIG_MAKEFILE(dlls/bcrypt)
+ WINE_CONFIG_MAKEFILE(dlls/bcrypt/tests)
+ WINE_CONFIG_MAKEFILE(dlls/bcryptprimitives)
+@@ -2655,6 +2656,7 @@
+ WINE_CONFIG_MAKEFILE(dlls/dxtrans)
+ WINE_CONFIG_MAKEFILE(dlls/dxva2)
+ WINE_CONFIG_MAKEFILE(dlls/dxva2/tests)
++WINE_CONFIG_MAKEFILE(dlls/elscore)
+ WINE_CONFIG_MAKEFILE(dlls/esent)
+ WINE_CONFIG_MAKEFILE(dlls/evr)
+ WINE_CONFIG_MAKEFILE(dlls/evr/tests)
+--- a/dlls/apisetschema/apisetschema.spec
++++ b/dlls/apisetschema/apisetschema.spec
+@@ -1,5 +1,6 @@
+ apiset api-ms-win-appmodel-runtime-internal-l1-1-1 = kernelbase.dll
+ apiset api-ms-win-appmodel-runtime-l1-1-2 = kernelbase.dll
++apiset api-ms-win-appmodel-unlock-l1-1-0 = kernelbase.dll
+ apiset api-ms-win-base-bootconfig-l1-1-0 = advapi32.dll
+ apiset api-ms-win-base-util-l1-1-0 = advapi32.dll
+ apiset api-ms-win-core-apiquery-l1-1-0 = ntdll.dll
+--- a/dlls/bcp47langs/bcp47langs.spec
++++ b/dlls/bcp47langs/bcp47langs.spec
+@@ -31,13 +31,13 @@
+ @ stub DllGetActivationFactory
+ @ stub DllGetClassObject
+ @ stub GetApplicationLanguageOverride
+-@ stub GetApplicationLanguages
++@ stdcall GetApplicationLanguages(ptr ptr ptr ptr)
+ @ stub GetApplicationManifestLanguages
+ @ stub GetAppropriateUserLocaleForUserLanguages
+ @ stub GetAppropriateUserPreferredAndDisplayLanguagesForUser
+ @ stub GetClosestMatchingUserLanguage
+ @ stub GetDisplayLanguagesForAllUsers
+-@ stub GetFontFallbackLanguageList
++@ stdcall GetFontFallbackLanguageList(wstr long ptr ptr)
+ @ stub GetHttpAcceptLanguageOptOut
+ @ stub GetInputMethodOverrideForUser
+ @ stub GetPendingUserDisplayLanguage
+@@ -53,7 +53,7 @@
+ @ stub GetUserLanguagesForUser
+ @ stub GetUserLocaleFromLanguageProfileOptOut
+ @ stub IsTransientLcid
+-@ stub LanguageListAsMuiForm
++@ stdcall LanguageListAsMuiForm(ptr ptr ptr ptr)
+ @ stub LcidFromBcp47
+ @ stub RemoveInputsForAllLanguagesInternal
+ @ stub RemoveUserLanguageInputMethods
+--- a/dlls/bcp47langs/main.c
++++ b/dlls/bcp47langs/main.c
+@@ -50,3 +50,45 @@
+     free(buf);
+     return hr;
+ }
++
++HRESULT WINAPI GetFontFallbackLanguageList(const WCHAR *lang, size_t buffer_length, WCHAR *buffer,
++                                           size_t *required_buffer_length)
++{
++    WCHAR locale[LOCALE_NAME_MAX_LENGTH];
++    size_t lang_length;
++
++    FIXME("lang %s, buffer_length %Iu, buffer %p, required_buffer_length %p stub!\n",
++          wine_dbgstr_w(lang), buffer_length, buffer, required_buffer_length);
++
++    if (!buffer_length || !buffer)
++        return E_INVALIDARG;
++
++    if (!lang)
++    {
++        if (!GetUserDefaultLocaleName(locale, LOCALE_NAME_MAX_LENGTH))
++            return E_FAIL;
++
++        lang = locale;
++    }
++
++    /* Return the original language as the fallback language list */
++    lang_length = wcslen(lang) + 1;
++    *required_buffer_length = lang_length;
++    if (buffer_length < lang_length)
++        return E_NOT_SUFFICIENT_BUFFER;
++
++    memcpy(buffer, lang, lang_length * sizeof(WCHAR));
++    return S_OK;
++}
++
++HRESULT WINAPI GetApplicationLanguages(void *p1, void *p2, void *p3, void *p4)
++{
++    FIXME("%p, %p, %p, %p stub!\n", p1, p2, p3, p4);
++    return E_NOTIMPL;
++}
++
++HRESULT WINAPI LanguageListAsMuiForm(void *p1, void *p2, void *p3, void *p4)
++{
++    FIXME("%p, %p, %p, %p stub!\n", p1, p2, p3, p4);
++    return E_NOTIMPL;
++}
+--- a/dlls/combase/Makefile.in
++++ b/dlls/combase/Makefile.in
+@@ -14,6 +14,7 @@
+ 	malloc.c \
+ 	marshal.c \
+ 	roapi.c \
++	roerror.c \
+ 	rpc.c \
+ 	string.c \
+ 	stubmanager.c \
+--- a/dlls/combase/combase.spec
++++ b/dlls/combase/combase.spec
+@@ -59,7 +59,7 @@
+ @ stub NdrProxyForwardingFunction31
+ @ stub NdrProxyForwardingFunction32
+ @ stub NdrOleInitializeExtension
+-@ stub RoFailFastWithErrorContextInternal2
++@ stdcall RoFailFastWithErrorContextInternal2(long long ptr)
+ @ stub RoFailFastWithErrorContextInternal
+ @ stub UpdateProcessTracing
+ @ stdcall CLIPFORMAT_UserFree(ptr ptr)
+@@ -277,7 +277,7 @@
+ @ stub InternalStubInvoke
+ @ stdcall InternalTlsAllocData(ptr)
+ @ stub InternalUnmarshalObjRef
+-@ stub IsErrorPropagationEnabled
++@ stdcall IsErrorPropagationEnabled()
+ @ stub NdrExtStubInitialize
+ @ stub NdrOleDllGetClassObject
+ @ stub NdrpFindInterface
+@@ -286,40 +286,40 @@
+ @ stdcall PropVariantCopy(ptr ptr)
+ @ stub ReleaseFuncDescs
+ @ stdcall RoActivateInstance(ptr ptr)
+-@ stub RoCaptureErrorContext
+-@ stub RoClearError
+-@ stub RoFailFastWithErrorContext
++@ stdcall RoCaptureErrorContext(long)
++@ stdcall RoClearError()
++@ stdcall RoFailFastWithErrorContext(long)
+ @ stub RoFreeParameterizedTypeExtra
+ @ stub RoGetActivatableClassRegistration
+ @ stdcall RoGetActivationFactory(ptr ptr ptr)
+ @ stdcall RoGetAgileReference(long ptr ptr ptr)
+ @ stdcall RoGetApartmentIdentifier(ptr)
+-@ stub RoGetErrorReportingFlags
+-@ stub RoGetMatchingRestrictedErrorInfo
++@ stdcall RoGetErrorReportingFlags(ptr)
++@ stdcall RoGetMatchingRestrictedErrorInfo(long ptr)
+ @ stdcall RoGetParameterizedTypeInstanceIID(long ptr ptr ptr ptr)
+ @ stdcall RoGetServerActivatableClasses(ptr ptr ptr)
+ @ stdcall RoInitialize(long)
+ @ stub RoInspectCapturedStackBackTrace
+ @ stub RoInspectThreadErrorInfo
+ @ stdcall RoOriginateError(long ptr)
+-@ stub RoOriginateErrorW
++@ stdcall RoOriginateErrorW(long long wstr)
+ @ stdcall RoOriginateLanguageException(long ptr ptr)
+ @ stub RoParameterizedTypeExtraGetTypeSignature
+ @ stdcall RoRegisterActivationFactories(ptr ptr long ptr)
+ @ stdcall RoRegisterForApartmentShutdown(ptr ptr ptr)
+ @ stub RoReportCapabilityCheckFailure
+-@ stub RoReportFailedDelegate
+-@ stub RoReportUnhandledError
++@ stdcall RoReportFailedDelegate(ptr ptr)
++@ stdcall RoReportUnhandledError(ptr)
+ @ stub RoResolveRestrictedErrorInfoReference
+ @ stub RoRevokeActivationFactories
+ @ stdcall RoSetErrorReportingFlags(long)
+-@ stub RoTransformError
+-@ stub RoTransformErrorW
++@ stdcall RoTransformError(long long ptr)
++@ stdcall RoTransformErrorW(long long long wstr)
+ @ stdcall RoUninitialize()
+ @ stub RoUnregisterForApartmentShutdown
+ @ stub SetCleanupFlag
+ @ stdcall SetErrorInfo(long ptr)
+-@ stub SetRestrictedErrorInfo
++@ stdcall SetRestrictedErrorInfo(ptr)
+ @ stdcall StringFromCLSID(ptr ptr)
+ @ stdcall StringFromGUID2(ptr ptr long)
+ @ stdcall StringFromIID(ptr ptr) StringFromCLSID
+--- a/dlls/combase/roapi.c
++++ b/dlls/combase/roapi.c
+@@ -472,42 +472,6 @@
+ }
+ 
+ /***********************************************************************
+- *      GetRestrictedErrorInfo (combase.@)
+- */
+-HRESULT WINAPI GetRestrictedErrorInfo(IRestrictedErrorInfo **info)
+-{
+-    FIXME( "(%p)\n", info );
+-    return E_NOTIMPL;
+-}
+-
+-/***********************************************************************
+- *      RoOriginateLanguageException (combase.@)
+- */
+-BOOL WINAPI RoOriginateLanguageException(HRESULT error, HSTRING message, IUnknown *language_exception)
+-{
+-    FIXME("%#lx, %s, %p: stub\n", error, debugstr_hstring(message), language_exception);
+-    return FALSE;
+-}
+-
+-/***********************************************************************
+- *      RoOriginateError (combase.@)
+- */
+-BOOL WINAPI RoOriginateError(HRESULT error, HSTRING message)
+-{
+-    FIXME("%#lx, %s: stub\n", error, debugstr_hstring(message));
+-    return FALSE;
+-}
+-
+-/***********************************************************************
+- *      RoSetErrorReportingFlags (combase.@)
+- */
+-HRESULT WINAPI RoSetErrorReportingFlags(UINT32 flags)
+-{
+-    FIXME("(%08x): stub\n", flags);
+-    return S_OK;
+-}
+-
+-/***********************************************************************
+  *      CleanupTlsOleState (combase.@)
+  */
+ void WINAPI CleanupTlsOleState(void *unknown)
+--- a/dlls/d2d1/d2d1.spec
++++ b/dlls/d2d1/d2d1.spec
+@@ -5,7 +5,8 @@
+ @ stdcall D2D1InvertMatrix(ptr)
+ @ stdcall D2D1ConvertColorSpace(long long ptr)
+ @ stdcall D2D1CreateDevice(ptr ptr ptr)
+-@ stub D2D1CreateDeviceContext
++@ stdcall D2D1CreateDeviceContext(ptr ptr ptr)
+ @ stdcall D2D1SinCos(float ptr ptr)
+ @ stdcall D2D1Tan(float)
+ @ stdcall D2D1Vec3Length(float float float)
++@ stdcall D2D1ComputeMaximumScaleFactor(ptr)
+--- a/dlls/d3dcompiler_43/compiler.c
++++ b/dlls/d3dcompiler_43/compiler.c
+@@ -793,6 +793,12 @@
+     return E_NOTIMPL;
+ }
+ 
++HRESULT WINAPI D3DCreateFunctionLinkingGraph(UINT flags, void **graph)
++{
++    FIXME("flags %#x, graph %p stub!\n", flags, graph);
++    return E_NOTIMPL;
++}
++
+ HRESULT WINAPI D3DLoadModule(const void *data, SIZE_T size, ID3D11Module **module)
+ {
+     FIXME("data %p, size %Iu, module %p stub!\n", data, size, module);
+--- a/dlls/d3dcompiler_47/d3dcompiler_47.spec
++++ b/dlls/d3dcompiler_47/d3dcompiler_47.spec
+@@ -4,7 +4,7 @@
+ @ stdcall D3DCompileFromFile(wstr ptr ptr str str long long ptr ptr)
+ @ stub D3DCompressShaders
+ @ stdcall D3DCreateBlob(long ptr)
+-@ stub D3DCreateFunctionLinkingGraph
++@ stdcall D3DCreateFunctionLinkingGraph(long ptr)
+ @ stdcall D3DCreateLinker(ptr)
+ @ stub D3DDecompressShaders
+ @ stdcall D3DDisassemble(ptr long long ptr ptr)
+--- a/dlls/dcomp/dcomp.spec
++++ b/dlls/dcomp/dcomp.spec
+@@ -3,9 +3,9 @@
+ 1028 stub @
+ 1031 stub @
+ 1033 stub @
+-1038 stub @
++1038 stdcall @(ptr ptr ptr ptr) dcomp_undocumented
+ 1039 stub @
+-1040 stub @
++1040 stdcall @(ptr ptr ptr ptr) dcomp_undocumented
+ 1041 stub @
+ 1042 stub @
+ 
+--- a/dlls/dcomp/device.c
++++ b/dlls/dcomp/device.c
+@@ -45,3 +45,11 @@
+ 
+     return E_NOTIMPL;
+ }
++
++/* What the numbers without a name do is not known; the Windows App SDK calls two. */
++HRESULT WINAPI dcomp_undocumented(void *p1, void *p2, void *p3, void *p4)
++{
++    FIXME("%p, %p, %p, %p.\n", p1, p2, p3, p4);
++
++    return E_NOTIMPL;
++}
+--- a/dlls/dwmapi/dwmapi.spec
++++ b/dlls/dwmapi/dwmapi.spec
+@@ -84,7 +84,7 @@
+ @ stdcall DwmSetIconicThumbnail(long long long)
+ @ stdcall DwmSetPresentParameters(ptr ptr)
+ @ stdcall DwmSetWindowAttribute(long long ptr long)
+-# @ stub DwmShowContact
++@ stdcall DwmShowContact(long long)
+ # @ stub DwmTetherContact
+ # @ stub DwmTransitionOwnedWindow
+ @ stdcall DwmUnregisterThumbnail(long)
+--- a/dlls/dwmapi/dwmapi_main.c
++++ b/dlls/dwmapi/dwmapi_main.c
+@@ -363,3 +363,12 @@
+     FIXME("(%p) stub\n", params);
+     return E_NOTIMPL;
+ }
++
++/**********************************************************************
++ *           DwmShowContact         (DWMAPI.@)
++ */
++HRESULT WINAPI DwmShowContact(DWORD pointer, UINT contact)
++{
++    TRACE("(%lu %#x)\n", pointer, contact);
++    return S_OK;
++}
+--- a/dlls/kernel32/kernel32.spec
++++ b/dlls/kernel32/kernel32.spec
+@@ -530,6 +530,7 @@
+ @ stdcall -import FlushViewOfFile(ptr long)
+ @ stdcall FoldStringA(long str long ptr long)
+ @ stdcall -import FoldStringW(long wstr long ptr long)
++@ stdcall FormatApplicationUserModelId(wstr wstr ptr ptr) kernelbase.FormatApplicationUserModelId
+ @ stdcall -import FormatMessageA(long ptr long long ptr long ptr)
+ @ stdcall -import FormatMessageW(long ptr long long ptr long ptr)
+ @ stdcall -import FreeConsole()
+--- a/dlls/kernelbase/kernelbase.spec
++++ b/dlls/kernelbase/kernelbase.spec
+@@ -392,7 +392,7 @@
+ @ stdcall FlushViewOfFile(ptr long)
+ @ stdcall FoldStringW(long wstr long ptr long)
+ # @ stub ForceSyncFgPolicyInternal
+-# @ stub FormatApplicationUserModelId
++@ stdcall FormatApplicationUserModelId(wstr wstr ptr ptr)
+ @ stdcall FormatMessageA(long ptr long long ptr long ptr)
+ @ stdcall FormatMessageW(long ptr long long ptr long ptr)
+ @ stdcall FreeConsole()
+@@ -893,7 +893,7 @@
+ @ stdcall IsDBCSLeadByte(long)
+ @ stdcall IsDBCSLeadByteEx(long long)
+ @ stdcall IsDebuggerPresent()
+-# @ stub IsDeveloperModeEnabled
++@ stdcall IsDeveloperModeEnabled(ptr)
+ # @ stub IsDeveloperModePolicyApplied
+ # @ stub IsEnclaveTypeSupported
+ # @ stub IsGlobalizationUserSettingsKeyRedirected
+@@ -1639,7 +1639,7 @@
+ @ stdcall SystemTimeToTzSpecificLocalTime(ptr ptr ptr)
+ @ stub SystemTimeToTzSpecificLocalTimeEx
+ @ stdcall TerminateProcess(long long)
+-# @ stub TerminateProcessOnMemoryExhaustion
++@ stdcall TerminateProcessOnMemoryExhaustion(long)
+ @ stdcall TerminateThread(long long)
+ @ stdcall TlsAlloc()
+ @ stdcall TlsFree(long)
+--- a/dlls/kernelbase/process.c
++++ b/dlls/kernelbase/process.c
+@@ -1883,3 +1883,13 @@
+ {
+     return set_ntstatus( NtCompareObjects( first, second ));
+ }
++
++
++/***********************************************************************
++ *           TerminateProcessOnMemoryExhaustion   (kernelbase.@)
++ */
++void WINAPI TerminateProcessOnMemoryExhaustion( SIZE_T size )
++{
++    ERR( "no memory for %Iu bytes\n", size );
++    RaiseFailFastException( NULL, NULL, 0 );
++}
+--- a/dlls/kernelbase/version.c
++++ b/dlls/kernelbase/version.c
+@@ -1889,3 +1889,33 @@
+ 
+     return ERROR_SUCCESS;
+ }
++
++/***********************************************************************
++ *         FormatApplicationUserModelId   (kernelbase.@)
++ */
++LONG WINAPI FormatApplicationUserModelId( const WCHAR *family, const WCHAR *app, UINT32 *length, WCHAR *id )
++{
++    UINT32 size;
++
++    TRACE( "(%s %s %p %p)\n", debugstr_w(family), debugstr_w(app), length, id );
++    if (!family || !*family || !app || !*app || !length) return ERROR_INVALID_PARAMETER;
++    size = *length;
++    *length = wcslen( family ) + 1 + wcslen( app ) + 1;
++    if (size < *length) return ERROR_INSUFFICIENT_BUFFER;
++    if (!id) return ERROR_INVALID_PARAMETER;
++    wcscpy( id, family );
++    wcscat( id, L"!" );
++    wcscat( id, app );
++    return ERROR_SUCCESS;
++}
++
++/***********************************************************************
++ *         IsDeveloperModeEnabled   (kernelbase.@)
++ *
++ * Undocumented; zero is "no" whichever way it is answered.
++ */
++BOOL WINAPI IsDeveloperModeEnabled( void *unknown )
++{
++    TRACE( "(%p)\n", unknown );
++    return FALSE;
++}
+--- a/dlls/ninput/main.c
++++ b/dlls/ninput/main.c
+@@ -29,6 +29,8 @@
+ struct interaction_context
+ {
+     BOOL filter_pointers;
++    BOOL ui_feedback;
++    INTERACTION_CONFIGURATION_FLAGS config_flags[INTERACTION_ID_CROSS_SLIDE];
+ };
+ 
+ static struct interaction_context *context_from_handle(HINTERACTIONCONTEXT handle)
+@@ -36,6 +38,21 @@
+     return (struct interaction_context *)handle;
+ }
+ 
++HRESULT WINAPI BufferPointerPacketsInteractionContext(HINTERACTIONCONTEXT context,
++        UINT32 entries_count, const POINTER_INFO *pointer_info)
++{
++    FIXME("context %p, entries_count %u, pointer_info %p: stub!\n", context, entries_count, pointer_info);
++
++    if (!context)
++        return E_HANDLE;
++    if (!entries_count)
++        return E_INVALIDARG;
++    if (!pointer_info)
++        return E_POINTER;
++
++    return S_OK;
++}
++
+ HRESULT WINAPI CreateInteractionContext(HINTERACTIONCONTEXT *handle)
+ {
+     struct interaction_context *context;
+@@ -45,10 +62,11 @@
+     if (!handle)
+         return E_POINTER;
+ 
+-    if (!(context = malloc(sizeof(*context))))
++    if (!(context = calloc(1, sizeof(*context))))
+         return E_OUTOFMEMORY;
+ 
+     context->filter_pointers = TRUE;
++    context->ui_feedback = TRUE;
+ 
+     TRACE("Created context %p.\n", context);
+ 
+@@ -85,11 +103,14 @@
+     switch (property)
+     {
+         case INTERACTION_CONTEXT_PROPERTY_MEASUREMENT_UNITS:
+-        case INTERACTION_CONTEXT_PROPERTY_INTERACTION_UI_FEEDBACK:
+             FIXME("Unhandled property %#x.\n", property);
+             *value = 0;
+             return E_NOTIMPL;
+ 
++        case INTERACTION_CONTEXT_PROPERTY_INTERACTION_UI_FEEDBACK:
++            *value = context->ui_feedback;
++            return S_OK;
++
+         case INTERACTION_CONTEXT_PROPERTY_FILTER_POINTERS:
+             *value = context->filter_pointers;
+             return S_OK;
+@@ -100,6 +121,20 @@
+     }
+ }
+ 
++HRESULT WINAPI GetStateInteractionContext(HINTERACTIONCONTEXT context,
++        const POINTER_INFO *pointer_info, INTERACTION_STATE *state)
++{
++    FIXME("context %p, pointer_info %p, state %p: stub!.\n", context, pointer_info, state);
++
++    if (!context)
++        return E_HANDLE;
++    if (!state)
++        return E_POINTER;
++
++    *state = INTERACTION_STATE_IDLE;
++    return S_OK;
++}
++
+ HRESULT WINAPI SetPropertyInteractionContext(HINTERACTIONCONTEXT handle,
+         INTERACTION_CONTEXT_PROPERTY property, UINT32 value)
+ {
+@@ -113,10 +148,15 @@
+     switch (property)
+     {
+         case INTERACTION_CONTEXT_PROPERTY_MEASUREMENT_UNITS:
+-        case INTERACTION_CONTEXT_PROPERTY_INTERACTION_UI_FEEDBACK:
+             FIXME("Unhandled property %#x.\n", property);
+             return E_NOTIMPL;
+ 
++        case INTERACTION_CONTEXT_PROPERTY_INTERACTION_UI_FEEDBACK:
++            if (value != FALSE && value != TRUE)
++                return E_INVALIDARG;
++            context->ui_feedback = value;
++            return S_OK;
++
+         case INTERACTION_CONTEXT_PROPERTY_FILTER_POINTERS:
+             if (value != FALSE && value != TRUE)
+                 return E_INVALIDARG;
+@@ -134,7 +174,7 @@
+ {
+     struct interaction_context *context = context_from_handle(handle);
+ 
+-    FIXME("context %p, count %u, configuration %p: stub!.\n", context, count, configuration);
++    FIXME("context %p, count %u, configuration %p: semi-stub!.\n", context, count, configuration);
+ 
+     if (!context)
+         return E_HANDLE;
+@@ -143,6 +183,49 @@
+     if (!configuration)
+         return E_POINTER;
+ 
++    for (unsigned int i = 0; i < count; i++)
++    {
++        if (configuration[i].interactionId == INTERACTION_ID_NONE ||
++                configuration[i].interactionId > INTERACTION_ID_CROSS_SLIDE)
++            return E_INVALIDARG;
++    }
++
++    for (unsigned int i = 0; i < count; i++)
++    {
++        unsigned int index = configuration[i].interactionId - 1;
++        context->config_flags[index] = configuration[i].enable;
++    }
++
++    return S_OK;
++}
++
++HRESULT WINAPI GetInteractionConfigurationInteractionContext(HINTERACTIONCONTEXT handle,
++        UINT32 count, INTERACTION_CONTEXT_CONFIGURATION *configuration)
++{
++    struct interaction_context *context = context_from_handle(handle);
++
++    FIXME("context %p, count %u, configuration %p: semi-stub!\n", context, count, configuration);
++
++    if (!context)
++        return E_HANDLE;
++    if (!count)
++        return S_OK;
++    if (!configuration)
++        return E_POINTER;
++
++    for (unsigned int i = 0; i < count; i++)
++    {
++        if (configuration[i].interactionId == INTERACTION_ID_NONE ||
++                configuration[i].interactionId > INTERACTION_ID_CROSS_SLIDE)
++            return E_INVALIDARG;
++    }
++
++    for (unsigned int i = 0; i < count; i++)
++    {
++        unsigned int index = configuration[i].interactionId - 1;
++        configuration[i].enable = context->config_flags[index];
++    }
++
+     return S_OK;
+ }
+ 
+@@ -159,8 +242,85 @@
+     return S_OK;
+ }
+ 
++HRESULT WINAPI ProcessBufferedPacketsInteractionContext(HINTERACTIONCONTEXT context)
++{
++    FIXME("context %p: stub!\n", context);
++
++    if (!context)
++        return E_HANDLE;
++
++    return S_OK;
++}
++
+ HRESULT WINAPI ProcessInertiaInteractionContext(HINTERACTIONCONTEXT context)
+ {
+     FIXME("context %p: stub!\n", context);
+     return E_NOTIMPL;
+ }
++
++/* Undocumented function at ordinal 2502 */
++HRESULT WINAPI NINPUT_2502(HINTERACTIONCONTEXT *context, void *p1, void *p2)
++{
++    FIXME("context %p p1 %p p2 %p: stub!\n", context, p1, p2);
++
++    if (!context)
++        return E_HANDLE;
++
++    return S_OK;
++}
++
++HRESULT WINAPI ProcessPointerFramesInteractionContext(HINTERACTIONCONTEXT context,
++        UINT32 entries_count, UINT32 pointer_count, const POINTER_INFO *pointer_info)
++{
++    static int once;
++
++    if (!once++)
++        FIXME("context %p, entries_count %u, pointer_count %u, pointer_info %p: stub!\n",
++                context, entries_count, pointer_count, pointer_info);
++    return context ? S_OK : E_HANDLE;
++}
++
++HRESULT WINAPI ResetInteractionContext(HINTERACTIONCONTEXT context)
++{
++    TRACE("context %p.\n", context);
++    return context ? S_OK : E_HANDLE;
++}
++
++HRESULT WINAPI StopInteractionContext(HINTERACTIONCONTEXT context)
++{
++    TRACE("context %p.\n", context);
++    return context ? S_OK : E_HANDLE;
++}
++
++HRESULT WINAPI SetCrossSlideParametersInteractionContext(HINTERACTIONCONTEXT context, UINT32 count, void *parameters)
++{
++    FIXME("context %p, count %u, parameters %p: stub!\n", context, count, parameters);
++    return context ? S_OK : E_HANDLE;
++}
++
++HRESULT WINAPI SetInertiaParameterInteractionContext(HINTERACTIONCONTEXT context, UINT32 parameter, float value)
++{
++    FIXME("context %p, parameter %u, value %.8e: stub!\n", context, parameter, value);
++    return context ? S_OK : E_HANDLE;
++}
++
++HRESULT WINAPI SetMouseWheelParameterInteractionContext(HINTERACTIONCONTEXT context, UINT32 parameter, float value)
++{
++    FIXME("context %p, parameter %u, value %.8e: stub!\n", context, parameter, value);
++    return context ? S_OK : E_HANDLE;
++}
++
++HRESULT WINAPI GetMouseWheelParameterInteractionContext(HINTERACTIONCONTEXT context, UINT32 parameter, float *value)
++{
++    FIXME("context %p, parameter %u, value %p: stub!\n", context, parameter, value);
++    if (!context) return E_HANDLE;
++    if (!value) return E_POINTER;
++    *value = 0.0f;
++    return S_OK;
++}
++
++HRESULT WINAPI SetPivotInteractionContext(HINTERACTIONCONTEXT context, float x, float y, float radius)
++{
++    TRACE("context %p, x %.8e, y %.8e, radius %.8e.\n", context, x, y, radius);
++    return context ? S_OK : E_HANDLE;
++}
+--- a/dlls/ninput/ninput.spec
++++ b/dlls/ninput/ninput.spec
+@@ -1,24 +1,28 @@
+-@ stub DefaultInputHandler
++1 stub DefaultInputHandler
+ @ stub AddPointerInteractionContext
+-@ stub BufferPointerPacketsInteractionContext
++@ stdcall BufferPointerPacketsInteractionContext(ptr long ptr)
+ @ stdcall CreateInteractionContext(ptr)
+ @ stdcall DestroyInteractionContext(ptr)
+ @ stub GetCrossSlideParameterInteractionContext
+ @ stub GetInertiaParameterInteractionContext
+-@ stub GetInteractionConfigurationInteractionContext
+-@ stub GetMouseWheelParameterInteractionContext
++@ stdcall GetInteractionConfigurationInteractionContext(ptr long ptr)
++@ stdcall GetMouseWheelParameterInteractionContext(ptr long ptr)
+ @ stdcall GetPropertyInteractionContext(ptr long ptr)
+-@ stub GetStateInteractionContext
+-@ stub ProcessBufferedPacketsInteractionContext
++@ stdcall GetStateInteractionContext(ptr ptr ptr)
++@ stdcall ProcessBufferedPacketsInteractionContext(ptr)
+ @ stdcall ProcessInertiaInteractionContext(ptr)
+-@ stub ProcessPointerFramesInteractionContext
++@ stdcall ProcessPointerFramesInteractionContext(ptr long long ptr)
+ @ stdcall RegisterOutputCallbackInteractionContext(ptr ptr ptr)
+ @ stub RemovePointerInteractionContext
+-@ stub ResetInteractionContext
+-@ stub SetCrossSlideParametersInteractionContext
+-@ stub SetInertiaParameterInteractionContext
++@ stdcall ResetInteractionContext(ptr)
++@ stdcall SetCrossSlideParametersInteractionContext(ptr long ptr)
++@ stdcall SetInertiaParameterInteractionContext(ptr long float)
+ @ stdcall SetInteractionConfigurationInteractionContext(ptr long ptr)
+-@ stub SetMouseWheelParameterInteractionContext
+-@ stub SetPivotInteractionContext
++@ stdcall SetMouseWheelParameterInteractionContext(ptr long float)
++@ stdcall SetPivotInteractionContext(ptr float float float)
+ @ stdcall SetPropertyInteractionContext(ptr long long)
+-@ stub StopInteractionContext
++@ stdcall StopInteractionContext(ptr)
++2500 stdcall @(ptr ptr ptr) NINPUT_2502
++2501 stdcall @(ptr ptr ptr) NINPUT_2502
++2502 stdcall @(ptr ptr ptr) NINPUT_2502
++2505 stdcall @(ptr ptr ptr) NINPUT_2502
+--- a/dlls/ntdll/actctx.c
++++ b/dlls/ntdll/actctx.c
+@@ -5569,6 +5569,41 @@
+ 
+ 
+ /******************************************************************
++ *              RtlActivateActivationContextUnsafeFast (NTDLL.@)
++ */
++DEFINE_FASTCALL_WRAPPER( RtlActivateActivationContextUnsafeFast, 8 )
++RTL_ACTIVATION_CONTEXT_STACK_FRAME * FASTCALL RtlActivateActivationContextUnsafeFast( RTL_CALLER_ALLOCATED_ACTIVATION_CONTEXT_STACK_FRAME_EXTENDED *frame_extended,
++                                                                                      ACTIVATION_CONTEXT *actctx )
++{
++    ACTIVATION_CONTEXT_STACK *actctx_stack = NtCurrentTeb()->ActivationContextStackPointer;
++
++    TRACE( "%p %p\n", frame_extended, actctx );
++
++    frame_extended->Frame.Previous = actctx_stack->ActiveFrame;
++    frame_extended->Frame.ActivationContext = actctx;
++    frame_extended->Frame.Flags = 0;
++    actctx_stack->ActiveFrame = &frame_extended->Frame;
++    RtlAddRefActivationContext( actctx );
++    return &frame_extended->Frame;
++}
++
++/******************************************************************
++ *              RtlDeactivateActivationContextUnsafeFast (NTDLL.@)
++ */
++DEFINE_FASTCALL1_WRAPPER( RtlDeactivateActivationContextUnsafeFast )
++void FASTCALL RtlDeactivateActivationContextUnsafeFast( RTL_CALLER_ALLOCATED_ACTIVATION_CONTEXT_STACK_FRAME_EXTENDED *frame_extended )
++{
++    ACTIVATION_CONTEXT_STACK *actctx_stack = NtCurrentTeb()->ActivationContextStackPointer;
++    ACTIVATION_CONTEXT *actctx;
++
++    TRACE( "%p\n", frame_extended );
++
++    actctx = actctx_stack->ActiveFrame->ActivationContext;
++    actctx_stack->ActiveFrame = frame_extended->Frame.Previous;
++    RtlReleaseActivationContext( actctx );
++}
++
++/******************************************************************
+  *		RtlActivateActivationContextEx (NTDLL.@)
+  */
+ NTSTATUS WINAPI RtlActivateActivationContextEx( ULONG flags, TEB *teb, HANDLE handle, ULONG_PTR *cookie )
+--- a/dlls/ntdll/ntdll.spec
++++ b/dlls/ntdll/ntdll.spec
+@@ -353,6 +353,7 @@
+ @ stdcall -syscall NtQueryTimerResolution(ptr ptr ptr)
+ @ stdcall -syscall NtQueryValueKey(long ptr long ptr long ptr)
+ @ stdcall -syscall NtQueryVirtualMemory(long ptr long ptr long ptr)
++@ stdcall NtQueryWnfStateData(ptr ptr ptr ptr ptr ptr)
+ @ stdcall -syscall NtQueryVolumeInformationFile(long ptr ptr long long)
+ @ stdcall -syscall NtQueueApcThread(long ptr long long long)
+ @ stdcall -syscall NtQueueApcThreadEx(long long ptr long long long)
+@@ -494,7 +495,7 @@
+ @ stdcall RtlAcquireSRWLockShared(ptr)
+ @ stdcall RtlActivateActivationContext(long ptr ptr)
+ @ stdcall RtlActivateActivationContextEx(long ptr ptr ptr)
+-@ stub RtlActivateActivationContextUnsafeFast
++@ stdcall -fastcall RtlActivateActivationContextUnsafeFast(ptr ptr)
+ @ stdcall RtlAddAccessAllowedAce(ptr long long ptr)
+ @ stdcall RtlAddAccessAllowedAceEx(ptr long long long ptr)
+ @ stdcall RtlAddAccessAllowedObjectAce(ptr long long long ptr ptr ptr)
+@@ -615,22 +616,22 @@
+ @ stub RtlCutoverTimeToSystemTime
+ @ stdcall RtlDeNormalizeProcessParams(ptr)
+ @ stdcall RtlDeactivateActivationContext(long long)
+-@ stub RtlDeactivateActivationContextUnsafeFast
++@ stdcall -fastcall RtlDeactivateActivationContextUnsafeFast(ptr)
+ @ stub RtlDebugPrintTimes
+ @ stdcall RtlDecodePointer(ptr)
+ @ stdcall RtlDecodeSystemPointer(ptr) RtlDecodePointer
+ @ stdcall RtlDecompressBuffer(long ptr long ptr long ptr)
+ @ stdcall RtlDecompressFragment(long ptr long ptr long long ptr ptr)
+ @ stdcall RtlDefaultNpAcl(ptr)
+-@ stub RtlDelete
++@ stdcall RtlDelete(ptr)
+ @ stdcall RtlDeleteAce(ptr long)
+ @ stdcall RtlDeleteAtomFromAtomTable(ptr long)
+ @ stdcall RtlDeleteCriticalSection(ptr)
+ @ stdcall -arch=!i386 RtlDeleteGrowableFunctionTable(ptr)
+-@ stub RtlDeleteElementGenericTable
++@ stdcall RtlDeleteElementGenericTable(ptr ptr)
+ @ stub RtlDeleteElementGenericTableAvl
+ @ cdecl -arch=!i386 RtlDeleteFunctionTable(ptr)
+-@ stub RtlDeleteNoSplay
++@ stdcall RtlDeleteNoSplay(ptr ptr)
+ @ stub RtlDeleteOwnersRanges
+ @ stub RtlDeleteRange
+ @ stdcall RtlDeleteRegistryValue(long ptr wstr)
+@@ -671,7 +672,7 @@
+ @ stdcall -arch=win32 -ret64 RtlEnlargedUnsignedMultiply(long long)
+ @ stdcall RtlEnterCriticalSection(ptr)
+ @ stub RtlEnumProcessHeaps
+-@ stub RtlEnumerateGenericTable
++@ stdcall RtlEnumerateGenericTable(ptr long)
+ # @ stub RtlEnumerateGenericTableAvl
+ # @ stub RtlEnumerateGenericTableLikeADirectory
+ @ stdcall RtlEnumerateGenericTableWithoutSplaying(ptr ptr)
+@@ -831,7 +832,7 @@
+ @ stdcall RtlInitializeSRWLock(ptr)
+ @ stdcall RtlInitializeSid(ptr ptr long)
+ # @ stub RtlInitializeStackTraceDataBase
+-@ stub RtlInsertElementGenericTable
++@ stdcall RtlInsertElementGenericTable(ptr ptr long ptr)
+ @ stdcall RtlInsertElementGenericTableAvl(ptr ptr long ptr)
+ @ cdecl -arch=!i386 RtlInstallFunctionTableCallback(long long long ptr ptr wstr)
+ @ stdcall RtlInt64ToUnicodeString(int64 long ptr)
+@@ -867,7 +868,7 @@
+ @ stdcall RtlIsCurrentThread(long)
+ @ stdcall RtlIsDosDeviceName_U(wstr)
+ @ stdcall -arch=x86_64 -norelay RtlIsEcCode(ptr)
+-@ stub RtlIsGenericTableEmpty
++@ stdcall RtlIsGenericTableEmpty(ptr)
+ # @ stub RtlIsGenericTableEmptyAvl
+ @ stdcall RtlIsNameLegalDOS8Dot3(ptr ptr ptr)
+ @ stdcall RtlIsNormalizedString(long wstr long ptr)
+@@ -980,8 +981,8 @@
+ @ stdcall RtlReAllocateHeap(long long ptr long)
+ @ stub RtlReadMemoryStream
+ @ stub RtlReadOutOfProcessMemoryStream
+-@ stub RtlRealPredecessor
+-@ stub RtlRealSuccessor
++@ stdcall RtlRealPredecessor(ptr)
++@ stdcall RtlRealSuccessor(ptr)
+ @ stub RtlRegisterSecureMemoryCacheCallback
+ @ stdcall RtlRegisterWait(ptr ptr ptr ptr long long)
+ @ stdcall RtlReleaseActivationContext(ptr)
+@@ -1055,14 +1056,15 @@
+ @ stdcall RtlSizeHeap(long long ptr)
+ @ stdcall RtlSleepConditionVariableCS(ptr ptr ptr)
+ @ stdcall RtlSleepConditionVariableSRW(ptr ptr ptr long)
+-@ stub RtlSplay
++@ stdcall RtlSplay(ptr)
+ @ stub RtlStartRXact
+ # @ stub RtlStatMemoryStream
+ @ stdcall RtlStringFromGUID(ptr ptr)
+ @ stdcall RtlSubAuthorityCountSid(ptr)
+ @ stdcall RtlSubAuthoritySid(ptr long)
+-@ stub RtlSubtreePredecessor
+-@ stub RtlSubtreeSuccessor
++@ stdcall RtlSubtreePredecessor(ptr)
++@ stdcall RtlSubtreeSuccessor(ptr)
++@ stdcall RtlSubscribeWnfStateChangeNotification(ptr int64 long ptr ptr ptr long long)
+ @ stdcall RtlSystemTimeToLocalTime(ptr ptr)
+ @ stdcall RtlTimeFieldsToTime(ptr ptr)
+ @ stdcall RtlTimeToElapsedTimeFields(ptr ptr)
+@@ -1099,6 +1101,7 @@
+ @ stdcall RtlUniform(ptr)
+ # @ stub RtlUnlockBootStatusData
+ @ stdcall RtlUnlockHeap(long)
++@ stdcall RtlUnsubscribeWnfStateChangeNotification(ptr)
+ # @ stub RtlUnlockMemoryStreamRegion
+ @ stdcall -norelay RtlUnwind(ptr ptr ptr ptr)
+ @ stdcall -arch=!i386 RtlUnwindEx(ptr ptr ptr ptr ptr ptr)
+--- a/dlls/ntdll/rtl.c
++++ b/dlls/ntdll/rtl.c
+@@ -236,6 +236,339 @@
+ }
+ 
+ 
++/* data is a place holder to align stored data on a 8 byte boundary */
++struct rtl_generic_table_entry
++{
++    RTL_SPLAY_LINKS splay_links;
++    LIST_ENTRY list_entry;
++    LONGLONG data;
++};
++
++static void *get_data_from_splay_links(RTL_SPLAY_LINKS *links)
++{
++    return (unsigned char *)links + FIELD_OFFSET(struct rtl_generic_table_entry, data);
++}
++
++static void *get_data_from_list_entry(LIST_ENTRY *list_entry)
++{
++    return (unsigned char *)list_entry + FIELD_OFFSET(struct rtl_generic_table_entry, data)
++        - FIELD_OFFSET(struct rtl_generic_table_entry, list_entry);
++}
++
++static LIST_ENTRY *get_list_entry_from_splay_links(RTL_SPLAY_LINKS *links)
++{
++    return (LIST_ENTRY *)((unsigned char *)links + FIELD_OFFSET(struct rtl_generic_table_entry, list_entry));
++}
++
++static RTL_SPLAY_LINKS *rtl_splay_find(RTL_GENERIC_TABLE *table, void *value)
++{
++    RTL_GENERIC_COMPARE_RESULTS result;
++    RTL_SPLAY_LINKS *child;
++
++    child = table->TableRoot;
++    while (child)
++    {
++        result = table->CompareRoutine(table, get_data_from_splay_links(child), value);
++        if (result == GenericLessThan)
++            child = child->RightChild;
++        else if (result == GenericGreaterThan)
++            child = child->LeftChild;
++        else
++            return child;
++    }
++    return NULL;
++}
++
++static void rtl_splay_replace(RTL_SPLAY_LINKS *x, RTL_SPLAY_LINKS *y, RTL_SPLAY_LINKS **root)
++{
++    if (RtlIsRoot(x))
++        *root = y;
++    else if (RtlIsLeftChild(x))
++        x->Parent->LeftChild = y;
++    else
++        x->Parent->RightChild = y;
++
++    if (y)
++        y->Parent = RtlIsRoot(x) ? y : x->Parent;
++}
++
++static void rtl_splay_left_rotate(RTL_SPLAY_LINKS *x)
++{
++    RTL_SPLAY_LINKS *y = x->RightChild;
++
++    if (y)
++    {
++        x->RightChild = y->LeftChild;
++        if (y->LeftChild)
++            y->LeftChild->Parent = x;
++
++        y->Parent = RtlIsRoot(x) ? y : x->Parent;
++    }
++
++    if (!RtlIsRoot(x))
++    {
++        if (RtlIsLeftChild(x))
++            x->Parent->LeftChild = y;
++        else
++            x->Parent->RightChild = y;
++    }
++
++    if (y)
++        y->LeftChild = x;
++    x->Parent = y;
++}
++
++static void rtl_splay_right_rotate(RTL_SPLAY_LINKS *x)
++{
++    RTL_SPLAY_LINKS *y = x->LeftChild;
++
++    if (y)
++    {
++        x->LeftChild = y->RightChild;
++        if (y->RightChild)
++            y->RightChild->Parent = x;
++
++        y->Parent = RtlIsRoot(x) ? y : x->Parent;
++    }
++
++    if (!RtlIsRoot(x))
++    {
++        if (RtlIsLeftChild(x))
++            x->Parent->LeftChild = y;
++        else
++            x->Parent->RightChild = y;
++    }
++
++    if (y)
++        y->RightChild = x;
++    x->Parent = y;
++}
++
++/******************************************************************************
++ *  RtlSubtreePredecessor           [NTDLL.@]
++ */
++RTL_SPLAY_LINKS * WINAPI RtlSubtreePredecessor(RTL_SPLAY_LINKS *links)
++{
++    RTL_SPLAY_LINKS *child;
++
++    TRACE("(%p)\n", links);
++
++    child = RtlLeftChild(links);
++    if (!child)
++        return NULL;
++
++    while (RtlRightChild(child))
++        child = RtlRightChild(child);
++
++    return child;
++}
++
++/******************************************************************************
++ *  RtlSubtreeSuccessor           [NTDLL.@]
++ */
++RTL_SPLAY_LINKS * WINAPI RtlSubtreeSuccessor(RTL_SPLAY_LINKS *links)
++{
++    RTL_SPLAY_LINKS *child;
++
++    TRACE("(%p)\n", links);
++
++    child = RtlRightChild(links);
++    if (!child)
++        return NULL;
++
++    while (RtlLeftChild(child))
++        child = RtlLeftChild(child);
++
++    return child;
++}
++
++/******************************************************************************
++ *  RtlRealPredecessor           [NTDLL.@]
++ */
++RTL_SPLAY_LINKS * WINAPI RtlRealPredecessor(RTL_SPLAY_LINKS *links)
++{
++    PRTL_SPLAY_LINKS child;
++
++    TRACE("(%p)\n", links);
++
++    child = RtlLeftChild(links);
++    if (child)
++    {
++        while (RtlRightChild(child))
++            child = RtlRightChild(child);
++        return child;
++    }
++
++    child = links;
++    while (RtlIsLeftChild(child))
++        child = RtlParent(child);
++
++    if (RtlIsRightChild(child))
++        return RtlParent(child);
++
++    return NULL;
++}
++
++/******************************************************************************
++ *  RtlRealSuccessor           [NTDLL.@]
++ */
++RTL_SPLAY_LINKS * WINAPI RtlRealSuccessor(RTL_SPLAY_LINKS *links)
++{
++    PRTL_SPLAY_LINKS child;
++
++    TRACE("(%p)\n", links);
++
++    child = RtlRightChild(links);
++    if (child)
++    {
++        while (RtlLeftChild(child))
++            child = RtlLeftChild(child);
++        return child;
++    }
++
++    child = links;
++    while (RtlIsRightChild(child))
++        child = RtlParent(child);
++
++    if (RtlIsLeftChild(child))
++        return RtlParent(child);
++
++    return NULL;
++}
++
++/******************************************************************************
++ *  RtlSplay           [NTDLL.@]
++ */
++RTL_SPLAY_LINKS * WINAPI RtlSplay(RTL_SPLAY_LINKS *links)
++{
++    TRACE("(%p)\n", links);
++
++    while (!RtlIsRoot(links))
++    {
++        if (RtlIsRoot(links->Parent))
++        {
++            /* Zig */
++            if (RtlIsLeftChild(links))
++                rtl_splay_right_rotate(links->Parent);
++            /* Zag */
++            else
++                rtl_splay_left_rotate(links->Parent);
++        }
++        /* Zig-Zig */
++        else if (RtlIsLeftChild(links->Parent) && RtlIsLeftChild(links))
++        {
++            rtl_splay_right_rotate(links->Parent->Parent);
++            rtl_splay_right_rotate(links->Parent);
++        }
++        /* Zag-Zag */
++        else if (RtlIsRightChild(links->Parent) && RtlIsRightChild(links))
++        {
++            rtl_splay_left_rotate(links->Parent->Parent);
++            rtl_splay_left_rotate(links->Parent);
++        }
++        /* Zig-Zag */
++        else if (RtlIsRightChild(links->Parent) && RtlIsLeftChild(links))
++        {
++            rtl_splay_right_rotate(links->Parent);
++            rtl_splay_left_rotate(links->Parent);
++        }
++        /* Zag-Zig */
++        else
++        {
++            rtl_splay_left_rotate(links->Parent);
++            rtl_splay_right_rotate(links->Parent);
++        }
++    }
++
++    return links;
++}
++
++/******************************************************************************
++ *  RtlDeleteNoSplay           [NTDLL.@]
++ */
++void WINAPI RtlDeleteNoSplay(RTL_SPLAY_LINKS *links, RTL_SPLAY_LINKS **root)
++{
++    TRACE("(%p, %p)\n", links, root);
++
++    if (RtlIsRoot(links) && !RtlLeftChild(links) && !RtlRightChild(links))
++    {
++        *root = NULL;
++    }
++    else  if (!links->LeftChild)
++    {
++        rtl_splay_replace(links, links->RightChild, root);
++    }
++    else if (!links->RightChild)
++    {
++        rtl_splay_replace(links, links->LeftChild, root);
++    }
++    else
++    {
++        RTL_SPLAY_LINKS *predecessor = RtlSubtreePredecessor(links);
++        if (predecessor->Parent != links)
++        {
++            rtl_splay_replace(predecessor, predecessor->LeftChild, root);
++            RtlInsertAsLeftChild(predecessor, links->LeftChild);
++        }
++        rtl_splay_replace(links, predecessor, root);
++        RtlInsertAsRightChild(predecessor, links->RightChild);
++    }
++}
++
++/******************************************************************************
++ *  RtlDelete           [NTDLL.@]
++ */
++RTL_SPLAY_LINKS * WINAPI RtlDelete(RTL_SPLAY_LINKS *links)
++{
++    RTL_SPLAY_LINKS *root, *to_splay;
++
++    TRACE("(%p)\n", links);
++
++    if (RtlIsRoot(links) && !RtlLeftChild(links) && !RtlRightChild(links))
++    {
++        return NULL;
++    }
++    else if (!links->LeftChild)
++    {
++        rtl_splay_replace(links, links->RightChild, &root);
++        if (RtlIsRoot(links))
++            return links->RightChild;
++
++        to_splay = links->Parent;
++    }
++    else if (!links->RightChild)
++    {
++        rtl_splay_replace(links, links->LeftChild, &root);
++        if (RtlIsRoot(links))
++            return links->LeftChild;
++
++        to_splay = links->Parent;
++    }
++    else
++    {
++        RTL_SPLAY_LINKS *predecessor = RtlSubtreePredecessor(links);
++        if (predecessor->Parent != links)
++        {
++            rtl_splay_replace(predecessor, predecessor->LeftChild, &root);
++            RtlInsertAsLeftChild(predecessor, links->LeftChild);
++            /* Delete operation first swap the value of node to delete and that of the predecessor
++             * and then delete the predecessor instead. Finally, the parent of the actual deleted
++             * node, which is the predecessor, is splayed afterwards */
++            to_splay = predecessor->Parent;
++        }
++        else
++        {
++            /* links is the parent of predecessor. So after swapping, the parent of links is in
++             * fact the predecessor. So predecessor gets splayed */
++            to_splay = predecessor;
++        }
++        rtl_splay_replace(links, predecessor, &root);
++        RtlInsertAsRightChild(predecessor, links->RightChild);
++    }
++
++    return RtlSplay(to_splay);
++}
++
+ /******************************************************************************
+  *  RtlInitializeGenericTable           [NTDLL.@]
+  */
+@@ -258,15 +591,155 @@
+ }
+ 
+ /******************************************************************************
++ *  RtlIsGenericTableEmpty           [NTDLL.@]
++ */
++BOOLEAN WINAPI RtlIsGenericTableEmpty(RTL_GENERIC_TABLE *table)
++{
++    TRACE("(%p)\n", table);
++    return !table->TableRoot;
++}
++
++/***********************************************************************
++ *           RtlInsertElementGenericTable  (NTDLL.@)
++ */
++void * WINAPI RtlInsertElementGenericTable(RTL_GENERIC_TABLE *table, void *value, ULONG size, BOOLEAN *new_element)
++{
++    RTL_SPLAY_LINKS *child, *parent = NULL;
++    RTL_GENERIC_COMPARE_RESULTS result;
++    void *buffer;
++
++    TRACE("(%p, %p, %lu, %p)\n", table, value, size, new_element);
++
++    child = table->TableRoot;
++    while (child)
++    {
++        buffer = get_data_from_splay_links(child);
++        result = table->CompareRoutine(table, buffer, value);
++        parent = child;
++        if (result == GenericLessThan)
++        {
++            child = child->RightChild;
++        }
++        else if (result == GenericGreaterThan)
++        {
++            child = child->LeftChild;
++        }
++        else
++        {
++            if (new_element)
++                *new_element = FALSE;
++            return buffer;
++        }
++    }
++
++    /* data should be stored on a 8 byte boundary */
++    child = (RTL_SPLAY_LINKS *)table->AllocateRoutine(table, size + FIELD_OFFSET(struct rtl_generic_table_entry, data));
++    RtlInitializeSplayLinks(child);
++    InsertTailList(&table->InsertOrderList, get_list_entry_from_splay_links(child));
++    buffer = get_data_from_splay_links(child);
++    memcpy(buffer, value, size);
++
++    if (parent)
++    {
++        buffer = get_data_from_splay_links(parent);
++        result = table->CompareRoutine(table, buffer, value);
++        if (result == GenericLessThan)
++            RtlInsertAsRightChild(parent, child);
++        else
++            RtlInsertAsLeftChild(parent, child);
++    }
++
++    if (new_element)
++        *new_element = TRUE;
++    table->TableRoot = RtlSplay(child);
++    table->NumberGenericTableElements++;
++    return get_data_from_splay_links(child);
++}
++
++BOOLEAN WINAPI RtlDeleteElementGenericTable(RTL_GENERIC_TABLE *table, void *value)
++{
++    RTL_SPLAY_LINKS *child;
++
++    TRACE("(%p, %p)\n", table, value);
++
++    child = rtl_splay_find(table, value);
++    if (!child)
++        return FALSE;
++
++    table->TableRoot = RtlDelete(child);
++    RemoveEntryList(get_list_entry_from_splay_links(child));
++    table->NumberGenericTableElements--;
++    table->OrderedPointer = &table->InsertOrderList;
++    table->WhichOrderedElement = 0;
++    table->FreeRoutine(table, child);
++    return TRUE;
++}
++
++/******************************************************************************
+  *  RtlEnumerateGenericTableWithoutSplaying           [NTDLL.@]
+  */
+ void * WINAPI RtlEnumerateGenericTableWithoutSplaying(RTL_GENERIC_TABLE *table, PVOID *previous)
+ {
+-    static int warn_once;
++    RTL_SPLAY_LINKS *child;
+ 
+-    if (!warn_once++)
+-        FIXME("(%p, %p) stub!\n", table, previous);
+-    return NULL;
++    TRACE("(%p, %p)\n", table, previous);
++
++    if (RtlIsGenericTableEmpty(table))
++        return NULL;
++
++    if (!*previous)
++    {
++        /* Find the smallest element */
++        child = table->TableRoot;
++        while (RtlLeftChild(child))
++            child = RtlLeftChild(child);
++    }
++    else
++    {
++        /* Find the successor of the previous element */
++        child = RtlRealSuccessor(*previous);
++        if (!child)
++            return NULL;
++    }
++
++    *previous = child;
++    return get_data_from_splay_links(child);
++}
++
++/******************************************************************************
++ *  RtlEnumerateGenericTable           [NTDLL.@]
++ *
++ * RtlEnumerateGenericTable() uses TableRoot to keep track of enumeration status according to tests.
++ * This also means that other functions that change TableRoot should not be used during enumerations.
++ * Otherwise, RtlEnumerateGenericTable() won't be able to find the correct next element when restart
++ * is FALSE. This is also the case on Windows.
++ */
++void * WINAPI RtlEnumerateGenericTable(RTL_GENERIC_TABLE *table, BOOLEAN restart)
++{
++    RTL_SPLAY_LINKS *child;
++
++    TRACE("(%p, %d)\n", table, restart);
++
++    if (RtlIsGenericTableEmpty(table))
++        return NULL;
++
++    if (restart)
++    {
++        /* Find the smallest element */
++        child = table->TableRoot;
++        while (RtlLeftChild(child))
++            child = RtlLeftChild(child);
++    }
++    else
++    {
++        /* Find the successor of the root */
++        child = RtlRealSuccessor(table->TableRoot);
++        if (!child)
++            return NULL;
++    }
++
++    table->TableRoot = RtlSplay(child);
++    return get_data_from_splay_links(child);
+ }
+ 
+ /******************************************************************************
+@@ -283,17 +756,147 @@
+  */
+ void * WINAPI RtlGetElementGenericTable(RTL_GENERIC_TABLE *table, ULONG index)
+ {
+-    FIXME("(%p, %lu) stub!\n", table, index);
+-    return NULL;
++    ULONG count, ordered_element_index;
++    LIST_ENTRY *list_entry;
++    BOOL forward;
++
++    TRACE("(%p, %lu)\n", table, index);
++
++    if (index >= table->NumberGenericTableElements)
++        return NULL;
++
++    /* No OrderedPointer, use list header InsertOrderList */
++    if (table->WhichOrderedElement == 0)
++    {
++        /*
++         * |  lower half  | upper half |
++         * ^       ^      ^            ^
++         * head, 0 |      |            tail, table->NumberGenericTableElements - 1
++         *         |      (table->NumberGenericTableElements - 1) / 2
++         *         index closer to head
++         */
++        if (index <= (table->NumberGenericTableElements - 1) / 2)
++        {
++            list_entry = table->InsertOrderList.Flink;
++            count = index;
++            forward = TRUE;
++        }
++        /*
++         * |  lower half  | upper half |
++         * ^              ^       ^    ^
++         * head, 0        |       |    tail, table->NumberGenericTableElements - 1
++         *                |       index closer to tail
++         *                (table->NumberGenericTableElements - 1) / 2
++         */
++        else
++        {
++            list_entry = table->InsertOrderList.Blink;
++            count = table->NumberGenericTableElements - index - 1;
++            forward = FALSE;
++        }
++    }
++    /* Has OrderedPointer, decide to use list header or OrderedPointer */
++    else
++    {
++        ordered_element_index = table->WhichOrderedElement - 1;
++
++        /*
++         * | -------------- | ---------- |
++         * ^         ^      ^            ^
++         * head, 0   |      |            table->NumberGenericTableElements - 1
++         *           |      ordered_element_index
++         *           index, 0 <= index <= ordered_element_index
++         */
++        if (index <= ordered_element_index)
++        {
++            /*
++             * | ------------------- |
++             * ^          ^          ^
++             * | <--d1--> | <--d2--> |
++             * head, 0    |          ordered_element_index
++             *            index
++             *
++             */
++            /* d1 <= d2, index is closer to head, forward from head */
++            if (index <= ordered_element_index - index)
++            {
++                list_entry = table->InsertOrderList.Flink;
++                count = index;
++                forward = TRUE;
++            }
++            /* d1 > d2, index is closer to ordered_element_index, backward from ordered_element_index */
++            else
++            {
++                list_entry = table->OrderedPointer;
++                count = ordered_element_index - index;
++                forward = FALSE;
++            }
++        }
++        /*
++         * | ------ | ---------- |
++         * ^        ^  ^         ^
++         * head, 0  |  |         tail, table->NumberGenericTableElements - 1
++         *          |  index, ordered_element_index < index <= table->NumberGenericTableElements - 1
++         *          ordered_element_index
++         */
++        else
++        {
++            /*
++             * | --------------------------------|
++             * ^                      ^          ^
++             * | <--------d1--------> | <--d2--> |
++             * ordered_element_index  |          tail, table->NumberGenericTableElements - 1
++             *                        index
++             *
++             */
++            /* d1 <= d2, index is closer to ordered_element_index, forward from ordered_element_index */
++            if (index - ordered_element_index <= table->NumberGenericTableElements - index - 1)
++            {
++                list_entry = table->OrderedPointer;
++                count = index - ordered_element_index;
++                forward = TRUE;
++            }
++            /* d1 > d2, index is closer to tail, backward from tail */
++            else
++            {
++                list_entry = table->InsertOrderList.Blink;
++                count = table->NumberGenericTableElements - index - 1;
++                forward = FALSE;
++            }
++        }
++    }
++
++    if (forward)
++    {
++        while (count--)
++            list_entry = list_entry->Flink;
++    }
++    else
++    {
++        while (count--)
++            list_entry = list_entry->Blink;
++    }
++
++    table->OrderedPointer = list_entry;
++    table->WhichOrderedElement = index + 1;
++    return get_data_from_list_entry(list_entry);
+ }
+ 
+ /******************************************************************************
+  *  RtlLookupElementGenericTable           [NTDLL.@]
+  */
+-void * WINAPI RtlLookupElementGenericTable(RTL_GENERIC_TABLE *table, void *buffer)
++void * WINAPI RtlLookupElementGenericTable(RTL_GENERIC_TABLE *table, void *value)
+ {
+-    FIXME("(%p, %p) stub!\n", table, buffer);
+-    return NULL;
++    RTL_SPLAY_LINKS *child;
++
++    TRACE("(%p, %p)\n", table, value);
++
++    child = rtl_splay_find(table, value);
++    if (!child)
++        return FALSE;
++
++    table->TableRoot = RtlSplay(child);
++    return get_data_from_splay_links(child);
+ }
+ 
+ /******************************************************************************
+@@ -1126,3 +1729,44 @@
+     memcpy(device_form, unknown_form, form_length);
+     return STATUS_SUCCESS;
+ }
++
++/* States that programs of Windows tell each other: none is ever told here. */
++
++/***********************************************************************
++ *  NtQueryWnfStateData   [NTDLL.@]
++ */
++NTSTATUS WINAPI NtQueryWnfStateData( const ULONG64 *name, const GUID *type, const void *scope,
++                                     ULONG *stamp, void *buffer, ULONG *size )
++{
++    TRACE( "%s, %p, %p, %p, %p, %p\n", name ? wine_dbgstr_longlong( *name ) : "(null)", type, scope, stamp, buffer, size );
++
++    if (!name || !stamp || !size) return STATUS_INVALID_PARAMETER;
++    *stamp = 0;
++    *size = 0;
++    return STATUS_SUCCESS;
++}
++
++/***********************************************************************
++ *  RtlSubscribeWnfStateChangeNotification   [NTDLL.@]
++ */
++NTSTATUS WINAPI RtlSubscribeWnfStateChangeNotification( void **subscription, ULONG64 name, ULONG stamp, void *callback,
++                                                        void *context, const GUID *type, ULONG size, ULONG unknown )
++{
++    static char none;
++
++    TRACE( "%p, %s, %lu, %p, %p, %p, %lu, %lu\n", subscription, wine_dbgstr_longlong( name ), stamp,
++           callback, context, type, size, unknown );
++
++    if (!subscription) return STATUS_INVALID_PARAMETER;
++    *subscription = &none;
++    return STATUS_SUCCESS;
++}
++
++/***********************************************************************
++ *  RtlUnsubscribeWnfStateChangeNotification   [NTDLL.@]
++ */
++NTSTATUS WINAPI RtlUnsubscribeWnfStateChangeNotification( void *subscription )
++{
++    TRACE( "%p\n", subscription );
++    return STATUS_SUCCESS;
++}
+--- a/dlls/profapi/Makefile.in
++++ b/dlls/profapi/Makefile.in
+@@ -1,2 +1,5 @@
+ MODULE    = profapi.dll
+ IMPORTLIB = profapi
++
++SOURCES = \
++	main.c
+--- a/dlls/profapi/profapi.spec
++++ b/dlls/profapi/profapi.spec
+@@ -11,7 +11,7 @@
+ 111 stub -noname @
+ 112 stub -noname @
+ 113 stub -noname @
+-114 stub -noname @
++114 stdcall @(ptr ptr ptr ptr) profapi_114
+ 115 stub -noname @
+ 116 stub -noname @
+ 117 stub -noname @
+--- a/dlls/user32/misc.c
++++ b/dlls/user32/misc.c
+@@ -543,3 +543,109 @@
+     if (!imm_ime_wnd_proc) return DefWindowProcW(hwnd, msg, wParam, lParam);
+     return imm_ime_wnd_proc( hwnd, msg, wParam, lParam, FALSE );
+ }
++
++/* No device here is a pointer's (GetPointerDevices): touch comes as the mouse. */
++
++BOOL WINAPI GetPointerDeviceRects( HANDLE device, RECT *device_rect, RECT *display_rect )
++{
++    TRACE( "device %p, device_rect %p, display_rect %p\n", device, device_rect, display_rect );
++
++    if (!device_rect || !display_rect)
++    {
++        SetLastError( ERROR_INVALID_PARAMETER );
++        return FALSE;
++    }
++    SetRect( display_rect, GetSystemMetrics( SM_XVIRTUALSCREEN ), GetSystemMetrics( SM_YVIRTUALSCREEN ),
++             GetSystemMetrics( SM_XVIRTUALSCREEN ) + GetSystemMetrics( SM_CXVIRTUALSCREEN ),
++             GetSystemMetrics( SM_YVIRTUALSCREEN ) + GetSystemMetrics( SM_CYVIRTUALSCREEN ) );
++    *device_rect = *display_rect;
++    return TRUE;
++}
++
++BOOL WINAPI GetPointerDeviceProperties( HANDLE device, UINT32 *count, POINTER_DEVICE_PROPERTY *properties )
++{
++    FIXME( "device %p, count %p, properties %p: stub\n", device, count, properties );
++    SetLastError( ERROR_INVALID_PARAMETER );
++    return FALSE;
++}
++
++BOOL WINAPI GetRawPointerDeviceData( UINT32 id, UINT32 history_count, UINT32 count,
++                                     POINTER_DEVICE_PROPERTY *properties, LONG *values )
++{
++    FIXME( "id %u, history_count %u, count %u, properties %p, values %p: stub\n", id, history_count, count, properties, values );
++    SetLastError( ERROR_INVALID_PARAMETER );
++    return FALSE;
++}
++
++BOOL WINAPI GetPointerFrameInfoHistory( UINT32 id, UINT32 *entries, UINT32 *pointers, POINTER_INFO *info )
++{
++    FIXME( "id %u, entries %p, pointers %p, info %p: stub\n", id, entries, pointers, info );
++    SetLastError( ERROR_INVALID_PARAMETER );
++    return FALSE;
++}
++
++BOOL WINAPI GetPointerFrameInfo( UINT32 id, UINT32 *pointers, POINTER_INFO *info )
++{
++    UINT32 entries = 1;
++
++    return GetPointerFrameInfoHistory( id, &entries, pointers, info );
++}
++
++BOOL WINAPI GetPointerFramePenInfoHistory( UINT32 id, UINT32 *entries, UINT32 *pointers, POINTER_PEN_INFO *info )
++{
++    FIXME( "id %u, entries %p, pointers %p, info %p: stub\n", id, entries, pointers, info );
++    SetLastError( ERROR_INVALID_PARAMETER );
++    return FALSE;
++}
++
++BOOL WINAPI GetPointerFrameTouchInfoHistory( UINT32 id, UINT32 *entries, UINT32 *pointers, POINTER_TOUCH_INFO *info )
++{
++    FIXME( "id %u, entries %p, pointers %p, info %p: stub\n", id, entries, pointers, info );
++    SetLastError( ERROR_INVALID_PARAMETER );
++    return FALSE;
++}
++
++BOOL WINAPI GetPointerInputTransform( UINT32 id, UINT32 count, INPUT_TRANSFORM *transform )
++{
++    TRACE( "id %u, count %u, transform %p\n", id, count, transform );
++    SetLastError( ERROR_NO_DATA ); /* as for input that is not transformed */
++    return FALSE;
++}
++
++BOOL WINAPI EvaluateProximityToPolygon( UINT32 count, const POINT *polygon, const TOUCH_HIT_TESTING_INPUT *input,
++                                        TOUCH_HIT_TESTING_PROXIMITY_EVALUATION *proximity )
++{
++    FIXME( "count %u, polygon %p, input %p, proximity %p: stub\n", count, polygon, input, proximity );
++    SetLastError( ERROR_CALL_NOT_IMPLEMENTED );
++    return FALSE;
++}
++
++BOOL WINAPI IsImmersiveProcess( HANDLE process )
++{
++    TRACE( "process %p\n", process );
++    return FALSE;
++}
++
++/* undocumented, as are the numbers without a name that the Windows App SDK calls */
++UINT_PTR WINAPI DelegateInput( void *p1, void *p2, void *p3, void *p4, void *p5, void *p6 )
++{
++    FIXME( "%p, %p, %p, %p, %p, %p: stub\n", p1, p2, p3, p4, p5, p6 );
++    return 1;
++}
++
++void WINAPI UndelegateInput( void *p1, void *p2 )
++{
++    FIXME( "%p, %p: stub\n", p1, p2 );
++}
++
++BOOL WINAPI HandleDelegatedInput( void *p1, void *p2 )
++{
++    FIXME( "%p, %p: stub\n", p1, p2 );
++    return FALSE;
++}
++
++UINT_PTR WINAPI user32_undocumented( void *p1, void *p2, void *p3, void *p4 )
++{
++    FIXME( "%p, %p, %p, %p: stub\n", p1, p2, p3, p4 );
++    return 0;
++}
+--- a/dlls/user32/user32.spec
++++ b/dlls/user32/user32.spec
+@@ -14,9 +14,9 @@
+ 
+ 2010 stub @
+ 
+-# 2503 stub DelegateInput
+-# 2504 stub UndelegateInput
+-# 2505 stub HandleDelegatedInput
++2503 stdcall DelegateInput(ptr ptr ptr ptr ptr ptr)
++2504 stdcall UndelegateInput(ptr ptr)
++2505 stdcall HandleDelegatedInput(ptr ptr)
+ 2506 stub @
+ 2507 stub @
+ 2508 stub @
+@@ -68,7 +68,7 @@
+ 2554 stub @
+ 2555 stub @
+ 2556 stub @
+-2557 stub @
++2557 stdcall @(ptr ptr ptr ptr) user32_undocumented
+ 2558 stub @
+ 2559 stub @
+ 2560 stub @
+@@ -85,7 +85,7 @@
+ # 2571 stub SetCoreWindow
+ 2572 stub @
+ 2573 stub @
+-2574 stub @
++2574 stdcall @(ptr ptr ptr ptr) user32_undocumented
+ 2575 stub @
+ 2576 stub @
+ 
+@@ -488,7 +488,7 @@
+ @ stdcall EnumWindowStationsW(ptr long)
+ @ stdcall EnumWindows(ptr long)
+ @ stdcall EqualRect(ptr ptr)
+-# @ stub EvaluateProximityToPolygon
++@ stdcall EvaluateProximityToPolygon(long ptr ptr ptr)
+ @ stdcall EvaluateProximityToRect(ptr ptr ptr)
+ @ stdcall ExcludeUpdateRgn(long long) NtUserExcludeUpdateRgn
+ @ stdcall ExitWindowsEx(long long)
+@@ -629,19 +629,19 @@
+ # @ stub GetPointerDeviceCursors
+ # @ stub GetPointerDeviceInputSpace
+ # @ stub GetPointerDeviceOrientation
+-# @ stub GetPointerDeviceProperties
+-# @ stub GetPointerDeviceRects
++@ stdcall GetPointerDeviceProperties(ptr ptr ptr)
++@ stdcall GetPointerDeviceRects(ptr ptr ptr)
+ @ stdcall GetPointerDevices(ptr ptr)
+-# @ stub GetPointerFrameInfo
+-# @ stub GetPointerFrameInfoHistory
++@ stdcall GetPointerFrameInfo(long ptr ptr)
++@ stdcall GetPointerFrameInfoHistory(long ptr ptr ptr)
+ # @ stub GetPointerFramePenInfo
+-# @ stub GetPointerFramePenInfoHistory
++@ stdcall GetPointerFramePenInfoHistory(long ptr ptr ptr)
+ # @ stub GetPointerFrameTimes
+ # @ stub GetPointerFrameTouchInfo
+-# @ stub GetPointerFrameTouchInfoHistory
++@ stdcall GetPointerFrameTouchInfoHistory(long ptr ptr ptr)
+ @ stdcall GetPointerInfo(long ptr)
+ # @ stub GetPointerInfoHistory
+-# @ stub GetPointerInputTransform
++@ stdcall GetPointerInputTransform(long long ptr)
+ @ stdcall GetPointerPenInfo(long ptr)
+ # @ stub GetPointerPenInfoHistory
+ @ stdcall GetPointerTouchInfo(long ptr)
+@@ -660,7 +660,7 @@
+ @ stdcall GetRawInputDeviceInfoA(ptr long ptr ptr)
+ @ stdcall GetRawInputDeviceInfoW(ptr long ptr ptr) NtUserGetRawInputDeviceInfo
+ @ stdcall GetRawInputDeviceList(ptr ptr long) NtUserGetRawInputDeviceList
+-# @ stub GetRawPointerDeviceData
++@ stdcall GetRawPointerDeviceData(long long long ptr ptr)
+ # @ stub GetReasonTitleFromReasonCode
+ @ stdcall GetRegisteredRawInputDevices(ptr ptr long) NtUserGetRegisteredRawInputDevices
+ @ stdcall GetScrollBarInfo(long long ptr) NtUserGetScrollBarInfo
+@@ -785,7 +785,7 @@
+ @ stdcall IsGUIThread(long)
+ @ stdcall IsHungAppWindow(long)
+ @ stdcall IsIconic(long)
+-# @ stub IsImmersiveProcess
++@ stdcall IsImmersiveProcess(ptr)
+ # @ stub IsInDesktopWindowBand
+ @ stdcall IsMenu(long)
+ @ stdcall IsMouseInPointerEnabled() NtUserIsMouseInPointerEnabled
+--- a/dlls/wintypes/main.c
++++ b/dlls/wintypes/main.c
+@@ -1448,3 +1448,15 @@
+     *parts = context.parts;
+     return S_OK;
+ }
++
++HRESULT WINAPI RoGetMetaDataFile(HSTRING name, void *dispenser, HSTRING *path, void **import, UINT32 *type_def)
++{
++    FIXME("name %s, dispenser %p, path %p, import %p, type_def %p: no metadata here.\n",
++            debugstr_hstring(name), dispenser, path, import, type_def);
++
++    if (!name) return E_INVALIDARG;
++    if (path) *path = NULL;
++    if (import) *import = NULL;
++    if (type_def) *type_def = 0;
++    return RO_E_METADATA_NAME_NOT_FOUND;
++}
+--- a/dlls/wintypes/wintypes.spec
++++ b/dlls/wintypes/wintypes.spec
+@@ -4,7 +4,7 @@
+ @ stub RoCreateNonAgilePropertySet
+ @ stub RoCreatePropertySetSerializer
+ @ stub RoGetBufferMarshaler
+-@ stub RoGetMetaDataFile
++@ stdcall RoGetMetaDataFile(ptr ptr ptr ptr ptr)
+ @ stdcall RoIsApiContractMajorVersionPresent(wstr long ptr)
+ @ stub RoIsApiContractPresent
+ @ stdcall RoParseTypeName(ptr ptr ptr)
+--- a/include/ddk/ntddk.h
++++ b/include/ddk/ntddk.h
+@@ -166,10 +166,36 @@
+     struct _RTL_SPLAY_LINKS *RightChild;
+ } RTL_SPLAY_LINKS, *PRTL_SPLAY_LINKS;
+ 
++FORCEINLINE void RtlInitializeSplayLinks(PRTL_SPLAY_LINKS links)
++{
++    links->Parent = links;
++    links->LeftChild = NULL;
++    links->RightChild = NULL;
++}
++
++FORCEINLINE void RtlInsertAsLeftChild(PRTL_SPLAY_LINKS parent, PRTL_SPLAY_LINKS child)
++{
++    parent->LeftChild = child;
++    child->Parent = parent;
++}
++
++FORCEINLINE void RtlInsertAsRightChild(PRTL_SPLAY_LINKS parent, PRTL_SPLAY_LINKS child)
++{
++    parent->RightChild = child;
++    child->Parent = parent;
++}
++
++#define RtlParent(links)       ((PRTL_SPLAY_LINKS)(links)->Parent)
++#define RtlLeftChild(links)    ((PRTL_SPLAY_LINKS)(links)->LeftChild)
++#define RtlRightChild(links)   ((PRTL_SPLAY_LINKS)(links)->RightChild)
++#define RtlIsRoot(links)       (RtlParent(links) == (PRTL_SPLAY_LINKS)(links))
++#define RtlIsLeftChild(links)  (RtlLeftChild(RtlParent(links)) == (PRTL_SPLAY_LINKS)(links))
++#define RtlIsRightChild(links) (RtlRightChild(RtlParent(links)) == (PRTL_SPLAY_LINKS)(links))
++
+ struct _RTL_GENERIC_TABLE;
+ 
+ typedef RTL_GENERIC_COMPARE_RESULTS (WINAPI *PRTL_GENERIC_COMPARE_ROUTINE)(struct _RTL_GENERIC_TABLE *, void *, void *);
+-typedef void * (__WINE_ALLOC_SIZE(2) WINAPI *PRTL_GENERIC_ALLOCATE_ROUTINE)(struct _RTL_GENERIC_TABLE *, LONG);
++typedef void * (__WINE_ALLOC_SIZE(2) WINAPI *PRTL_GENERIC_ALLOCATE_ROUTINE)(struct _RTL_GENERIC_TABLE *, ULONG);
+ typedef void (WINAPI *PRTL_GENERIC_FREE_ROUTINE)(struct _RTL_GENERIC_TABLE *Table, void *);
+ 
+ typedef struct _RTL_GENERIC_TABLE
+@@ -278,6 +304,17 @@
+ void *    WINAPI RtlEnumerateGenericTableWithoutSplayingAvl(PRTL_AVL_TABLE,PVOID*);
+ BOOLEAN   WINAPI RtlEqualString(const STRING*,const STRING*,BOOLEAN);
+ void *    WINAPI RtlGetElementGenericTable(PRTL_GENERIC_TABLE,ULONG);
++PRTL_SPLAY_LINKS WINAPI RtlDelete(PRTL_SPLAY_LINKS);
++BOOLEAN   WINAPI RtlDeleteElementGenericTable(PRTL_GENERIC_TABLE,PVOID);
++void      WINAPI RtlDeleteNoSplay(PRTL_SPLAY_LINKS,PRTL_SPLAY_LINKS *);
++void *    WINAPI RtlEnumerateGenericTable(PRTL_GENERIC_TABLE,BOOLEAN);
++PVOID     WINAPI RtlInsertElementGenericTable(PRTL_GENERIC_TABLE,PVOID,ULONG,PBOOLEAN);
++BOOLEAN   WINAPI RtlIsGenericTableEmpty(PRTL_GENERIC_TABLE);
++PRTL_SPLAY_LINKS WINAPI RtlRealPredecessor(PRTL_SPLAY_LINKS);
++PRTL_SPLAY_LINKS WINAPI RtlRealSuccessor(PRTL_SPLAY_LINKS);
++PRTL_SPLAY_LINKS WINAPI RtlSplay(PRTL_SPLAY_LINKS);
++PRTL_SPLAY_LINKS WINAPI RtlSubtreePredecessor(PRTL_SPLAY_LINKS);
++PRTL_SPLAY_LINKS WINAPI RtlSubtreeSuccessor(PRTL_SPLAY_LINKS);
+ void      WINAPI RtlInitializeGenericTable(PRTL_GENERIC_TABLE,PRTL_GENERIC_COMPARE_ROUTINE,PRTL_GENERIC_ALLOCATE_ROUTINE,PRTL_GENERIC_FREE_ROUTINE,void *);
+ void      WINAPI RtlInitializeGenericTableAvl(PRTL_AVL_TABLE,PRTL_AVL_COMPARE_ROUTINE,PRTL_AVL_ALLOCATE_ROUTINE, PRTL_AVL_FREE_ROUTINE,void *);
+ void      WINAPI RtlInsertElementGenericTableAvl(PRTL_AVL_TABLE,void *,ULONG,BOOL*);
+--- a/include/interactioncontext.h
++++ b/include/interactioncontext.h
+@@ -147,6 +147,14 @@
+     CROSS_SLIDE_FLAGS_MAX        = 0xffffffff,
+ } CROSS_SLIDE_FLAGS;
+ 
++typedef enum INTERACTION_STATE
++{
++    INTERACTION_STATE_IDLE                = 0x00000000,
++    INTERACTION_STATE_IN_INTERACTION      = 0x00000001,
++    INTERACTION_STATE_POSSIBLE_DOUBLE_TAP = 0x00000002,
++    INTERACTION_STATE_MAX                 = 0xffffffff
++} INTERACTION_STATE;
++
+ typedef struct INTERACTION_ARGUMENTS_CROSS_SLIDE
+ {
+     CROSS_SLIDE_FLAGS flags;
+@@ -170,9 +178,13 @@
+ typedef void (CALLBACK *INTERACTION_CONTEXT_OUTPUT_CALLBACK)(void *data,
+         const INTERACTION_CONTEXT_OUTPUT *output);
+ 
++HRESULT WINAPI BufferPointerPacketsInteractionContext(HINTERACTIONCONTEXT context,
++        UINT32 entries_count, const POINTER_INFO *pointer_info);
++
+ HRESULT WINAPI CreateInteractionContext(HINTERACTIONCONTEXT *context);
+ HRESULT WINAPI DestroyInteractionContext(HINTERACTIONCONTEXT context);
+ 
++HRESULT WINAPI ProcessBufferedPacketsInteractionContext(HINTERACTIONCONTEXT context);
+ HRESULT WINAPI ProcessInertiaInteractionContext(HINTERACTIONCONTEXT context);
+ 
+ HRESULT WINAPI RegisterOutputCallbackInteractionContext(HINTERACTIONCONTEXT context,
+@@ -188,6 +200,9 @@
+ HRESULT WINAPI SetPropertyInteractionContext(HINTERACTIONCONTEXT context,
+         INTERACTION_CONTEXT_PROPERTY property, UINT32 value);
+ 
++HRESULT WINAPI GetStateInteractionContext(HINTERACTIONCONTEXT context,
++        const POINTER_INFO *pointer_info, INTERACTION_STATE *state);
++
+ #ifdef __cplusplus
+ } /* extern "C" */
+ #endif /* defined(__cplusplus) */
+--- a/include/roerrorapi.h
++++ b/include/roerrorapi.h
+@@ -33,6 +33,16 @@
+ } RO_ERROR_REPORTING_FLAGS;
+ 
+ HRESULT WINAPI GetRestrictedErrorInfo(IRestrictedErrorInfo **info);
++HRESULT WINAPI SetRestrictedErrorInfo(IRestrictedErrorInfo *info);
++HRESULT WINAPI RoCaptureErrorContext(HRESULT error);
++void    WINAPI RoFailFastWithErrorContext(HRESULT error);
++HRESULT WINAPI RoGetErrorReportingFlags(UINT32 *flags);
++HRESULT WINAPI RoGetMatchingRestrictedErrorInfo(HRESULT expected, IRestrictedErrorInfo **info);
++BOOL    WINAPI RoOriginateErrorW(HRESULT error, UINT max_len, const WCHAR *message);
++HRESULT WINAPI RoReportUnhandledError(IRestrictedErrorInfo *info);
++HRESULT WINAPI RoSetErrorReportingFlags(UINT32 flags);
++BOOL    WINAPI RoTransformError(HRESULT old_error, HRESULT new_error, HSTRING message);
++BOOL    WINAPI RoTransformErrorW(HRESULT old_error, HRESULT new_error, UINT max_len, const WCHAR *message);
+ BOOL    WINAPI RoOriginateError(HRESULT error, HSTRING message);
+ BOOL    WINAPI RoOriginateLanguageException(HRESULT error, HSTRING message, IUnknown *language_exception);
+ HRESULT WINAPI RoSetErrorReportingFlags(UINT32 flags);
+--- a/include/winternl.h
++++ b/include/winternl.h
+@@ -231,6 +231,17 @@
+     ULONG                                       Flags;
+ } RTL_ACTIVATION_CONTEXT_STACK_FRAME, *PRTL_ACTIVATION_CONTEXT_STACK_FRAME;
+ 
++typedef struct _RTL_CALLER_ALLOCATED_ACTIVATION_CONTEXT_STACK_FRAME_EXTENDED
++{
++    SIZE_T Size;
++    ULONG Format;
++    RTL_ACTIVATION_CONTEXT_STACK_FRAME Frame;
++    PVOID Extra1;
++    PVOID Extra2;
++    PVOID Extra3;
++    PVOID Extra4;
++} RTL_CALLER_ALLOCATED_ACTIVATION_CONTEXT_STACK_FRAME_EXTENDED, *PRTL_CALLER_ALLOCATED_ACTIVATION_CONTEXT_STACK_FRAME_EXTENDED;
++
+ typedef struct _ACTIVATION_CONTEXT_STACK
+ {
+     RTL_ACTIVATION_CONTEXT_STACK_FRAME *ActiveFrame;
+--- /dev/null
++++ b/dlls/combase/roerror.c
+@@ -0,0 +1,486 @@
++/*
++ * Errors of the Windows Runtime
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++/* An error is an object with a message, kept for the thread where a COM
++ * error is (SetErrorInfo), until someone up the stack asks for it. */
++
++#define COBJMACROS
++#define WINOLEAUTAPI
++#include <stdarg.h>
++
++#include "windef.h"
++#include "winbase.h"
++#include "objbase.h"
++#include "oleauto.h"
++#include "winstring.h"
++#include "restrictederrorinfo.h"
++#include "roerrorapi.h"
++
++#include "wine/debug.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(combase);
++
++void WINAPI RaiseFailFastException(EXCEPTION_RECORD *record, CONTEXT *context, DWORD flags);
++
++static const GUID IID_ILanguageExceptionErrorInfo = {0x04a2dbf3, 0xdf83, 0x116c, {0x09, 0x46, 0x08, 0x12, 0xab, 0xf6, 0xe0, 0x7d}};
++
++typedef struct language_exception_info ILanguageExceptionErrorInfo;
++struct language_exception_vtbl
++{
++    HRESULT (WINAPI *QueryInterface)(ILanguageExceptionErrorInfo *, REFIID, void **);
++    ULONG (WINAPI *AddRef)(ILanguageExceptionErrorInfo *);
++    ULONG (WINAPI *Release)(ILanguageExceptionErrorInfo *);
++    HRESULT (WINAPI *GetLanguageException)(ILanguageExceptionErrorInfo *, IUnknown **);
++};
++struct language_exception_info { const struct language_exception_vtbl *lpVtbl; };
++
++struct ro_error
++{
++    IRestrictedErrorInfo IRestrictedErrorInfo_iface;
++    IErrorInfo IErrorInfo_iface;
++    ILanguageExceptionErrorInfo language_iface;
++    LONG refcount;
++    HRESULT error;
++    IUnknown *exception;
++    WCHAR message[1];
++};
++
++static inline struct ro_error *impl_from_IRestrictedErrorInfo(IRestrictedErrorInfo *iface)
++{
++    return CONTAINING_RECORD(iface, struct ro_error, IRestrictedErrorInfo_iface);
++}
++
++static inline struct ro_error *impl_from_IErrorInfo(IErrorInfo *iface)
++{
++    return CONTAINING_RECORD(iface, struct ro_error, IErrorInfo_iface);
++}
++
++static inline struct ro_error *impl_from_language(ILanguageExceptionErrorInfo *iface)
++{
++    return CONTAINING_RECORD(iface, struct ro_error, language_iface);
++}
++
++static HRESULT WINAPI restricted_QueryInterface(IRestrictedErrorInfo *iface, REFIID iid, void **out)
++{
++    struct ro_error *info = impl_from_IRestrictedErrorInfo(iface);
++
++    if (IsEqualGUID(iid, &IID_IUnknown) || IsEqualGUID(iid, &IID_IRestrictedErrorInfo) || IsEqualGUID(iid, &IID_IAgileObject))
++        *out = &info->IRestrictedErrorInfo_iface;
++    else if (IsEqualGUID(iid, &IID_IErrorInfo))
++        *out = &info->IErrorInfo_iface;
++    else if (IsEqualGUID(iid, &IID_ILanguageExceptionErrorInfo))
++        *out = &info->language_iface;
++    else
++    {
++        TRACE("%s not implemented.\n", debugstr_guid(iid));
++        *out = NULL;
++        return E_NOINTERFACE;
++    }
++    InterlockedIncrement(&info->refcount);
++    return S_OK;
++}
++
++static ULONG WINAPI restricted_AddRef(IRestrictedErrorInfo *iface)
++{
++    return InterlockedIncrement(&impl_from_IRestrictedErrorInfo(iface)->refcount);
++}
++
++static ULONG WINAPI restricted_Release(IRestrictedErrorInfo *iface)
++{
++    struct ro_error *info = impl_from_IRestrictedErrorInfo(iface);
++    ULONG refcount = InterlockedDecrement(&info->refcount);
++
++    if (!refcount)
++    {
++        if (info->exception) IUnknown_Release(info->exception);
++        free(info);
++    }
++    return refcount;
++}
++
++static BSTR get_system_message(HRESULT error)
++{
++    WCHAR text[512];
++    DWORD len;
++
++    len = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, error, 0, text, ARRAY_SIZE(text), NULL);
++    while (len && (text[len - 1] == '\r' || text[len - 1] == '\n')) --len;
++    return SysAllocStringLen(text, len);
++}
++
++static HRESULT WINAPI restricted_GetErrorDetails(IRestrictedErrorInfo *iface, BSTR *desc, HRESULT *error,
++        BSTR *restricted_desc, BSTR *sid)
++{
++    struct ro_error *info = impl_from_IRestrictedErrorInfo(iface);
++
++    TRACE("%p, %p, %p, %p, %p.\n", iface, desc, error, restricted_desc, sid);
++
++    if (!desc || !error || !restricted_desc || !sid) return E_POINTER;
++    *desc = get_system_message(info->error);
++    *error = info->error;
++    *restricted_desc = SysAllocString(info->message);
++    *sid = NULL;
++    return S_OK;
++}
++
++static HRESULT WINAPI restricted_GetReference(IRestrictedErrorInfo *iface, BSTR *reference)
++{
++    TRACE("%p, %p.\n", iface, reference);
++
++    if (!reference) return E_POINTER;
++    *reference = NULL;
++    return S_OK;
++}
++
++static const struct IRestrictedErrorInfoVtbl restricted_vtbl =
++{
++    restricted_QueryInterface,
++    restricted_AddRef,
++    restricted_Release,
++    restricted_GetErrorDetails,
++    restricted_GetReference,
++};
++
++static HRESULT WINAPI info_QueryInterface(IErrorInfo *iface, REFIID iid, void **out)
++{
++    return restricted_QueryInterface(&impl_from_IErrorInfo(iface)->IRestrictedErrorInfo_iface, iid, out);
++}
++
++static ULONG WINAPI info_AddRef(IErrorInfo *iface)
++{
++    return restricted_AddRef(&impl_from_IErrorInfo(iface)->IRestrictedErrorInfo_iface);
++}
++
++static ULONG WINAPI info_Release(IErrorInfo *iface)
++{
++    return restricted_Release(&impl_from_IErrorInfo(iface)->IRestrictedErrorInfo_iface);
++}
++
++static HRESULT WINAPI info_GetGUID(IErrorInfo *iface, GUID *guid)
++{
++    if (!guid) return E_INVALIDARG;
++    memset(guid, 0, sizeof(*guid));
++    return S_OK;
++}
++
++static HRESULT WINAPI info_GetSource(IErrorInfo *iface, BSTR *source)
++{
++    if (!source) return E_INVALIDARG;
++    *source = NULL;
++    return S_OK;
++}
++
++static HRESULT WINAPI info_GetDescription(IErrorInfo *iface, BSTR *description)
++{
++    struct ro_error *info = impl_from_IErrorInfo(iface);
++
++    if (!description) return E_INVALIDARG;
++    *description = *info->message ? SysAllocString(info->message) : get_system_message(info->error);
++    return S_OK;
++}
++
++static HRESULT WINAPI info_GetHelpContext(IErrorInfo *iface, DWORD *context)
++{
++    if (!context) return E_INVALIDARG;
++    *context = 0;
++    return S_OK;
++}
++
++static const struct IErrorInfoVtbl info_vtbl =
++{
++    info_QueryInterface,
++    info_AddRef,
++    info_Release,
++    info_GetGUID,
++    info_GetSource,
++    info_GetDescription,
++    info_GetSource, /* GetHelpFile */
++    info_GetHelpContext,
++};
++
++static HRESULT WINAPI language_QueryInterface(ILanguageExceptionErrorInfo *iface, REFIID iid, void **out)
++{
++    return restricted_QueryInterface(&impl_from_language(iface)->IRestrictedErrorInfo_iface, iid, out);
++}
++
++static ULONG WINAPI language_AddRef(ILanguageExceptionErrorInfo *iface)
++{
++    return restricted_AddRef(&impl_from_language(iface)->IRestrictedErrorInfo_iface);
++}
++
++static ULONG WINAPI language_Release(ILanguageExceptionErrorInfo *iface)
++{
++    return restricted_Release(&impl_from_language(iface)->IRestrictedErrorInfo_iface);
++}
++
++static HRESULT WINAPI language_GetLanguageException(ILanguageExceptionErrorInfo *iface, IUnknown **exception)
++{
++    struct ro_error *info = impl_from_language(iface);
++
++    if (!exception) return E_POINTER;
++    if ((*exception = info->exception)) IUnknown_AddRef(*exception);
++    return *exception ? S_OK : S_FALSE;
++}
++
++static const struct language_exception_vtbl language_vtbl =
++{
++    language_QueryInterface,
++    language_AddRef,
++    language_Release,
++    language_GetLanguageException,
++};
++
++static BOOL originate(HRESULT error, const WCHAR *message, UINT len, IUnknown *exception)
++{
++    struct ro_error *info;
++
++    WARN("%#lx, %s, %p.\n", error, debugstr_wn(message, len), exception);
++
++    if (SUCCEEDED(error)) return FALSE;
++    if (!(info = calloc(1, offsetof(struct ro_error, message[len + 1])))) return FALSE;
++    info->IRestrictedErrorInfo_iface.lpVtbl = &restricted_vtbl;
++    info->IErrorInfo_iface.lpVtbl = &info_vtbl;
++    info->language_iface.lpVtbl = &language_vtbl;
++    info->refcount = 1;
++    info->error = error;
++    if (len) memcpy(info->message, message, len * sizeof(WCHAR));
++    if ((info->exception = exception)) IUnknown_AddRef(exception);
++
++    SetErrorInfo(0, &info->IErrorInfo_iface);
++    IErrorInfo_Release(&info->IErrorInfo_iface);
++    return TRUE;
++}
++
++/***********************************************************************
++ *      RoOriginateLanguageException (combase.@)
++ */
++BOOL WINAPI RoOriginateLanguageException(HRESULT error, HSTRING message, IUnknown *language_exception)
++{
++    UINT32 len = 0;
++    const WCHAR *text = WindowsGetStringRawBuffer(message, &len);
++
++    return originate(error, text, len, language_exception);
++}
++
++/***********************************************************************
++ *      RoOriginateError (combase.@)
++ */
++BOOL WINAPI RoOriginateError(HRESULT error, HSTRING message)
++{
++    return RoOriginateLanguageException(error, message, NULL);
++}
++
++/***********************************************************************
++ *      RoOriginateErrorW (combase.@)
++ */
++BOOL WINAPI RoOriginateErrorW(HRESULT error, UINT max_len, const WCHAR *message)
++{
++    return originate(error, message, message ? wcsnlen(message, max_len ? min(max_len, 512) : 512) : 0, NULL);
++}
++
++/***********************************************************************
++ *      RoTransformError (combase.@)
++ */
++BOOL WINAPI RoTransformError(HRESULT old_error, HRESULT new_error, HSTRING message)
++{
++    if (old_error == new_error || (SUCCEEDED(old_error) && SUCCEEDED(new_error))) return FALSE;
++    return RoOriginateError(new_error, message);
++}
++
++/***********************************************************************
++ *      RoTransformErrorW (combase.@)
++ */
++BOOL WINAPI RoTransformErrorW(HRESULT old_error, HRESULT new_error, UINT max_len, const WCHAR *message)
++{
++    if (old_error == new_error || (SUCCEEDED(old_error) && SUCCEEDED(new_error))) return FALSE;
++    return RoOriginateErrorW(new_error, max_len, message);
++}
++
++/***********************************************************************
++ *      GetRestrictedErrorInfo (combase.@)
++ */
++HRESULT WINAPI GetRestrictedErrorInfo(IRestrictedErrorInfo **info)
++{
++    IErrorInfo *error;
++    HRESULT hr;
++
++    TRACE("%p.\n", info);
++
++    if (!info) return E_POINTER;
++    *info = NULL;
++    if ((hr = GetErrorInfo(0, &error)) != S_OK) return hr;
++    if (FAILED(IErrorInfo_QueryInterface(error, &IID_IRestrictedErrorInfo, (void **)info)))
++    {
++        /* one of COM alone: it stays where it was */
++        SetErrorInfo(0, error);
++        hr = S_FALSE;
++    }
++    IErrorInfo_Release(error);
++    return hr;
++}
++
++/***********************************************************************
++ *      SetRestrictedErrorInfo (combase.@)
++ */
++HRESULT WINAPI SetRestrictedErrorInfo(IRestrictedErrorInfo *info)
++{
++    IErrorInfo *error = NULL;
++    HRESULT hr;
++
++    TRACE("%p.\n", info);
++
++    if (info && FAILED(hr = IRestrictedErrorInfo_QueryInterface(info, &IID_IErrorInfo, (void **)&error))) return hr;
++    hr = SetErrorInfo(0, error);
++    if (error) IErrorInfo_Release(error);
++    return hr;
++}
++
++/***********************************************************************
++ *      RoGetMatchingRestrictedErrorInfo (combase.@)
++ */
++HRESULT WINAPI RoGetMatchingRestrictedErrorInfo(HRESULT expected, IRestrictedErrorInfo **info)
++{
++    BSTR desc, restricted_desc, sid;
++    HRESULT hr, error;
++
++    TRACE("%#lx, %p.\n", expected, info);
++
++    if ((hr = GetRestrictedErrorInfo(info)) == S_OK)
++    {
++        if (SUCCEEDED(IRestrictedErrorInfo_GetErrorDetails(*info, &desc, &error, &restricted_desc, &sid)))
++        {
++            SysFreeString(desc);
++            SysFreeString(restricted_desc);
++            SysFreeString(sid);
++            if (error == expected) return S_OK;
++        }
++        IRestrictedErrorInfo_Release(*info);
++        *info = NULL;
++    }
++    if (FAILED(hr)) return hr;
++    if (!originate(expected, NULL, 0, NULL)) return S_FALSE;
++    return GetRestrictedErrorInfo(info);
++}
++
++/***********************************************************************
++ *      RoCaptureErrorContext (combase.@)
++ */
++HRESULT WINAPI RoCaptureErrorContext(HRESULT error)
++{
++    IRestrictedErrorInfo *info;
++    HRESULT hr;
++
++    TRACE("%#lx.\n", error);
++
++    if (SUCCEEDED(error)) return S_OK;
++    if (FAILED(hr = RoGetMatchingRestrictedErrorInfo(error, &info)) || !info) return hr;
++    hr = SetRestrictedErrorInfo(info);
++    IRestrictedErrorInfo_Release(info);
++    return hr;
++}
++
++/***********************************************************************
++ *      RoClearError (combase.@)
++ */
++void WINAPI RoClearError(void)
++{
++    TRACE(".\n");
++    SetErrorInfo(0, NULL);
++}
++
++/***********************************************************************
++ *      RoFailFastWithErrorContext (combase.@)
++ */
++void WINAPI RoFailFastWithErrorContext(HRESULT error)
++{
++    IErrorInfo *info = NULL;
++    BSTR message = NULL;
++
++    if (GetErrorInfo(0, &info) == S_OK) IErrorInfo_GetDescription(info, &message);
++    ERR("%#lx, %s: the program ends itself.\n", error, debugstr_w(message));
++    RaiseFailFastException(NULL, NULL, 0);
++}
++
++/***********************************************************************
++ *      RoFailFastWithErrorContextInternal2 (combase.@)
++ */
++void WINAPI RoFailFastWithErrorContextInternal2(HRESULT error, ULONG exception_count, void *information)
++{
++    TRACE("%#lx, %lu, %p.\n", error, exception_count, information);
++    RoFailFastWithErrorContext(error);
++}
++
++/***********************************************************************
++ *      RoReportUnhandledError (combase.@)
++ */
++HRESULT WINAPI RoReportUnhandledError(IRestrictedErrorInfo *info)
++{
++    BSTR desc, message, sid;
++    HRESULT error;
++
++    if (info && SUCCEEDED(IRestrictedErrorInfo_GetErrorDetails(info, &desc, &error, &message, &sid)))
++    {
++        ERR("%#lx, %s, %s.\n", error, debugstr_w(desc), debugstr_w(message));
++        SysFreeString(desc);
++        SysFreeString(message);
++        SysFreeString(sid);
++    }
++    return S_OK;
++}
++
++/***********************************************************************
++ *      RoReportFailedDelegate (combase.@)
++ */
++HRESULT WINAPI RoReportFailedDelegate(IUnknown *delegate, IRestrictedErrorInfo *info)
++{
++    TRACE("%p, %p.\n", delegate, info);
++    return RoReportUnhandledError(info);
++}
++
++/***********************************************************************
++ *      RoSetErrorReportingFlags (combase.@)
++ */
++static UINT32 reporting_flags = RO_ERROR_REPORTING_USESETERRORINFO;
++
++HRESULT WINAPI RoSetErrorReportingFlags(UINT32 flags)
++{
++    TRACE("%#x.\n", flags);
++    reporting_flags = flags;
++    return S_OK;
++}
++
++/***********************************************************************
++ *      RoGetErrorReportingFlags (combase.@)
++ */
++HRESULT WINAPI RoGetErrorReportingFlags(UINT32 *flags)
++{
++    TRACE("%p.\n", flags);
++
++    if (!flags) return E_POINTER;
++    *flags = reporting_flags;
++    return S_OK;
++}
++
++/***********************************************************************
++ *      IsErrorPropagationEnabled (combase.@)
++ */
++BOOL WINAPI IsErrorPropagationEnabled(void)
++{
++    TRACE(".\n");
++    return FALSE;
++}
+--- /dev/null
++++ b/dlls/profapi/main.c
+@@ -0,0 +1,31 @@
++/*
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#include <stdarg.h>
++
++#include "windef.h"
++#include "winbase.h"
++#include "wine/debug.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(profapi);
++
++/* What it does is not known; the Windows App SDK calls it. */
++HRESULT WINAPI profapi_114(void *p1, void *p2, void *p3, void *p4)
++{
++    FIXME("%p, %p, %p, %p.\n", p1, p2, p3, p4);
++
++    return E_NOTIMPL;
++}
+--- /dev/null
++++ b/dlls/bcp47mrm/Makefile.in
+@@ -0,0 +1,4 @@
++MODULE  = bcp47mrm.dll
++
++SOURCES = \
++	main.c
+--- /dev/null
++++ b/dlls/bcp47mrm/bcp47mrm.spec
+@@ -0,0 +1 @@
++@ stdcall IsWellFormedTag(wstr)
+--- /dev/null
++++ b/dlls/bcp47mrm/main.c
+@@ -0,0 +1,84 @@
++/*
++ * The form of language tags
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#include <stdarg.h>
++
++#include "windef.h"
++#include "winbase.h"
++#include "wine/debug.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(bcp47mrm);
++
++static BOOL is_letter(WCHAR c)
++{
++    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
++}
++
++static BOOL is_digit(WCHAR c)
++{
++    return c >= '0' && c <= '9';
++}
++
++/* whether the tag has the form of BCP 47: "en", "zh-Hant-TW", "de-CH-1901", "x-private" */
++BOOL WINAPI IsWellFormedTag(const WCHAR *tag)
++{
++    enum { LANGUAGE, EXTLANG, SCRIPT, REGION, VARIANT, EXTENSION, PRIVATE } at = LANGUAGE;
++    unsigned int extlangs = 0;
++    BOOL needs_more = FALSE;
++    const WCHAR *p = tag;
++
++    TRACE("%s.\n", debugstr_w(tag));
++
++    if (!tag) return FALSE;
++    for (;;)
++    {
++        unsigned int len = 0, letters = 0, digits = 0;
++
++        for (; p[len] && p[len] != '-'; ++len)
++        {
++            if (is_letter(p[len])) ++letters;
++            else if (is_digit(p[len])) ++digits;
++            else return FALSE;
++        }
++        if (!len || len > 8) return FALSE;
++
++        if (at == PRIVATE) needs_more = FALSE;
++        else if (len == 1)
++        {
++            if (needs_more) return FALSE;
++            if (*p == 'x' || *p == 'X') at = PRIVATE;
++            else if (p == tag) return FALSE;
++            else at = EXTENSION;
++            needs_more = TRUE;
++        }
++        else if (p == tag)
++        {
++            if (digits) return FALSE;
++            if (len > 3) extlangs = 3;
++        }
++        else if (at == EXTENSION) needs_more = FALSE;
++        else if (at <= EXTLANG && letters == 3 && len == 3 && extlangs < 3) { at = EXTLANG; ++extlangs; }
++        else if (at < SCRIPT && letters == 4 && len == 4) at = SCRIPT;
++        else if (at < REGION && ((letters == 2 && len == 2) || (digits == 3 && len == 3))) at = REGION;
++        else if (len >= 5 || (len == 4 && is_digit(*p))) at = VARIANT;
++        else return FALSE;
++
++        if (!p[len]) return !needs_more;
++        p += len + 1;
++    }
++}
+--- /dev/null
++++ b/dlls/elscore/Makefile.in
+@@ -0,0 +1,4 @@
++MODULE  = elscore.dll
++
++SOURCES = \
++	main.c
+--- /dev/null
++++ b/dlls/elscore/elscore.spec
+@@ -0,0 +1,5 @@
++@ stdcall MappingDoAction(ptr long wstr)
++@ stdcall MappingFreePropertyBag(ptr)
++@ stdcall MappingFreeServices(ptr)
++@ stdcall MappingGetServices(ptr ptr ptr)
++@ stdcall MappingRecognizeText(ptr ptr long long ptr ptr)
+--- /dev/null
++++ b/dlls/elscore/main.c
+@@ -0,0 +1,62 @@
++/*
++ * Extended Linguistic Services
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++/* Services that recognize languages and scripts in a text: there are none. */
++
++#include <stdarg.h>
++
++#include "windef.h"
++#include "winbase.h"
++#include "winerror.h"
++#include "wine/debug.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(elscore);
++
++HRESULT WINAPI MappingGetServices(void *options, void **services, DWORD *count)
++{
++    TRACE("%p, %p, %p.\n", options, services, count);
++
++    if (!services || !count) return E_INVALIDARG;
++    *services = NULL;
++    *count = 0;
++    return S_OK;
++}
++
++HRESULT WINAPI MappingFreeServices(void *services)
++{
++    TRACE("%p.\n", services);
++    return services ? S_OK : E_INVALIDARG;
++}
++
++HRESULT WINAPI MappingRecognizeText(void *service, const WCHAR *text, DWORD len, DWORD index, void *options, void *bag)
++{
++    TRACE("%p, %s, %lu, %p, %p.\n", service, debugstr_wn(text, len), index, options, bag);
++    return E_INVALIDARG;
++}
++
++HRESULT WINAPI MappingDoAction(void *bag, DWORD range, const WCHAR *action)
++{
++    TRACE("%p, %lu, %s.\n", bag, range, debugstr_w(action));
++    return E_INVALIDARG;
++}
++
++HRESULT WINAPI MappingFreePropertyBag(void *bag)
++{
++    TRACE("%p.\n", bag);
++    return bag ? S_OK : E_INVALIDARG;
++}

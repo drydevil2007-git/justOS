@@ -1,0 +1,47 @@
+Firmware for Qualcomm Atheros Bluetooth controllers on USB: QCA6174 and
+QCA9377 (ROME), WCN6855 and WCN785x, loaded by the btusb driver
+(system/drivers/btusb).
+
+Source: linux-firmware, https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git
+Branch: main, fetched 2026-12-20. Files not modified.
+Licence: LICENSE.QualcommAtheros-ath10k (linux-firmware also points to its NOTICE.qca)
+LINKS lists the names linux-firmware gives as links (name -> file).
+
+File: qca/nvm_usb_00000200.bin
+  sha256 50cddc73c1a7c90bb3338941785d46088374b2aebf5dd1679c23145e39ad5087
+File: qca/nvm_usb_00000300.bin
+  sha256 3fcf140df721257b4eebaec882a16ae2e26c36bc58cd93d7f2e9dc183dbad2f7
+File: qca/nvm_usb_00000302.bin
+  sha256 9ee2cff5bd51523b65c941b72ecf05a8b5e7b9e280c79fa08c70ade7205088a5
+File: qca/nvm_usb_00000302_eu.bin
+  sha256 a3f530ac97dffa187747780a84eaba7171edc66c6a7ccb5957cc2f456c1175ba
+File: qca/nvm_usb_00130200.bin
+  sha256 f4417e57b6a67df2c0f5050b011a726337edaf6e13d63df8e4f0ccc758d163f7
+File: qca/nvm_usb_00130200_0104.bin
+  sha256 b1b4b18af79a3151c91f35eaba431776dda9a7f263dd941ddf7dd66370daa2b3
+File: qca/nvm_usb_00130200_0107.bin
+  sha256 fcbf9da147e9c55a6efb038831065310837834687a46fa37cbc8448fb7d26ac2
+File: qca/nvm_usb_00130201.bin
+  sha256 2e4c1a764b07fd87c8d7a0dd18bb4c1abfa7a86246429c846a6d7731d36c3679
+File: qca/nvm_usb_00130201_gf.bin
+  sha256 59052bce0444fc35028aea8a854d31adb738a0ffd6ec5fbd4df54e6cf5475af8
+File: qca/nvm_usb_00190200.bin
+  sha256 5227dec017672f95d61a4f7791ceb9c00cc87b7147d43acf0a35e2d789fd28be
+File: qca/nvm_usb_00190200_0104.bin
+  sha256 d7a957ef98b86836a78396b8adef223362103d515a3789121708807e7c744ab0
+File: qca/nvm_usb_00190200_0108.bin
+  sha256 6dd870b2d9a35e30cea57377b47e66b4edaebe2e118dd8dbd64180f82e3a248d
+File: qca/nvm_usb_00190200_0111.bin
+  sha256 5739184a7356461552bbe6a8e61017e6562a1d6ddb82f1bda61df33b6293398e
+File: qca/rampatch_usb_00000200.bin
+  sha256 7551fc3a01fe46514d4da265095aabf07371cf17418a9f238e51b0fc4e83cfc5
+File: qca/rampatch_usb_00000300.bin
+  sha256 b1c6f20bfd5ab8b3d775ee62d10f9dfb8febc758e7cbef3bd1f0ecd54bac8809
+File: qca/rampatch_usb_00000302.bin
+  sha256 f0d15f6d7c4ce17270c951287222699c0909bea9028ecb84d2e8be6fa364691e
+File: qca/rampatch_usb_00130200.bin
+  sha256 612c6d9bd01afe7c472589afaf0e4dd95b35ab2a297a7edf2cc6b6697a6d85c1
+File: qca/rampatch_usb_00130201.bin
+  sha256 10bb07a4c8d0e38d4fae9f6f5c10c51b54308fefe58d5587e3a3bb14b8fdb3c0
+File: qca/rampatch_usb_00190200.bin
+  sha256 68e2864f4ef948173ba87bf914824f1b8f8343f0001742e31fef4d3c655b9767

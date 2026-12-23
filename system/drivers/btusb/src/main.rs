@@ -14,6 +14,24 @@
 //! the config file is appended, and the whole goes to the chip in pieces
 //! of 252 bytes with vendor command 0xFC20. Both file formats are read:
 //! the old "Realtech" one and the newer "RTBTCore" (8852B, 8852C, 8851B).
+//!
+//! Intel controllers start in their bootloader and get their firmware from
+//! `sys:/system/firmware/intel`, as Linux's btintel loads it (see
+//! `intel.rs`). While the bootloader runs, it sends events on the bulk
+//! endpoint too, and takes the firmware (secure send) on the bulk endpoint.
+//!
+//! MediaTek controllers (MT7921, MT7922, MT7902, MT7925) get theirs from
+//! `sys:/system/firmware/mediatek` with WMT commands (0xFC6F), whose
+//! answers come on the control endpoint, as Linux's btmtk loads it (see
+//! `mtk.rs`).
+//!
+//! SCO voice (a headset's microphone and earpiece) goes over the
+//! isochronous interface 1 (see `voice.rs`).
+//!
+//! Qualcomm Atheros controllers (QCA6174, QCA9377, WCN6855, WCN785x) get
+//! a rampatch and their settings from `sys:/system/firmware/qca`: a header
+//! as a vendor control request, the rest on the bulk endpoint, as Linux's
+//! btusb loads them (see `qca.rs`).
 
 #![no_std]
 #![no_main]
@@ -29,7 +47,12 @@ use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use justdrv::usb::*;
 use justdrv::{DeviceInfo, Event, HciDesc, IrqLock, Mutex, Status, E_GONE, E_INVAL, E_IO, E_NODEV, E_TIMEOUT, OK};
-use justdrv::{HCI_ACL, HCI_COMMAND, HCI_EVENT};
+use justdrv::{HCI_ACL, HCI_COMMAND, HCI_EVENT, HCI_SCO};
+
+mod intel_dev;
+mod mtk_dev;
+mod qca_dev;
+mod voice;
 
 justdrv::driver! {
     name: "btusb",
@@ -47,6 +70,12 @@ const OP_RTL_ROM_VERSION: u16 = 0xFC6D;
 const EV_COMMAND_COMPLETE: u8 = 0x0E;
 const EV_COMMAND_STATUS: u8 = 0x0F;
 const MANUFACTURER_REALTEK: u16 = 0x005D;
+const VENDOR_INTEL: u16 = 0x8087;
+/// MediaTek's own vendor id and those of the module makers that sell its
+/// combo cards (Foxconn, AzureWave, Lite-On, ...). A chip of another make
+/// under these ids does not answer MediaTek's register request: nothing
+/// happens.
+const VENDORS_MEDIATEK: &[u16] = &[0x0E8D, 0x0489, 0x13D3, 0x04CA, 0x35F5];
 /// Bytes of patch per download command.
 const RTL_FRAG_LEN: usize = 252;
 
@@ -65,6 +94,14 @@ struct Bt {
     /// Before the kernel has the controller: the events, for the setup.
     setup_events: IrqLock<VecDeque<Vec<u8>>>,
     setup_wake: Event,
+    /// Vendor events (0xFF) during setup: kept apart, so that waiting for a
+    /// command's completion does not drop them.
+    vendor_events: IrqLock<VecDeque<Vec<u8>>>,
+    /// An Intel controller in its bootloader: events also come on the bulk
+    /// endpoint, and secure send goes out on it.
+    bootloader: AtomicBool,
+    /// The bulk reader of the bootloader is running.
+    bl_reader: AtomicBool,
     /// `hci<N>` once registered, -1 before.
     adapter: AtomicI32,
     out: Mutex<()>,
@@ -130,8 +167,17 @@ impl Bt {
     fn deliver(&self, kind: u32, packet: Vec<u8>) {
         let adapter = self.adapter.load(Ordering::Acquire);
         if adapter >= 0 {
+            if kind == HCI_EVENT {
+                voice::event(self.iface.config as usize, adapter, &packet);
+            }
             justdrv::hci_receive(adapter as u32, kind, &packet);
         } else if kind == HCI_EVENT {
+            if packet.first() == Some(&0xFF) {
+                let mut v = self.vendor_events.lock();
+                if v.len() < 64 {
+                    v.push_back(packet.clone());
+                }
+            }
             let mut q = self.setup_events.lock();
             if q.len() < 64 {
                 q.push_back(packet);
@@ -148,6 +194,10 @@ impl Bt {
         let _one = self.out.lock();
         let mut buf = data.to_vec();
         let r = match kind {
+            HCI_COMMAND if self.bootloader.load(Ordering::Acquire) && buf.starts_with(&bt_intel::OP_SECURE_SEND.to_le_bytes()) => {
+                // SAFETY: as below.
+                unsafe { (self.iface.transfer)(self.iface.ctx, self.ep_out, buf.as_mut_ptr(), buf.len() as u32, 2000) }
+            }
             HCI_COMMAND => {
                 let setup = Setup::new(TYPE_CLASS | RECIP_DEVICE, 0, 0, 0, buf.len() as u16);
                 // SAFETY: the interface of a present device; `buf` holds
@@ -156,6 +206,10 @@ impl Bt {
             }
             // SAFETY: as above.
             HCI_ACL => unsafe { (self.iface.transfer)(self.iface.ctx, self.ep_out, buf.as_mut_ptr(), buf.len() as u32, 2000) },
+            HCI_SCO => {
+                drop(_one);
+                return voice::send(self.iface.config as usize, &buf);
+            }
             _ => return E_INVAL,
         };
         if r < 0 {
@@ -449,6 +503,18 @@ impl Bt {
 
     /// Gets the controller ready and hands it to the kernel.
     fn setup(&'static self, vendor: u16, product: u16) -> bool {
+        let mut name = String::new();
+        if vendor == VENDOR_INTEL {
+            // Before any other command: the bootloader knows few.
+            name = format!("Intel {}", self.intel_setup());
+        } else if bt_intel::qca::is_qca(vendor, product) {
+            name = self.qca_setup();
+        } else if VENDORS_MEDIATEK.contains(&vendor) {
+            let chip = self.mtk_setup();
+            if !chip.is_empty() {
+                name = format!("MediaTek {chip}");
+            }
+        }
         if self.command(OP_RESET, &[]).is_err() {
             justdrv::warn!("controller does not answer HCI_Reset");
             return false;
@@ -458,8 +524,7 @@ impl Bt {
             return false;
         }
         let (hci_ver, hci_rev, manufacturer, lmp_subver) = (v[1], le16(&v, 2).unwrap_or(0), le16(&v, 5).unwrap_or(0), le16(&v, 7).unwrap_or(0));
-        let mut name = String::new();
-        if manufacturer == MANUFACTURER_REALTEK || vendor == 0x0BDA {
+        if name.is_empty() && (manufacturer == MANUFACTURER_REALTEK || vendor == 0x0BDA) {
             name = format!("Realtek {}", self.realtek_setup(hci_ver, hci_rev, lmp_subver).unwrap_or("Bluetooth"));
         }
         if name.is_empty() {
@@ -534,6 +599,9 @@ fn probe(dev: &DeviceInfo) -> Status {
     let iface: &'static UsbInterface = unsafe { &*(dev.interface as *const UsbInterface) };
     // SAFETY: as above.
     let config = unsafe { iface.config() };
+    if voice::is_voice(iface) {
+        return voice::attach(dev.id, iface);
+    }
     let eps: Vec<EndpointDescriptor> = endpoints(config, iface.number, 0).collect();
     let event = eps.iter().find(|e| e.is_in() && e.kind() == EP_INTERRUPT);
     let bulk_in = eps.iter().find(|e| e.is_in() && e.kind() == EP_BULK);
@@ -552,6 +620,9 @@ fn probe(dev: &DeviceInfo) -> Status {
         acl: IrqLock::new(Vec::new()),
         setup_events: IrqLock::new(VecDeque::new()),
         setup_wake: Event::new(),
+        vendor_events: IrqLock::new(VecDeque::new()),
+        bootloader: AtomicBool::new(false),
+        bl_reader: AtomicBool::new(false),
         adapter: AtomicI32::new(-1),
         out: Mutex::new(()),
         dead: AtomicBool::new(false),
@@ -574,6 +645,9 @@ fn probe(dev: &DeviceInfo) -> Status {
 }
 
 fn remove(device: u32) {
+    if voice::remove(device) {
+        return;
+    }
     let ptr = {
         let mut d = DEVICES.lock();
         let Some(i) = d.iter().position(|(id, _)| *id == device) else { return };

@@ -114,16 +114,16 @@ impl Playback {
     /// there was no room for all of it.
     pub fn write(&mut self, offset: i64, seek: u32, data: &[u8]) -> bool {
         let target = match seek {
-            SEEK_RELATIVE => self.write_index + offset,
+            SEEK_RELATIVE => self.write_index.saturating_add(offset),
             SEEK_ABSOLUTE => offset,
-            SEEK_ON_READ => self.read_index() + offset,
+            SEEK_ON_READ => self.read_index().saturating_add(offset),
             // From the end of what is queued: where the client wrote last.
-            _ => self.write_index + offset,
+            _ => self.write_index.saturating_add(offset),
         };
         if seek != SEEK_RELATIVE {
             // As PulseAudio: a seek the client cannot count itself changes
             // what it is asked for.
-            self.missing -= target - self.write_index;
+            self.missing = self.missing.saturating_sub(target.saturating_sub(self.write_index));
         }
         if target != self.write_index {
             self.seek(target);
@@ -136,7 +136,7 @@ impl Playback {
         let room = self.room();
         let fits = self.frames.len().min(room);
         self.stream.push(&self.frames[..fits]);
-        self.write_index += (fits * self.frame()) as i64;
+        self.write_index = self.write_index.saturating_add((fits * self.frame()) as i64);
         fits == self.frames.len()
     }
 
@@ -151,12 +151,12 @@ impl Playback {
         let frame = self.frame() as i64;
         self.partial.clear();
         if target > self.write_index {
-            let n = (((target - self.write_index) / frame) as usize).min(self.room());
+            let n = ((target.saturating_sub(self.write_index) / frame) as usize).min(self.room());
             self.stream.push(&alloc::vec![[0i16; 2]; n]);
-            self.write_index += n as i64 * frame;
+            self.write_index = self.write_index.saturating_add(n as i64 * frame);
         } else {
-            let dropped = self.stream.rewind(((self.write_index - target) / frame) as usize);
-            self.write_index -= dropped as i64 * frame;
+            let dropped = self.stream.rewind((self.write_index.saturating_sub(target) / frame) as usize);
+            self.write_index = self.write_index.saturating_sub(dropped as i64 * frame);
         }
     }
 
@@ -219,9 +219,9 @@ pub fn fix_attr(spec: Spec, req: Attr, adjust_latency: bool, early_requests: boo
         let m = a.tlength / 4;
         a.minreq = round_up(DEFAULT_PROCESS_US).min(m - m % frame);
     }
-    a.minreq = a.minreq.max(frame);
-    if a.tlength < a.minreq + frame {
-        a.tlength = a.minreq + frame;
+    a.minreq = a.minreq.max(frame).min(a.maxlength);
+    if a.tlength < a.minreq.saturating_add(frame) {
+        a.tlength = a.minreq.saturating_add(frame);
     }
     let (orig_tlength_us, minreq_us) = (usec(a.tlength), usec(a.minreq));
     let mut tlength_us = orig_tlength_us;

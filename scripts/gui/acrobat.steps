@@ -1,0 +1,65 @@
+# Adobe Acrobat Reader (64-bit, the newest version in winget's manifests),
+# installed silently with its own installer, then opening a PDF (pdf.js's
+# test paper): its pages, scrolling, zoom and the search box.
+# download reader.exe winget:Adobe.Acrobat.Reader.64-bit
+# download paper.pdf https://raw.githubusercontent.com/mozilla/pdf.js/master/web/compressed.tracemonkey-pldi-09.pdf
+serial export WAYLAND_DISPLAY=
+serial export XDG_RUNTIME_DIR=
+serial export WINEDEBUG=-all
+serial cd sys:/usr/lib/wine
+serial ./wine64 wineboot --init
+wait 150
+serial export WAYLAND_DISPLAY=wayland-0
+serial export XDG_RUNTIME_DIR=/home/tmp
+serial export WINEDEBUG=err+all,fixme-all
+# As the desktop does for Wine's programs: a file of the update patch that
+# mspatcha cannot apply stays at the base version instead of failing (1603).
+serial export WINE_MSI_KEEP_UNPATCHED=1
+serial export M=inst
+serial ./wine64 cmd /v:on /c "start /wait Z:\home\reader.exe /sAll /rs /msi EULA_ACCEPT=YES & echo !M!-reader=!errorlevel!"
+until 2400 inst-reader=
+wait 30
+shot installed
+# Reader's sandbox (Protected Mode) and the sign-in and upsell pages off,
+# as an administrator does with FeatureLockDown.
+serial ./wine64 reg add "HKLM\SOFTWARE\Policies\Adobe\Acrobat Reader\DC\FeatureLockDown" /v bProtectedMode /t REG_DWORD /d 0 /f
+serial ./wine64 reg add "HKLM\SOFTWARE\Policies\Adobe\Adobe Acrobat\DC\FeatureLockDown" /v bProtectedMode /t REG_DWORD /d 0 /f
+serial ./wine64 reg add "HKLM\SOFTWARE\Policies\Adobe\Acrobat Reader\DC\FeatureLockDown" /v bIsSCReducedModeEnforcedEx /t REG_DWORD /d 1 /f
+serial ./wine64 reg add "HKLM\SOFTWARE\Policies\Adobe\Adobe Acrobat\DC\FeatureLockDown" /v bIsSCReducedModeEnforcedEx /t REG_DWORD /d 1 /f
+serial ./wine64 reg add "HKLM\SOFTWARE\Policies\Adobe\Acrobat Reader\DC\FeatureLockDown" /v bAcroSuppressUpsell /t REG_DWORD /d 1 /f
+wait 10
+serial ./wine64 cmd /c dir /s /b "C:\Program Files\Adobe\*.exe"
+wait 10
+serial ./wine64 cmd /c "if exist "C:\Program Files\Adobe\Acrobat DC\Acrobat\Acrobat.exe" (start "" "C:\Program Files\Adobe\Acrobat DC\Acrobat\Acrobat.exe" Z:\home\paper.pdf) else (start "" "C:\Program Files\Adobe\Acrobat Reader DC\Reader\AcroRd32.exe" Z:\home\paper.pdf)"
+wait 240
+shot reader1
+key esc
+wait 20
+shot reader2
+key ret
+wait 20
+shot reader3
+key pgdn
+wait 5
+key pgdn
+wait 10
+shot reader-scroll
+hold ctrl
+key equal
+unhold ctrl
+wait 10
+shot reader-zoom
+hold ctrl
+key f
+unhold ctrl
+wait 10
+type Monkey
+key ret
+wait 15
+shot reader-find
+serial ./wine64 tasklist
+wait 20
+serial ./wine64 taskkill /f /t /im Acrobat.exe
+wait 15
+serial shutdown
+wait 30

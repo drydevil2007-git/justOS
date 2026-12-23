@@ -33,16 +33,38 @@ pub struct Win {
     /// Its handle (also its [`App::ident`]), and its parent's (0: none).
     pub handle: u64,
     pub parent: u64,
+    /// Where it is to go over its parent ([`App::take_place`]).
+    pub place: Option<(i32, i32)>,
+    /// The process that made it (0: not known).
+    pub pid: u32,
     /// It draws a title row of its own ([`App::own_title`]).
     pub own_title: bool,
     /// The client asked for a move ([`App::take_move`]).
     pub move_asked: bool,
+    /// The client asked for it to be minimised, or shown again
+    /// ([`App::take_minimize`]).
+    pub minimize_asked: Option<bool>,
+    /// Minimised while its frame was a small iconic caption (a Windows
+    /// program started minimised): the window is that small on the
+    /// desktop, and the first bigger frame, once it is restored, sizes it
+    /// ([`App::take_resize`]).
+    pub refit: bool,
+    pub resize_to: Option<(i32, i32)>,
+    /// The size the program gave it by itself ([`App::take_grown`]).
+    pub grown: Option<(i32, i32)>,
     /// The see-through margins round the frame (left, top, right, bottom;
     /// units), of a program that draws its own title: [`margins`].
     pub inset: (i32, i32, i32, i32),
     /// How it holds the pointer (`wb::POINTER_*`): [`App::pointer_mode`].
     pub constraint: u64,
+    /// The margins of the last frames, and in how many frames in a row
+    /// they were the same: they become [`inset`](Self::inset) at
+    /// [`MARGIN_FRAMES`].
+    pub inset_seen: ((i32, i32, i32, i32), u32),
 }
+
+/// Frames in a row with the same margins before the desktop takes them.
+pub const MARGIN_FRAMES: u32 = 3;
 
 /// The see-through margins of a frame (left, top, right, bottom; units).
 /// A Windows program that draws its own frame (Acrobat) keeps a band round
@@ -111,6 +133,9 @@ fn held() -> u64 {
     let (ctrl, alt, shift) = crate::dev::input::mods();
     (if ctrl { MOD_CTRL } else { 0 }) | (if alt { MOD_ALT } else { 0 }) | (if shift { MOD_SHIFT } else { 0 })
 }
+
+/// How long a program has to end by itself once its last window is closed.
+const CLOSE_GRACE_MS: u64 = 8000;
 
 struct WlWindow {
     kind: &'static str,
@@ -261,6 +286,11 @@ impl App for WlWindow {
         false
     }
 
+    fn hscroll(&mut self, cols: i32) -> bool {
+        self.push(wb::EV_SCROLL, 0, cols as i64 as u64);
+        false
+    }
+
     fn animating(&self) -> bool {
         self.win.lock().generation != self.seen
     }
@@ -270,7 +300,36 @@ impl App for WlWindow {
     }
 
     fn close(&mut self) {
+        // The desktop also lets go this way of a window its program closed
+        // by itself: that program goes on (an installer after its
+        // "verifying" window, silent ones above all), and is not stopped.
+        let (pid, ended) = {
+            let w = self.win.lock();
+            (w.pid, w.ended)
+        };
+        if ended {
+            return;
+        }
         self.push(wb::EV_CLOSE, 0, 0);
+        // A program that stays on once the user closes its window (in the
+        // tray, or stuck) is stopped when it has no other window left.
+        if pid == 0 {
+            return;
+        }
+        let (me, bridge) = (self.win.clone(), self.bridge.clone());
+        crate::task::spawn("wl-close", move || {
+            crate::task::sleep_ms(CLOSE_GRACE_MS);
+            let others = bridge.upgrade().is_some_and(|b| {
+                b.wins.lock().iter().any(|w| !Arc::ptr_eq(w, &me) && {
+                    let s = w.lock();
+                    s.pid == pid && !s.ended
+                })
+            });
+            if !others && crate::user::alive(pid) {
+                crate::info!("wayland", "process {pid} still running with no window: stopped");
+                crate::user::kill(pid);
+            }
+        });
     }
 
     fn alive(&self) -> bool {
@@ -298,6 +357,32 @@ impl App for WlWindow {
 
     fn take_move(&mut self) -> bool {
         core::mem::take(&mut self.win.lock().move_asked)
+    }
+
+    fn take_minimize(&mut self) -> Option<bool> {
+        self.win.lock().minimize_asked.take()
+    }
+
+    fn take_resize(&mut self) -> Option<(i32, i32)> {
+        self.win.lock().resize_to.take()
+    }
+
+    fn take_grown(&mut self) -> Option<(i32, i32)> {
+        let mut w = self.win.lock();
+        let (cw, ch) = w.grown.take()?;
+        // Its answer to the size the desktop has now comes again: a window
+        // that stays as it is asks the program for that one.
+        w.area = (0, 0);
+        let (l, t, r, b) = w.inset;
+        Some(((cw - l - r).max(1), (ch - t - b).max(1)))
+    }
+
+    fn take_place(&mut self) -> Option<(i32, i32)> {
+        self.win.lock().place.take()
+    }
+
+    fn restored(&mut self) {
+        self.push(wb::EV_RESTORE, 0, 0);
     }
 
     fn parent(&self) -> u64 {

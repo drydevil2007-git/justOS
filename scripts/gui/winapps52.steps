@@ -1,0 +1,34 @@
+# Rufus (no installer), then UniGetUI: its setup's own log, and the program.
+# The setup ends every program called unigetui.exe, so it must not be one.
+# download rufus.exe gh:pbatard/rufus:rufus-[0-9.]+\.exe
+# download ugsetup.exe gh:marticliment/UniGetUI:UniGetUI\.Installer(\.x64)?\.exe
+serial export WAYLAND_DISPLAY=
+serial export XDG_RUNTIME_DIR=
+serial export WINEDEBUG=-all
+serial cd sys:/usr/lib/wine
+serial ./wine64 wineboot --init
+wait 150
+serial export WAYLAND_DISPLAY=wayland-0
+serial export XDG_RUNTIME_DIR=/home/tmp
+# The console repeats the command: what is waited for is not written in it.
+serial export M=done
+serial export WINEDEBUG=err+all,fixme+all
+serial cd sys:/usr/bin
+serial ./sh -c "cd /usr/lib/wine && ./wine64 'Z:\home\rufus.exe' 2>/home/rufus.log; echo rufus-ended=$?" &
+wait 90
+shot rufus
+serial ./sh -c "grep -a -v -E 'winediag|init_peb' /home/rufus.log | sed 's/fixme/fxm/' | cut -c1-240 | tail -n 60"
+serial cd sys:/usr/lib/wine
+serial ./wine64 taskkill /f /im rufus.exe
+wait 15
+serial cd sys:/usr/bin
+serial ./sh -c "cd /usr/lib/wine && ./wine64 'Z:\home\ugsetup.exe' /VERYSILENT /SUPPRESSMSGBOXES /NORESTART '/LOG=Z:\home\unigetui.txt' 2>/home/unigetui.log; echo inst-unigetui=$?; tr -d '\000' < /home/unigetui.txt | grep -a -v 'bytes done' | cut -c1-240 | tail -n 60; echo $M-unigetui"
+until 900 done-unigetui
+serial ./sh -c "find /home /usr/lib/wine /root -iname 'UniGetUI*.exe' 2>/dev/null | head"
+serial ./sh -c "cd /usr/lib/wine && ./wine64 'C:\Program Files\UniGetUI\UniGetUI.exe' 2>/home/ugrun.log; echo ugrun-ended=$?" &
+wait 180
+shot unigetui
+serial ./sh -c "grep -a -v -E 'winediag|init_peb' /home/ugrun.log | sed 's/fixme/fxm/' | cut -c1-260 | tail -n 80"
+wait 5
+serial shutdown
+wait 30

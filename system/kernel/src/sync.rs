@@ -113,6 +113,12 @@ pub struct MutexGuard<'a, T: ?Sized> {
     since: u64,
 }
 
+impl<T: Default> Default for Mutex<T> {
+    fn default() -> Self {
+        Mutex::new(T::default())
+    }
+}
+
 impl<T> Mutex<T> {
     pub const fn new(value: T) -> Mutex<T> {
         Mutex { locked: AtomicBool::new(false), waiting: AtomicUsize::new(0), queue: crate::task::WaitQueue::new(), value: UnsafeCell::new(value) }

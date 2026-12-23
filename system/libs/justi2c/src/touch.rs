@@ -240,6 +240,8 @@ pub enum Event {
     Button(u8, bool),
     /// Wheel notches; positive scrolls down.
     Wheel(i32),
+    /// Horizontal wheel notches; positive scrolls right.
+    HWheel(i32),
     /// Three or more fingers moved this far (µm) since the swipe began.
     Swipe(i32, i32),
     /// The swipe's fingers lifted.
@@ -256,6 +258,11 @@ pub const DRAG_MS: u64 = 200;
 pub const SCROLL_UM: i32 = 2500;
 /// How far three fingers go before they are a swipe, in µm.
 pub const SWIPE_UM: i32 = 2000;
+/// How many times longer along one axis a scroll is to stay on it.
+pub const AXIS_RATIO: i32 = 2;
+/// Fingers do not lift together: after a scroll the last one moves the
+/// pointer only after this long.
+pub const SETTLE_MS: u64 = 100;
 
 /// The gesture recognizer.
 pub struct Gestures {
@@ -276,6 +283,11 @@ pub struct Gestures {
     rem_x: i32,
     rem_y: i32,
     rem_scroll: i32,
+    rem_hscroll: i32,
+    /// The way of the scroll under way: (sideways, up and down) travel in µm.
+    scroll_travel: (i32, i32),
+    /// After a scroll, until when a finger that stays down moves nothing.
+    settle_until: u64,
     /// Whether the touch scrolled (it is then no tap).
     scrolled: bool,
     /// Three fingers' travel (µm) since they touched, and whether that is
@@ -300,6 +312,9 @@ impl Gestures {
             rem_x: 0,
             rem_y: 0,
             rem_scroll: 0,
+            rem_hscroll: 0,
+            scroll_travel: (0, 0),
+            settle_until: 0,
             scrolled: false,
             swipe: (0, 0),
             swiping: false,
@@ -349,6 +364,9 @@ impl Gestures {
             self.touch_travel = 0;
             self.scrolled = self.clicked.is_some();
             self.rem_scroll = 0;
+            self.rem_hscroll = 0;
+            self.scroll_travel = (0, 0);
+            self.settle_until = 0;
             self.swipe = (0, 0);
             self.swiping = false;
             if self.tap_up_at.take().is_some() {
@@ -357,6 +375,12 @@ impl Gestures {
             }
         }
         self.touch_fingers = self.touch_fingers.max(fingers.len());
+        if self.dragging && fingers.len() >= 2 && self.clicked.is_none() && self.touch_travel <= TAP_MOVE_UM {
+            // A second finger before the first went anywhere: a tap, then a
+            // scroll or a two-finger tap, not a drag.
+            self.dragging = false;
+            out.push(Event::Button(0, false));
+        }
 
         // Motion of the fingers that were down before, too.
         let moved: Vec<(i32, i32)> =
@@ -385,6 +409,21 @@ impl Gestures {
                 let dy = moved.iter().map(|m| m.1).sum::<i32>() / moved.len() as i32;
                 let dx = moved.iter().map(|m| m.0).sum::<i32>() / moved.len() as i32;
                 self.touch_travel += dx.abs() + dy.abs();
+                self.settle_until = now + SETTLE_MS;
+                self.scroll_travel.0 = self.scroll_travel.0.saturating_add(dx.abs());
+                self.scroll_travel.1 = self.scroll_travel.1.saturating_add(dy.abs());
+                // A scroll mostly along one axis stays on it: fingers never
+                // go perfectly straight.
+                let (sx, sy) = self.scroll_travel;
+                let (dx, dy) = if sy >= sx.saturating_mul(AXIS_RATIO) {
+                    self.rem_hscroll = 0;
+                    (0, dy)
+                } else if sx >= sy.saturating_mul(AXIS_RATIO) {
+                    self.rem_scroll = 0;
+                    (dx, 0)
+                } else {
+                    (dx, dy)
+                };
                 // The content follows the fingers: down shows what is above.
                 self.rem_scroll -= dy;
                 let notches = self.rem_scroll / SCROLL_UM;
@@ -393,8 +432,16 @@ impl Gestures {
                     self.scrolled = true;
                     out.push(Event::Wheel(notches));
                 }
+                // Sideways too: fingers moving left show what is right.
+                self.rem_hscroll -= dx;
+                let cols = self.rem_hscroll / SCROLL_UM;
+                if cols != 0 {
+                    self.rem_hscroll -= cols * SCROLL_UM;
+                    self.scrolled = true;
+                    out.push(Event::HWheel(cols));
+                }
             }
-        } else if pointer_fingers >= 1 && !moved.is_empty() {
+        } else if pointer_fingers >= 1 && !moved.is_empty() && (now >= self.settle_until || self.clicked.is_some()) {
             // The pointer follows the finger that moved most (with the
             // button pressed, the other one rests on it).
             let (dx, dy) = *moved.iter().max_by_key(|m| m.0.abs() + m.1.abs()).unwrap();

@@ -106,21 +106,21 @@ pub fn ink() -> u32 {
     }
 }
 
-/// Grey text (#888 / #6e6e73).
+/// Grey text ([`MUTED`] / [`MUTED_LIGHT`]).
 #[inline]
 pub fn muted() -> u32 {
     if light() {
-        rgb(0x6E6E73)
+        MUTED_LIGHT
     } else {
         MUTED
     }
 }
 
-/// Faint marks (#666 / #a1a1a6).
+/// Faint text and marks ([`FAINT`] / [`FAINT_LIGHT`]).
 #[inline]
 pub fn faint() -> u32 {
     if light() {
-        rgb(0xA1A1A6)
+        FAINT_LIGHT
     } else {
         FAINT
     }
@@ -265,10 +265,27 @@ pub const DANGER: u32 = rgb(0xF87171);
 pub const DANGER_FILL: u32 = rgba(239, 68, 68, 36);
 pub const DANGER_BORDER: u32 = rgba(239, 68, 68, 77);
 pub const DANGER_TEXT: u32 = rgb(0xFCA5A5);
-/// Grey of inactive group items, section titles and captions (#888).
-pub const MUTED: u32 = rgb(0x888888);
-/// Chevrons and other faint marks (#666).
-pub const FAINT: u32 = rgb(0x666666);
+/// Grey of inactive group items, section titles and captions. just UI has
+/// #888, and #666 for the faint ones: too dark to read on glass with a
+/// bright wallpaper behind (1.3 to 2.8 of contrast). These reach 4.5 on
+/// every panel below whatever is behind it (the tests say so).
+pub const MUTED: u32 = rgb(0xB4B4BC);
+/// Captions, chevrons and other faint marks.
+pub const FAINT: u32 = rgb(0xA6A6AE);
+/// The same in the light theme.
+pub const MUTED_LIGHT: u32 = rgb(0x4E4E54);
+pub const FAINT_LIGHT: u32 = rgb(0x59595F);
+
+/// The glass of the system's windows over the blurred wallpaper, dark and
+/// light: whole windows, the sidebar and the content of split ones, and
+/// the bar with the control centre. As see-through as text on it allows.
+pub const FRAME_GLASS: (u32, u32) = (rgba(16, 18, 26, 0xD6), rgba(0xF4, 0xF4, 0xF7, 0xE6));
+pub const SIDE_GLASS: (u32, u32) = (rgba(16, 18, 26, 0xD6), rgba(0xEA, 0xEA, 0xEE, 0xE8));
+pub const MAIN_GLASS: (u32, u32) = (rgba(12, 14, 20, 0xDC), rgba(0xF7, 0xF7, 0xF9, 0xE8));
+pub const BAR_GLASS: (u32, u32) = (rgba(16, 18, 26, 0xD2), rgba(0xF4, 0xF4, 0xF7, 0xDC));
+/// Secondary and faint text on [`BAR_GLASS`].
+pub const BAR_TEXT_2: (u32, u32) = (rgba(255, 255, 255, 0xB4), black(66));
+pub const BAR_TEXT_3: (u32, u32) = (rgba(255, 255, 255, 0xA0), black(60));
 /// Secondary button text (#eee) and the text of rows (#ccc).
 pub const SOFT: u32 = rgb(0xEEEEEE);
 pub const DIM: u32 = rgb(0xCCCCCC);
@@ -328,5 +345,84 @@ pub fn on(c: u32) -> u32 {
         INK
     } else {
         TEXT
+    }
+}
+
+/// How bright `c` is to the eye (WCAG's relative luminance), in millionths.
+fn luminance(c: u32) -> u64 {
+    // The sRGB curve as (v / 255) ^ 2.2, near enough: v^2 * v^(1/5) with
+    // the fifth root to three decimals.
+    let channel = |shift: u32| {
+        let v = ((c >> shift) & 0xFF) as u64;
+        let root = |n: u64| {
+            let (mut lo, mut hi) = (0u64, 4000u64);
+            while lo + 1 < hi {
+                let m = (lo + hi) / 2;
+                if m.pow(5) <= n * 1_000_000_000_000_000 {
+                    lo = m;
+                } else {
+                    hi = m;
+                }
+            }
+            lo
+        };
+        v * v * root(v) * 1_000_000 / (255 * 255 * root(255))
+    };
+    (channel(16) * 2126 + channel(8) * 7152 + channel(0) * 722) / 10_000
+}
+
+/// The contrast between two opaque colours in hundredths, as WCAG counts
+/// it: 450 is the least for text, 300 for large text and symbols.
+pub fn contrast(a: u32, b: u32) -> u32 {
+    let (a, b) = (luminance(a), luminance(b));
+    ((a.max(b) + 50_000) * 100 / (a.min(b) + 50_000)) as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `top`, translucent, over the opaque `under`.
+    fn over(top: u32, under: u32) -> u32 {
+        mix(under, rgb(top), top >> 24) | 0xFF00_0000
+    }
+
+    #[test]
+    fn contrast_is_the_known_one() {
+        assert_eq!(contrast(TEXT, INK), 2100);
+        assert_eq!(contrast(INK, TEXT), 2100);
+        assert_eq!(contrast(BRAND, BRAND), 100);
+        // #767676 on white is the well-known 4.54, #888888 on black 5.92.
+        assert!((440..=465).contains(&contrast(rgb(0x767676), TEXT)));
+        assert!((575..=605).contains(&contrast(rgb(0x888888), INK)));
+    }
+
+    #[test]
+    fn text_is_legible_on_every_glass() {
+        // The worst wallpaper: white under dark glass, black under light.
+        for (light, behind) in [(false, TEXT), (true, INK)] {
+            let pick = |(d, l): (u32, u32)| if light { l } else { d };
+            // Rows and cards on the panel (white 3.5 %, black 3 %).
+            let pane = pick((white_permille(35), black(3)));
+            let greys = if light { [MUTED_LIGHT, FAINT_LIGHT] } else { [MUTED, FAINT] };
+            for glass in [FRAME_GLASS, SIDE_GLASS, MAIN_GLASS] {
+                let panel = over(pick(glass), behind);
+                for text in greys {
+                    let c = contrast(text, panel);
+                    assert!(c >= 450, "light {light}: {text:08x} on {panel:08x} {c}");
+                    // On the row chosen or on a card: large text's, at least.
+                    let c = contrast(text, over(pane, panel));
+                    assert!(c >= 400, "light {light}: {text:08x} on a card {c}");
+                }
+            }
+            let bar = over(pick(BAR_GLASS), behind);
+            for text in [BAR_TEXT_2, BAR_TEXT_3] {
+                let c = contrast(over(pick(text), bar), bar);
+                assert!(c >= 450, "light {light}: {:08x} on the bar {c}", pick(text));
+                let tile = over(pick((white(7), black(5))), bar);
+                let c = contrast(over(pick(text), tile), tile);
+                assert!(c >= 400, "light {light}: {:08x} on a tile {c}", pick(text));
+            }
+        }
     }
 }

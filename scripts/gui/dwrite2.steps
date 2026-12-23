@@ -1,4 +1,4 @@
-# DirectWrite with the fonts in %windir%\fonts (dwrite-fonts-folder.patch):
+# DirectWrite with the fonts in %windir%\fonts (newer/dwrite.patch):
 # Electron as released and Visual Studio Code, which recursed on the
 # system font until their stack ran out.
 #

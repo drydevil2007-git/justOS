@@ -44,6 +44,8 @@ struct Input {
     rate: u32,
     channels: u32,
     desc: *const CaptureDesc,
+    /// Plugged in over USB (a headset): it is the microphone while there.
+    usb: bool,
 }
 
 // SAFETY: the descriptor belongs to the driver; only the capture thread
@@ -55,6 +57,10 @@ static INPUTS: IrqLock<Vec<Option<Input>>> = IrqLock::new(Vec::new());
 static GAIN: AtomicU32 = AtomicU32::new(65536);
 static MUTED: AtomicBool = AtomicBool::new(false);
 
+/// The device number the Bluetooth stack registers a headset's microphone
+/// under: like a USB headset, it is the microphone while it is there.
+pub const BLUETOOTH: u32 = u32::MAX - 1;
+
 pub fn register(device: u32, desc: *const CaptureDesc) -> Status {
     // SAFETY: the driver keeps the descriptor alive.
     let d = unsafe { &*desc };
@@ -63,10 +69,11 @@ pub fn register(device: u32, desc: *const CaptureDesc) -> Status {
     }
     let len = d.name.iter().position(|&b| b == 0).unwrap_or(d.name.len());
     let name = String::from(core::str::from_utf8(&d.name[..len]).unwrap_or("sound input"));
+    let usb = device == BLUETOOTH || super::info(device).is_some_and(|i| i.bus == justdk::BUS_USB);
     let mut ins = INPUTS.lock();
     let n = ins.len();
     crate::info!("audio", "mic{n}: {name}, {} Hz, {} channels", d.rate, d.channels);
-    ins.push(Some(Input { device, name, rate: d.rate, channels: d.channels, desc }));
+    ins.push(Some(Input { device, name, rate: d.rate, channels: d.channels, desc, usb }));
     WORK.notify_all();
     n as Status
 }
@@ -367,10 +374,13 @@ struct Mic {
     channels: u32,
 }
 
+/// The input to record from: the newest one plugged in over USB (a
+/// headset's microphone), else the first.
 fn first_input() -> Option<Mic> {
-    INPUTS.lock().iter().enumerate().find_map(|(index, i)| {
-        i.as_ref().map(|i| Mic { index, desc: i.desc, rate: i.rate, channels: i.channels })
-    })
+    let ins = INPUTS.lock();
+    let mic = |(index, i): (usize, &Input)| Mic { index, desc: i.desc, rate: i.rate, channels: i.channels };
+    let present = || ins.iter().enumerate().filter_map(|(n, i)| i.as_ref().map(|i| (n, i)));
+    present().filter(|(_, i)| i.usb).last().or_else(|| present().next()).map(mic)
 }
 
 /// Input `mic` is still there (its driver may be called).

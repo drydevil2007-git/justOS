@@ -688,7 +688,7 @@ puntatore quasi niente.
 | Orologio | barra laterale con Ora del mondo, Sveglie, Cronometro e Timer (ognuna dice cosa sta facendo) e un quadrante con l'ora qui; città da aggiungere tra i fusi di justOS (con giorno o notte e differenza di ore) e da togliere; sveglie con ora, nome e giorni in cui si ripetono, un interruttore, «Posticipa» di 9 minuti, che suonano anche con la finestra ridotta a icona; cronometro con i centesimi e i giri (il migliore in verde, il peggiore in rosso); timer con anello, durate pronte, una durata qualsiasi («7:30», «90», «1:15:00»), +1 e +5 minuti; tutto da tastiera (Ctrl+1..4, Spazio, L, Ctrl+N) |
 | Calcolatrice | barra laterale con Base e Scientifica, la cronologia dei calcoli (un clic riprende il risultato) e la memoria; espressioni intere con la precedenza giusta (potenze, poi × e ÷, poi + e −) e le parentesi, l'espressione sopra il numero; Scientifica aggiunge x², √, xʸ, 1/x, π, e, n! e M+/MR; = ripete l'ultima operazione; tutto da tastiera (cifre, + - x / ^ ( ) % !, Invio, Backspace, Esc, M, N, R, Ctrl+C e Ctrl+V); virgola fissa con dodici decimali |
 | Foto | le immagini (PNG, JPEG, GIF, QOI) di Immagini, Scrivania e Scaricati e gli sfondi; a sinistra gli album (Tutte, Preferite, Le mie immagini, Sfondi) e lo sfondo attuale, a destra la griglia in tre taglie (Ctrl+più e Ctrl+meno). Una foto aperta ha sotto la striscia delle vicine e i pulsanti Preferita (F), Dettagli (I: pixel, dimensione, data, cartella), Usa come sfondo (anche una foto propria) e Mostra in File; le frecce muovono nella griglia e tra le foto, Esc torna indietro, Ctrl+1..4 gli album |
-| Musica | i file WAV di `Musica` e i suoni di sistema (tre brani di esempio); a sinistra la libreria (Tutti i brani, La mia musica, Suoni di justOS, Preferiti) e cosa suona, a destra i brani con la ricerca (Ctrl+F), Riproduci e Casuale, il cuore dei preferiti (L); sotto il lettore: casuale (S), precedente, riproduci, successivo, ripeti (R), la barra del brano (si sposta al rilascio) e il volume (Ctrl+Su e Ctrl+Giù). Spazio riproduce e mette in pausa, Sinistra e Destra dieci secondi, Ctrl+Sinistra e Ctrl+Destra il brano prima e dopo |
+| Musica | i file MP3, FLAC e WAV di `Musica` e i suoni di sistema (tre brani di esempio), con titolo, artista e album letti dai file; un brano si decodifica mentre suona, senza caricarlo intero in memoria; a sinistra la libreria (Tutti i brani, La mia musica, Suoni di justOS, Preferiti) e cosa suona, a destra i brani con la ricerca (Ctrl+F), Riproduci e Casuale, il cuore dei preferiti (L); sotto il lettore: casuale (S), precedente, riproduci, successivo, ripeti (R), la barra del brano (si sposta al rilascio) e il volume (Ctrl+Su e Ctrl+Giù). Spazio riproduce e mette in pausa, Sinistra e Destra dieci secondi, Ctrl+Sinistra e Ctrl+Destra il brano prima e dopo |
 | Anteprima | un'immagine (QOI, PNG, JPEG, GIF) aperta da File, con le altre della stessa cartella nella barra laterale e le frecce per passare dall'una all'altra; zoom (Adatta, 100%, + e −, rotella, doppio clic) e trascinamento quando è ingrandita; rotazione a destra e a sinistra (solo sullo schermo); dettagli (tipo, pixel, peso, data, cartella); «usa come sfondo» e «apri la cartella»; da tastiera ← →, + − 0 1, R, I |
 | Negozio | le app di `sys:/store` e del catalogo per categoria, con la loro pagina; installa, apre, rimuove; tutto da tastiera: frecce sulle schede, Invio apre la pagina e poi installa, Spazio installa, Canc rimuove, Backspace torna indietro, Ctrl+1…0 le categorie, Ctrl+F cerca (o basta scrivere), Ctrl+U gli aggiornamenti, Ctrl+R li controlla |
 | Impostazioni | tredici sezioni con ricerca: nome e configurazione iniziale, rete, tema e sfondo, risoluzione e dimensione dello schermo, volume e suono all'avvio, Bluetooth, tastiera, data e ora, password e blocco, permessi delle app, accessibilità, app predefinite, aggiornamenti (vedi [Le Impostazioni](#le-impostazioni)); tutto da tastiera: ↑↓ o Ctrl+↑↓ le sezioni, Tab e Maiusc+Tab passano da un controllo all'altro (un anello mostra quale), Invio o Spazio lo premono, ←→ si spostano nella riga o regolano il volume, Esc lascia il controllo, Ctrl+F cerca (o basta scrivere) |
@@ -700,7 +700,7 @@ puntatore quasi niente.
 | Strumento di cattura | Just+Maiusc+S ferma lo schermo e lo scurisce: si trascina un'area, o si sceglie una finestra o tutto lo schermo, anche dopo 3, 5 o 10 secondi; il ritaglio va in `Immagini/Ritagli` e si apre per scriverci sopra o evidenziare |
 | Registratore di suoni | registra dal microfono in WAV (mono, 48 kHz) in `Musica/Registrazioni`, con il livello mentre registra; a sinistra le registrazioni da riascoltare o eliminare. Chiede il permesso del microfono la prima volta; Spazio o R avvia e ferma |
 | Gestione disco | i dischi a sinistra, a destra le partizioni disegnate in scala con quanto sono piene, il file system, lo spazio libero; *Apri* le mostra in File, *Espelli* stacca un disco rimovibile |
-| Fotocamera | l'immagine dal vivo e *Scatta*, che salva in `Immagini/Rullino`; chiede il permesso. Le webcam USB (UVC) arrivano dal driver `uvc` (vedi [docs/driver.md](driver.md)): accese solo mentre la Fotocamera guarda, spente 2 secondi dopo; c'è anche la fotocamera di prova (`camera test` dalla console seriale) |
+| Fotocamera | l'immagine dal vivo e *Scatta*, che salva in `Immagini/Rullino`; chiede il permesso. Le webcam USB (UVC) arrivano dal driver `uvc` (vedi [docs/driver.md](driver.md)): accese solo mentre la Fotocamera guarda, spente 2 secondi dopo; c'è anche la fotocamera di prova (`camera test` dalla console seriale); `camera grab <id>` accende una camera e stampa la misura e quattro colori della prima immagine |
 | Da Windows a justOS | la guida per chi arriva da Windows: Start, barra delle applicazioni, Esplora file, Pannello di controllo, Task Manager, Win+D/L/Tab/V/., Strumento di cattura, programmi .exe, dischi NTFS, accessibilità, ognuno con il posto e i tasti giusti in justOS |
 | Info sistema | barra laterale con Panoramica (versione, nome del dispositivo, processore, memoria, schermo, grafica, audio, energia, avvio sicuro, da quanto è acceso), Memoria (in uso, cache dei dischi, libera), Archiviazione (i volumi con lo spazio), Dispositivi (con il driver o senza; filtro «Senza driver»; un clic mostra bus, ID, classe e revisione) e Aggiornamenti (stato, cerca e installa, le due copie di justOS e il ritorno a quella prima); «Copia le informazioni» mette tutto negli appunti; Ctrl+1..5, Su e Giù, Ctrl+C |
 | Terminale | la shell di justOS: l'unico posto dove si vedono le righe di comando; nella barra laterale i comandi divisi per tipo (File, Sistema, Rete, App, Altro) con cosa fanno e un campo per cercarli: un clic scrive il comando, un doppio clic lo esegue; «Pulisci» e «Copia tutto»; il mouse seleziona il testo (doppio clic: una parola), Ctrl+Maiusc+C copia, Ctrl+Maiusc+V incolla, Ctrl+Maiusc+F cerca un comando; `help` elenca i comandi e `help <comando>` ne spiega uno, in italiano; i nomi dei comandi e le loro parole chiave (`drv list`, `sysupdate check`) restano in inglese |
@@ -797,8 +797,15 @@ nelle impostazioni.
 
 Con più monitor (oggi `virtiogpu`, in QEMU `-device
 virtio-gpu-pci,max_outputs=2`) lo schermo è uno solo, diviso fra i monitor
-messi uno accanto all'altro, tutti alla stessa risoluzione e alla stessa
-scala (la risoluzione scelta è quella di ogni monitor). Uno è il
+messi uno accanto all'altro, allineati in alto, ognuno alla sua
+risoluzione: il principale a quella scelta in *Impostazioni → Schermo*,
+gli altri a quella scelta per loro (`display size N LxA`, `display size N
+auto` per tornare alla loro) o, senza scelta, a quella che il monitor
+chiede (dall'EDID, o la finestra di QEMU). Lo schermo è largo quanto tutti
+e alto quanto il più alto; la parte che nessun monitor mostra (sotto quelli
+più bassi) il puntatore non la raggiunge: resta sul monitor più vicino.
+La scala dell'interfaccia è quella del principale. Duplicati, mostrano
+tutti la risoluzione scelta. Uno è il
 *principale*: lì stanno l'orologio e la barra dinamica, e lì si aprono il
 launchpad, la vista d'insieme, le notifiche, i menu della barra e il centro
 di controllo. Lo sfondo copre ogni monitor, scalato alla sua
@@ -813,12 +820,15 @@ finestra trascinata passa all'altro. Una finestra nuova si apre sul
 monitor del puntatore, un dialogo su quello della sua finestra.
 
 *Impostazioni → Schermo → Monitor* (solo con più monitor collegati) li
-disegna come stanno, con lo sfondo e un numero, l'orologio e il dock sul
-principale: un clic su un monitor lo rende principale, *Scambia* inverte
+disegna come stanno, in proporzione fra loro, con lo sfondo e un numero,
+l'orologio e il dock sul principale: un clic su un monitor lo rende principale, *Scambia* inverte
 destra e sinistra, *Duplica* fa mostrare a tutti la stessa scrivania. Le
-scelte restano nelle impostazioni (`monitors=`, `primary=`, `mirror=`).
+scelte restano nelle impostazioni (`monitors=`, `primary=`, `mirror=`,
+`monitor-sizes=` con `uscita:LxA` per ognuno). Il monitor che diventa
+principale tiene la sua risoluzione.
 Dal Terminale: `display` elenca i monitor, `display primary N`,
-`display order N,N` e `display mirror on|off` (N è il numero
+`display order N,N`, `display mirror on|off` e `display size N LxA|auto`
+(N è il numero
 dell'uscita). Un monitor collegato o staccato mentre justOS gira fa
 ridisporre lo schermo da sé: le finestre restano sul loro monitor, o vanno
 sul più vicino se il loro se n'è andato.
@@ -833,6 +843,41 @@ controllo e dalle Impostazioni, e Musica e Orologio suonano. Dal Terminale:
 `play file.wav`, `tone 440 500`, `volume 60`. Senza scheda audio il volume
 nel centro di controllo è spento e grigio e non si sposta, l'altoparlante
 nella barra è sbiadito e *Impostazioni → Suono* dice che manca la scheda.
+
+## Le lingue
+
+L'interfaccia è scritta in italiano nei sorgenti e si mostra in inglese,
+italiano o tedesco: Impostazioni › Generale › Lingua, o il primo passo
+della configurazione iniziale (inglese di partenza), e cambia subito in
+ogni finestra. I testi si traducono dove si disegnano e si misurano: il
+font atlas di `justgfx` (e le maiuscole di `justkit` e di `gui/ui.rs`)
+chiama `justlang::tr`, che cerca il testo nel catalogo della lingua
+(`system/libs/justlang/src/en.txt`, `de.txt`). Così nessuna delle migliaia
+di chiamate ai testi va toccata.
+
+- Un catalogo è a coppie: il testo italiano su una riga, la traduzione
+  sotto, una riga vuota tra le coppie. `{}` è una parte che cambia
+  (`{} risultati` → `{} results`), `{2}` la prende fuori ordine; `\n` e
+  `\t` sono un a capo e un tab. Le parti sono tradotte a loro volta.
+- I nomi di giorni e mesi nelle date ("Domenica 20 dicembre", "Dom 20
+  Dic") si traducono parola per parola; `justlang::weekday`,
+  `weekday_letter` e `month` per chi li vuole già nella lingua.
+- Quello che scrive chi usa il computer non si traduce: i campi di testo
+  disegnano con `justlang::Raw`.
+- La tastiera tedesca (QWERTZ, con ä ö ü ß e AltGr per @ € µ) si sceglie in
+  Impostazioni › Tastiera e nella configurazione; il font ha le lettere
+  tedesche.
+- Ai programmi Linux arriva `LANG` della lingua scelta (`en_US.UTF-8`,
+  `it_IT.UTF-8`, `de_DE.UTF-8`, compilati nell'immagine).
+- `tools/lang/check.py en` conta i testi dei sorgenti che il catalogo non
+  ha (`--list` li elenca, `--append` li aggiunge da tradurre); quello che
+  sembra interfaccia ma non lo è va in `tools/lang/ignore.txt`.
+- `tools/lang/screens.py <immagine> en|de <cartella>` lo prova dal vivo:
+  avvia una copia dell'immagine in QEMU nella lingua, apre tutte le app
+  dal launcher (uno screenshot ciascuna), il centro di controllo, le
+  scorciatoie e la vista d'insieme, poi chiede alla shell i testi disegnati
+  che il catalogo non ha (`lang misses`) e segnala quelli che sembrano
+  italiani. Esce con 1 se ne trova.
 
 ## Com'è fatta
 
@@ -862,6 +907,16 @@ disegnato direttamente sullo schermo, così muoverlo non ridisegna nulla. Una co
 volta sola, serve dietro Applicazioni, la vista d'insieme e il blocco. I clic del mouse vengono
 messi in coda dal driver, così un clic rapido non si perde anche se la
 scrivania sta disegnando un'animazione.
+
+Ciò che sta fermo (lo sfondo, i widget, le finestre) è tenuto in una sola
+immagine grande come lo schermo (`desktop/backdrop.rs`): un fotogramma la
+copia e disegna solo ciò che si muove, cioè la barra, Applicazioni, un menu,
+una finestra trascinata o che si apre. `Looper::damage` dice che qualcosa è
+cambiato, e quella parte dell'immagine si ridipinge; `Looper::damage_over`
+che si è mosso solo qualcosa sopra. Nel dubbio si usa `damage`: costa di più,
+ma non lascia mai sullo schermo un disegno vecchio. Una finestra tutta
+coperta non si disegna. Se la memoria libera è meno di otto volte
+l'immagine, si disegna tutto ogni volta.
 
 La console di testo continua a esistere: con la grafica attiva è una griglia di
 80x25 caratteri che la finestra Terminale disegna, e la tastiera passa alla

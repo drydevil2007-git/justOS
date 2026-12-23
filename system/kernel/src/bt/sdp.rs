@@ -20,7 +20,15 @@ pub const UUID_AVDTP: u16 = 0x0019;
 pub const UUID_AUDIO_SOURCE: u16 = 0x110A;
 pub const UUID_AUDIO_SINK: u16 = 0x110B;
 pub const UUID_A2DP: u16 = 0x110D;
+const UUID_AVCTP: u16 = 0x0017;
+const UUID_AVRCP_TARGET: u16 = 0x110C;
+const UUID_AVRCP: u16 = 0x110E;
+const UUID_AVRCP_CONTROLLER: u16 = 0x110F;
 const UUID_PUBLIC_BROWSE: u16 = 0x1002;
+const UUID_RFCOMM: u16 = 0x0003;
+pub const UUID_HANDSFREE: u16 = 0x111E;
+const UUID_HANDSFREE_AG: u16 = 0x111F;
+const UUID_GENERIC_AUDIO: u16 = 0x1203;
 
 /// AVDTP and A2DP 1.3.
 const VERSION: u16 = 0x0103;
@@ -99,7 +107,7 @@ fn uuid_of(e: &[u8]) -> Option<u32> {
 // The server
 
 /// Our record, attribute by attribute (id, value), ids rising.
-fn record() -> Vec<(u16, Vec<u8>)> {
+fn record_a2dp() -> Vec<(u16, Vec<u8>)> {
     let mut attrs = Vec::new();
     let mut v = alloc::vec![0x0A];
     v.extend_from_slice(&RECORD_HANDLE.to_be_bytes());
@@ -140,21 +148,139 @@ fn record() -> Vec<(u16, Vec<u8>)> {
     attrs
 }
 
-/// The UUIDs our record has: a search finds it if it has all those asked.
-const RECORD_UUIDS: [u32; 5] =
-    [UUID_AUDIO_SOURCE as u32, UUID_L2CAP as u32, UUID_AVDTP as u32, UUID_PUBLIC_BROWSE as u32, UUID_A2DP as u32];
+/// An AVRCP record: the target (category 1, a player: it takes the
+/// headphones' buttons) or the controller (category 2, a volume: it sets
+/// the headphones' volume).
+fn record_avrcp(handle: u32, controller: bool) -> Vec<(u16, Vec<u8>)> {
+    let mut attrs = Vec::new();
+    let mut v = alloc::vec![0x0A];
+    v.extend_from_slice(&handle.to_be_bytes());
+    attrs.push((0x0000, v));
+    let mut v = Vec::new();
+    seq(&mut v, |s| {
+        if controller {
+            uuid16(s, UUID_AVRCP);
+            uuid16(s, UUID_AVRCP_CONTROLLER);
+        } else {
+            uuid16(s, UUID_AVRCP_TARGET);
+        }
+    });
+    attrs.push((0x0001, v));
+    let mut v = Vec::new();
+    seq(&mut v, |s| {
+        seq(s, |p| {
+            uuid16(p, UUID_L2CAP);
+            uint16(p, l2cap::PSM_AVCTP);
+        });
+        seq(s, |p| {
+            uuid16(p, UUID_AVCTP);
+            uint16(p, 0x0104);
+        });
+    });
+    attrs.push((0x0004, v));
+    let mut v = Vec::new();
+    seq(&mut v, |s| uuid16(s, UUID_PUBLIC_BROWSE));
+    attrs.push((0x0005, v));
+    let mut v = Vec::new();
+    seq(&mut v, |s| {
+        seq(s, |p| {
+            uuid16(p, UUID_AVRCP);
+            uint16(p, 0x0106);
+        })
+    });
+    attrs.push((0x0009, v));
+    let name: &[u8] = if controller { b"justOS Remote" } else { b"justOS Player" };
+    let mut v = alloc::vec![0x25, name.len() as u8];
+    v.extend_from_slice(name);
+    attrs.push((0x0100, v));
+    let mut v = Vec::new();
+    uint16(&mut v, if controller { 0x0002 } else { 0x0001 });
+    attrs.push((0x0311, v));
+    attrs
+}
 
-fn matches(pattern: &[&[u8]]) -> Option<bool> {
+/// A record: its handle, the UUIDs a search finds it by, its attributes.
+type Record = (u32, &'static [u16], Vec<(u16, Vec<u8>)>);
+
+/// The hands-free audio gateway (HFP 1.8): RFCOMM channel
+/// [`hfp::AG_CHANNEL`], no optional features.
+fn record_hfp_ag(handle: u32) -> Vec<(u16, Vec<u8>)> {
+    let mut attrs = Vec::new();
+    let mut v = alloc::vec![0x0A];
+    v.extend_from_slice(&handle.to_be_bytes());
+    attrs.push((0x0000, v));
+    let mut v = Vec::new();
+    seq(&mut v, |s| {
+        uuid16(s, UUID_HANDSFREE_AG);
+        uuid16(s, UUID_GENERIC_AUDIO);
+    });
+    attrs.push((0x0001, v));
+    let mut v = Vec::new();
+    seq(&mut v, |s| {
+        seq(s, |p| uuid16(p, UUID_L2CAP));
+        seq(s, |p| {
+            uuid16(p, UUID_RFCOMM);
+            p.extend_from_slice(&[0x08, super::hfp::AG_CHANNEL]);
+        });
+    });
+    attrs.push((0x0004, v));
+    let mut v = Vec::new();
+    seq(&mut v, |s| uuid16(s, UUID_PUBLIC_BROWSE));
+    attrs.push((0x0005, v));
+    let mut v = Vec::new();
+    seq(&mut v, |s| {
+        seq(s, |p| {
+            uuid16(p, UUID_HANDSFREE);
+            uint16(p, 0x0108);
+        })
+    });
+    attrs.push((0x0009, v));
+    let name = b"Voice Gateway";
+    let mut v = alloc::vec![0x25, name.len() as u8];
+    v.extend_from_slice(name);
+    attrs.push((0x0100, v));
+    attrs.push((0x0301, alloc::vec![0x08, 0x01])); // can reject calls
+    let mut v = Vec::new();
+    uint16(&mut v, 0);
+    attrs.push((0x0311, v));
+    attrs
+}
+
+/// Our records.
+fn records() -> [Record; 4] {
+    [
+        (RECORD_HANDLE, &[UUID_AUDIO_SOURCE, UUID_L2CAP, UUID_AVDTP, UUID_PUBLIC_BROWSE, UUID_A2DP], record_a2dp()),
+        (
+            RECORD_HANDLE + 1,
+            &[UUID_AVRCP_TARGET, UUID_L2CAP, UUID_AVCTP, UUID_PUBLIC_BROWSE, UUID_AVRCP],
+            record_avrcp(RECORD_HANDLE + 1, false),
+        ),
+        (
+            RECORD_HANDLE + 2,
+            &[UUID_AVRCP, UUID_AVRCP_CONTROLLER, UUID_L2CAP, UUID_AVCTP, UUID_PUBLIC_BROWSE],
+            record_avrcp(RECORD_HANDLE + 2, true),
+        ),
+        (
+            RECORD_HANDLE + 3,
+            &[UUID_HANDSFREE_AG, UUID_GENERIC_AUDIO, UUID_L2CAP, UUID_RFCOMM, UUID_PUBLIC_BROWSE, UUID_HANDSFREE],
+            record_hfp_ag(RECORD_HANDLE + 3),
+        ),
+    ]
+}
+
+/// Whether a record with these UUIDs has all those of a search pattern.
+fn matches(uuids: &[u16], pattern: &[&[u8]]) -> Option<bool> {
     let mut all = !pattern.is_empty();
     for e in pattern {
-        all &= RECORD_UUIDS.contains(&uuid_of(e)?);
+        let u = uuid_of(e)?;
+        all &= uuids.iter().any(|&x| x as u32 == u);
     }
     Some(all)
 }
 
 /// The attributes of our record that an attribute id list asks for, as
 /// one sequence.
-fn attributes(list: &[&[u8]]) -> Option<Vec<u8>> {
+fn attributes(record: &[(u16, Vec<u8>)], list: &[&[u8]]) -> Option<Vec<u8>> {
     let mut ranges = Vec::new();
     for e in list {
         match e.first()? {
@@ -168,10 +294,10 @@ fn attributes(list: &[&[u8]]) -> Option<Vec<u8>> {
     }
     let mut out = Vec::new();
     seq(&mut out, |s| {
-        for (id, value) in record() {
-            if ranges.iter().any(|&(a, b)| (a..=b).contains(&id)) {
-                uint16(s, id);
-                s.extend_from_slice(&value);
+        for (id, value) in record {
+            if ranges.iter().any(|&(a, b)| (a..=b).contains(id)) {
+                uint16(s, *id);
+                s.extend_from_slice(value);
             }
         }
     });
@@ -217,25 +343,30 @@ fn answer(req: &[u8]) -> Option<Vec<u8>> {
         SEARCH_REQ => {
             let (pattern, rest) = items(p)?;
             let max = u16::from_be_bytes([*rest.first()?, *rest.get(1)?]);
-            let found = matches(&pattern)? && max > 0;
+            let mut found = Vec::new();
+            for (h, uuids, _) in records() {
+                if matches(uuids, &pattern)? && found.len() < max as usize {
+                    found.push(h);
+                }
+            }
             let mut out = Vec::new();
-            let n = found as u16;
+            let n = found.len() as u16;
             out.extend_from_slice(&n.to_be_bytes());
             out.extend_from_slice(&n.to_be_bytes());
-            if found {
-                out.extend_from_slice(&RECORD_HANDLE.to_be_bytes());
+            for h in found {
+                out.extend_from_slice(&h.to_be_bytes());
             }
             out.push(0);
             Some(pdu(SEARCH_RSP, tid, &out))
         }
         ATTR_REQ => {
             let handle = u32::from_be_bytes(p.get(0..4)?.try_into().ok()?);
-            if handle != RECORD_HANDLE {
+            let Some((_, _, record)) = records().into_iter().find(|r| r.0 == handle) else {
                 return Some(pdu(ERROR_RSP, tid, &[0x00, 0x02])); // invalid record handle
-            }
+            };
             let max = u16::from_be_bytes([*p.get(4)?, *p.get(5)?]) as usize;
             let (list, rest) = items(&p[6..])?;
-            let all = attributes(&list)?;
+            let all = attributes(&record, &list)?;
             let (bytes, state) = part(&all, rest, max)?;
             let mut out = (bytes.len() as u16).to_be_bytes().to_vec();
             out.extend_from_slice(&bytes);
@@ -247,11 +378,15 @@ fn answer(req: &[u8]) -> Option<Vec<u8>> {
             let max = u16::from_be_bytes([*rest.first()?, *rest.get(1)?]) as usize;
             let (list, rest) = items(rest.get(2..)?)?;
             let mut all = Vec::new();
-            let found = matches(&pattern)?;
-            let attrs = attributes(&list)?;
+            let mut found = Vec::new();
+            for (_, uuids, record) in records() {
+                if matches(uuids, &pattern)? {
+                    found.push(attributes(&record, &list)?);
+                }
+            }
             seq(&mut all, |s| {
-                if found {
-                    s.extend_from_slice(&attrs);
+                for attrs in &found {
+                    s.extend_from_slice(attrs);
                 }
             });
             let (bytes, state) = part(&all, rest, max)?;
@@ -270,6 +405,21 @@ fn answer(req: &[u8]) -> Option<Vec<u8>> {
 /// The A2DP sink of the device on link `handle`: the PSM its AVDTP is on
 /// (25, nearly always). None: it has no sink record, or did not answer.
 pub fn a2dp_sink(handle: u16) -> Option<u16> {
+    psm_in(&protocols(handle, UUID_AUDIO_SINK)?)
+}
+
+/// The RFCOMM channel of the device's service `class` (the hands-free
+/// unit's), from its protocol descriptor list.
+pub fn rfcomm_channel(handle: u16, class: u16) -> Option<u8> {
+    let all = protocols(handle, class)?;
+    let (records, _) = items(&all)?;
+    let rec = records.first()?;
+    rec.windows(5).find(|w| w[..3] == [0x19, 0x00, 0x03] && w[3] == 0x08).map(|w| w[4])
+}
+
+/// The protocol descriptor lists of the device's records of `class`, as
+/// the answers carry them (a sequence of attribute lists). None: no answer.
+fn protocols(handle: u16, class: u16) -> Option<Vec<u8>> {
     let ch = l2cap::open(handle, PSM_SDP).ok()?;
     let mut all = Vec::new();
     let mut cont: Vec<u8> = alloc::vec![0];
@@ -278,7 +428,7 @@ pub fn a2dp_sink(handle: u16) -> Option<u16> {
     for _ in 0..16 {
         // Search for the Audio Sink class, the protocol descriptor list.
         let mut params = alloc::vec![0x35, 0x03];
-        uuid16(&mut params, UUID_AUDIO_SINK);
+        uuid16(&mut params, class);
         params.extend_from_slice(&[0x02, 0x00, 0x35, 0x03]);
         uint16(&mut params, 0x0004);
         params.extend_from_slice(&cont);
@@ -303,10 +453,7 @@ pub fn a2dp_sink(handle: u16) -> Option<u16> {
         tid = tid.wrapping_add(1);
     }
     l2cap::close(handle, ch);
-    if !answered {
-        return None;
-    }
-    psm_in(&all)
+    answered.then_some(all)
 }
 
 /// The PSM after the L2CAP UUID in a protocol descriptor list: the AVDTP

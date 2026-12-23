@@ -19,7 +19,7 @@
 //! (/sys/dev/char/226:128): its PCI address and ids, made up here from the
 //! device's.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec;
@@ -28,7 +28,7 @@ use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use super::fd::{self, Desc, Kind};
-use super::{err, user_bytes};
+use super::{err, user_bytes, user_bytes_mut};
 use crate::dev::gpu::{self, Gpu};
 use crate::sync::{IrqLock, Mutex};
 use crate::task::WaitQueue;
@@ -36,8 +36,6 @@ use crate::task::WaitQueue;
 /// The render node's device numbers (226:128, as glibc packs them).
 pub const RDEV: u64 = 0xe280;
 pub const NODE: &str = "/dev/dri/renderD128";
-/// Its sysfs folder.
-const SYS: &str = "/sys/dev/char/226:128";
 
 // virtio-gpu commands and answers.
 const RESOURCE_UNREF: u32 = 0x0102;
@@ -46,6 +44,8 @@ const GET_CAPSET: u32 = 0x0109;
 const RESOURCE_CREATE_BLOB: u32 = 0x010c;
 const CTX_CREATE: u32 = 0x0200;
 const CTX_DESTROY: u32 = 0x0201;
+const CTX_ATTACH_RESOURCE: u32 = 0x0202;
+const CTX_DETACH_RESOURCE: u32 = 0x0203;
 const SUBMIT_3D: u32 = 0x0207;
 const RESOURCE_MAP_BLOB: u32 = 0x0208;
 const RESOURCE_UNMAP_BLOB: u32 = 0x0209;
@@ -81,98 +81,163 @@ pub fn present() -> bool {
     gpu::get().is_some()
 }
 
+/// The render nodes there are: 128 (virtio-gpu), 129 (Intel, i915)
+/// and 130 (AMD, amdgpu).
+fn minors() -> Vec<u32> {
+    let mut v = Vec::new();
+    if present() {
+        v.push(128);
+    }
+    if super::i915::device().is_some() {
+        v.push(super::i915::MINOR);
+    }
+    if super::amdgpu::device().is_some() {
+        v.push(super::amdgpu::MINOR);
+    }
+    v
+}
+
 /// The PCI address of the GPU, as sysfs writes it ("0000:00:02.0").
 fn slot_name(g: &Gpu) -> String {
     let loc = g.info.location;
     alloc::format!("0000:{:02x}:{:02x}.{}", loc >> 8, (loc >> 3) & 0x1f, loc & 7)
 }
 
-/// The folders: /dev/dri and the device's in sysfs.
+/// The node's minor number in a sysfs path ("/sys/dev/char/226:129/..."),
+/// and the rest of the path.
+fn sys_split(text: &str) -> Option<(u32, &str)> {
+    let rest = text.strip_prefix("/sys/dev/char/226:")?;
+    let end = rest.find('/').unwrap_or(rest.len());
+    let minor: u32 = rest[..end].parse().ok()?;
+    minors().contains(&minor).then_some((minor, &rest[end..]))
+}
+
+/// The folders: /dev/dri and the devices' in sysfs.
 pub fn dir(text: &str) -> Option<Vec<(String, bool)>> {
-    if !present() {
+    let all = minors();
+    if all.is_empty() {
         return None;
     }
-    let names = |list: &[(&str, bool)]| {
+    let list = |names: &[(&str, bool)]| {
         let mut v = vec![(String::from("."), true), (String::from(".."), true)];
-        v.extend(list.iter().map(|&(n, d)| (String::from(n), d)));
+        v.extend(names.iter().map(|&(n, d)| (String::from(n), d)));
         Some(v)
     };
+    let dots = || vec![(String::from("."), true), (String::from(".."), true)];
     let text = text.trim_end_matches('/');
     match text {
-        "/dev/dri" => names(&[("renderD128", false)]),
-        "/sys/dev" => names(&[("char", true)]),
-        "/sys/dev/char" => names(&[("226:128", true)]),
-        SYS => names(&[("device", true), ("subsystem", true), ("dev", false), ("uevent", false)]),
-        _ => match text.strip_prefix(SYS)? {
-            "/device" => names(&[
-                ("drm", true),
-                ("subsystem", true),
-                ("uevent", false),
-                ("vendor", false),
-                ("device", false),
-                ("subsystem_vendor", false),
-                ("subsystem_device", false),
-                ("revision", false),
-                ("class", false),
-            ]),
-            "/device/drm" => names(&[("renderD128", true)]),
-            "/device/drm/renderD128" => names(&[("dev", false), ("uevent", false)]),
-            // Where the links lead (the PCI bus, the DRM class).
-            "/device/subsystem" | "/subsystem" => names(&[]),
-            _ => None,
-        },
+        "/dev/dri" => {
+            let mut v = dots();
+            v.extend(all.iter().map(|m| (alloc::format!("renderD{m}"), false)));
+            Some(v)
+        }
+        "/sys/dev" => list(&[("char", true)]),
+        "/sys/dev/char" => {
+            let mut v = dots();
+            v.extend(all.iter().map(|m| (alloc::format!("226:{m}"), true)));
+            Some(v)
+        }
+        _ => {
+            let (minor, rest) = sys_split(text)?;
+            let node = alloc::format!("renderD{minor}");
+            match rest {
+                "" => list(&[("device", true), ("subsystem", true), ("dev", false), ("uevent", false)]),
+                "/device" => list(&[
+                    ("drm", true),
+                    ("subsystem", true),
+                    ("uevent", false),
+                    ("vendor", false),
+                    ("device", false),
+                    ("subsystem_vendor", false),
+                    ("subsystem_device", false),
+                    ("revision", false),
+                    ("class", false),
+                ]),
+                "/device/drm" => {
+                    let mut v = dots();
+                    v.push((node, true));
+                    Some(v)
+                }
+                r if r == alloc::format!("/device/drm/{node}") => list(&[("dev", false), ("uevent", false)]),
+                // Where the links lead (the PCI bus, the DRM class).
+                "/device/subsystem" | "/subsystem" => list(&[]),
+                _ => None,
+            }
+        }
     }
 }
 
 /// The links: what a device's "subsystem" is.
 pub fn link(text: &str) -> Option<String> {
-    if !present() {
-        return None;
-    }
-    match text.trim_end_matches('/').strip_prefix(SYS)? {
+    match sys_split(text.trim_end_matches('/'))?.1 {
         "/device/subsystem" => Some(String::from("../../../bus/pci")),
         "/subsystem" => Some(String::from("../../../../class/drm")),
         _ => None,
     }
 }
 
-/// The node itself, opened: a DRM file. The sysfs files: their text.
+/// The nodes themselves, opened: DRM files. The sysfs files: their text.
 pub fn file(text: &str) -> Option<Kind> {
-    let g = gpu::get()?;
+    if text == super::i915::NODE {
+        return super::i915::open();
+    }
+    if text == super::amdgpu::NODE {
+        return super::amdgpu::open();
+    }
     if text == NODE {
+        gpu::get()?;
         return Some(Kind::Drm(Arc::new(Drm { st: Mutex::new(State::default()) })));
     }
-    let i = g.info;
-    let data = match text.strip_prefix(SYS)? {
-        "/dev" | "/device/drm/renderD128/dev" => String::from("226:128\n"),
-        "/uevent" | "/device/drm/renderD128/uevent" => String::from("MAJOR=226\nMINOR=128\nDEVNAME=dri/renderD128\nDEVTYPE=drm_minor\n"),
-        "/device/uevent" => alloc::format!(
-            "DRIVER=virtio-pci\nPCI_CLASS={:X}{:02X}{:02X}\nPCI_ID={:04X}:{:04X}\nPCI_SUBSYS_ID={:04X}:{:04X}\nPCI_SLOT_NAME={}\nMODALIAS=pci:v{:08X}d{:08X}\n",
-            i.class,
-            i.subclass,
-            i.prog_if,
-            i.vendor,
-            i.device,
-            i.subsystem_vendor,
-            i.subsystem,
-            slot_name(&g),
-            i.vendor,
-            i.device
-        ),
-        "/device/vendor" => alloc::format!("0x{:04x}\n", i.vendor),
-        "/device/device" => alloc::format!("0x{:04x}\n", i.device),
-        "/device/subsystem_vendor" => alloc::format!("0x{:04x}\n", i.subsystem_vendor),
-        "/device/subsystem_device" => alloc::format!("0x{:04x}\n", i.subsystem),
-        "/device/revision" => alloc::format!("0x{:02x}\n", i.revision),
-        "/device/class" => alloc::format!("0x{:02x}{:02x}{:02x}\n", i.class, i.subclass, i.prog_if),
-        _ => return None,
+    let (minor, rest) = sys_split(text)?;
+    let node = alloc::format!("/device/drm/renderD{minor}");
+    let data = if rest == "/dev" || rest.strip_prefix(node.as_str()) == Some("/dev") {
+        alloc::format!("226:{minor}\n")
+    } else if rest == "/uevent" || rest.strip_prefix(node.as_str()) == Some("/uevent") {
+        alloc::format!("MAJOR=226\nMINOR={minor}\nDEVNAME=dri/renderD{minor}\nDEVTYPE=drm_minor\n")
+    } else if minor == super::i915::MINOR {
+        super::i915::device()?.info.ids().sys_file(rest.strip_prefix("/device/")?)?
+    } else if minor == super::amdgpu::MINOR {
+        super::amdgpu::device()?.ids.sys_file(rest.strip_prefix("/device/")?)?
+    } else {
+        let g = gpu::get()?;
+        let i = g.info;
+        match rest {
+            "/device/uevent" => alloc::format!(
+                "DRIVER=virtio-pci\nPCI_CLASS={:X}{:02X}{:02X}\nPCI_ID={:04X}:{:04X}\nPCI_SUBSYS_ID={:04X}:{:04X}\nPCI_SLOT_NAME={}\nMODALIAS=pci:v{:08X}d{:08X}\n",
+                i.class,
+                i.subclass,
+                i.prog_if,
+                i.vendor,
+                i.device,
+                i.subsystem_vendor,
+                i.subsystem,
+                slot_name(&g),
+                i.vendor,
+                i.device
+            ),
+            "/device/vendor" => alloc::format!("0x{:04x}\n", i.vendor),
+            "/device/device" => alloc::format!("0x{:04x}\n", i.device),
+            "/device/subsystem_vendor" => alloc::format!("0x{:04x}\n", i.subsystem_vendor),
+            "/device/subsystem_device" => alloc::format!("0x{:04x}\n", i.subsystem),
+            "/device/revision" => alloc::format!("0x{:02x}\n", i.revision),
+            "/device/class" => alloc::format!("0x{:02x}{:02x}{:02x}\n", i.class, i.subclass, i.prog_if),
+            _ => return None,
+        }
     };
     Some(Kind::Virtual { data: data.into_bytes(), pos: IrqLock::new(0), sink: None })
 }
 
-/// Whether `text` is the node (stat without opening it).
-pub fn is_node(text: &str) -> bool {
-    text == NODE && present()
+/// The device numbers of the node `text` (stat without opening it).
+pub fn node_rdev(text: &str) -> Option<u64> {
+    if text == NODE && present() {
+        Some(RDEV)
+    } else if text == super::i915::NODE && super::i915::device().is_some() {
+        Some(super::i915::RDEV)
+    } else if text == super::amdgpu::NODE && super::amdgpu::device().is_some() {
+        Some(super::amdgpu::RDEV)
+    } else {
+        None
+    }
 }
 
 // ----------------------------------------------------------------------------
@@ -328,7 +393,8 @@ unsafe extern "C" fn unmapped(cookie: *mut c_void, _: u32) {
 // ----------------------------------------------------------------------------
 // Buffers and fences
 
-/// A buffer: a blob resource of the host's.
+/// A buffer: a blob resource of the host's, or (for a GPU that reads the
+/// computer's memory, such as Intel's) pages of memory of its own.
 pub struct Bo {
     res: u32,
     size: u64,
@@ -337,9 +403,34 @@ pub struct Bo {
     /// Where the host shows it once mapped: its offset in the shared
     /// region and the paging flags for its caching.
     map: Mutex<Option<(u64, u64)>>,
+    /// The frames of a buffer in the computer's memory (empty for a
+    /// host's).
+    pages: Vec<u64>,
+    /// Its place in an AMD GPU's video memory.
+    video: Option<super::amdgpu::Video>,
+    /// What amdgpu.rs keeps of it.
+    pub extra: Mutex<super::amdgpu::Extra>,
 }
 
 impl Bo {
+    /// A buffer in an AMD GPU's video memory.
+    pub fn video(id: u32, size: u64, video: super::amdgpu::Video) -> Bo {
+        Bo { res: id, size, blob_mem: 0, flags: 0, map: Mutex::new(None), pages: Vec::new(), video: Some(video), extra: Mutex::default() }
+    }
+
+    pub fn is_video(&self) -> bool {
+        self.video.is_some()
+    }
+
+    pub fn video_memory(&self) -> Option<&super::amdgpu::Video> {
+        self.video.as_ref()
+    }
+
+    /// Whether a program may map it.
+    pub fn is_mappable(&self) -> bool {
+        self.is_system() || self.video.as_ref().map_or_else(|| self.map.lock().is_some(), |v| v.phys(0).is_some())
+    }
+
     /// Has the host show the buffer in the shared region (once).
     fn mapped(&self, g: &Gpu) -> Result<(u64, u64), i64> {
         let mut m = self.map.lock();
@@ -366,10 +457,56 @@ impl Bo {
         Ok((at, cache))
     }
 
+    /// A buffer of `size` bytes of zeroed memory, numbered `id` (the
+    /// number its mappings are found by); None without the memory.
+    pub fn system(id: u32, size: u64) -> Option<Bo> {
+        let n = size.div_ceil(4096) as usize;
+        let mut pages = Vec::new();
+        pages.try_reserve_exact(n).ok()?;
+        for _ in 0..n {
+            match crate::mem::frame::alloc() {
+                Some(p) => pages.push(p),
+                None => {
+                    pages.into_iter().for_each(crate::mem::frame::free);
+                    return None;
+                }
+            }
+        }
+        Some(Bo { res: id, size: n as u64 * 4096, blob_mem: 0, flags: 0, map: Mutex::new(None), pages, video: None, extra: Mutex::default() })
+    }
+
+    /// A buffer of pages a program already has (i915's USERPTR): each
+    /// frame is kept until the buffer goes, whatever the program does
+    /// with its mapping meanwhile.
+    pub fn user(id: u32, pages: Vec<u64>) -> Bo {
+        pages.iter().for_each(|&p| crate::mem::frame::share(p));
+        Bo { res: id, size: pages.len() as u64 * 4096, blob_mem: 0, flags: 0, map: Mutex::new(None), pages, video: None, extra: Mutex::default() }
+    }
+
+    /// The physical pages of a buffer of the computer's memory.
+    pub fn frames(&self) -> &[u64] {
+        &self.pages
+    }
+
+    pub fn is_system(&self) -> bool {
+        !self.pages.is_empty()
+    }
+
+    /// Its number (the resource's, or the one given to [`Bo::system`]).
+    pub fn id(&self) -> u32 {
+        self.res
+    }
+
     /// The page at `off` for a mapping: its physical address and caching.
     pub fn page(&self, off: u64) -> Option<(u64, u64)> {
         if off >= self.size {
             return None;
+        }
+        if self.is_system() {
+            return Some((self.pages[(off / 4096) as usize], 0));
+        }
+        if let Some(v) = &self.video {
+            return v.phys(off).map(|p| (p, crate::mem::paging::WRITE_COMBINE));
         }
         let g = gpu::get()?;
         let (at, cache) = (*self.map.lock())?;
@@ -383,6 +520,13 @@ impl Bo {
 
 impl Drop for Bo {
     fn drop(&mut self) {
+        if self.is_system() {
+            core::mem::take(&mut self.pages).into_iter().for_each(crate::mem::frame::free);
+            return;
+        }
+        if let Some(v) = &self.video {
+            return v.free(self.size);
+        }
         let Some(g) = gpu::get() else { return };
         if let Some((at, _)) = *self.map.lock() {
             let mut c = Cmd::new(RESOURCE_UNMAP_BLOB, 0, 0, 0, 0);
@@ -406,6 +550,22 @@ pub struct Fence {
 }
 
 impl Fence {
+    /// A fence not yet signaled.
+    pub fn new() -> Arc<Fence> {
+        Arc::new(Fence { signaled: AtomicBool::new(false), wq: Arc::new(WaitQueue::new()) })
+    }
+
+    /// A fence already signaled.
+    pub fn done() -> Arc<Fence> {
+        Arc::new(Fence { signaled: AtomicBool::new(true), wq: Arc::new(WaitQueue::new()) })
+    }
+
+    /// Marks the work done and wakes those waiting.
+    pub fn signal(&self) {
+        self.signaled.store(true, Ordering::Release);
+        self.wq.notify_all();
+    }
+
     pub fn ready(&self) -> bool {
         self.signaled.load(Ordering::Acquire)
     }
@@ -431,6 +591,9 @@ struct State {
     ctx: u32,
     handles: BTreeMap<u32, Arc<Bo>>,
     next: u32,
+    /// The handles of buffers another file made: the host lets this file's
+    /// context use them only once they are attached to it.
+    foreign: BTreeSet<u32>,
 }
 
 impl State {
@@ -441,6 +604,22 @@ impl State {
         self.next += 1;
         self.handles.insert(self.next, bo);
         self.next
+    }
+
+    /// Tells the host that this file's context uses (or no longer uses)
+    /// the buffer of a foreign handle.
+    fn attach(&self, g: &Gpu, handle: u32, kind: u32) {
+        if let (Some(bo), true) = (self.handles.get(&handle), self.ctx != 0 && self.foreign.contains(&handle)) {
+            let mut c = Cmd::new(kind, 0, 0, self.ctx, 0);
+            c.u32(bo.res).u32(0);
+            send(g, &c, nothing, core::ptr::null_mut());
+        }
+    }
+
+    /// The file has its context: what was imported before it is attached.
+    fn set_context(&mut self, g: &Gpu, ctx: u32) {
+        self.ctx = ctx;
+        self.foreign.iter().for_each(|&h| self.attach(g, h, CTX_ATTACH_RESOURCE));
     }
 
     fn bo(&self, handle: u32) -> Result<Arc<Bo>, i64> {
@@ -488,7 +667,7 @@ impl Arg {
 fn put_string(ptr: u64, cap: u64, s: &str) -> Result<(), i64> {
     let n = (cap as usize).min(s.len());
     if ptr != 0 && n > 0 {
-        user_bytes(ptr, n as u64)?.copy_from_slice(&s.as_bytes()[..n]);
+        user_bytes_mut(ptr, n as u64)?.copy_from_slice(&s.as_bytes()[..n]);
     }
     Ok(())
 }
@@ -508,11 +687,11 @@ pub fn ioctl(f: &Drm, req: u64, arg: u64) -> i64 {
     }
     let r = match nr {
         0x00 => version(&mut a),
-        0x09 => f.st.lock().handles.remove(&a.u32(0)).map_or(-err::EINVAL, |_| 0),
+        0x09 => close(f, &g, a.u32(0)),
         0x0c => get_cap(&mut a),
         0x0d => -err::EINVAL,
         0x2d => prime_export(f, &mut a),
-        0x2e => prime_import(f, &mut a),
+        0x2e => prime_import(f, &g, &mut a),
         0x41 => map(f, &g, &mut a),
         0x42 => execbuffer(f, &g, &mut a),
         0x43 => getparam(&g, &a),
@@ -525,7 +704,7 @@ pub fn ioctl(f: &Drm, req: u64, arg: u64) -> i64 {
         _ => -err::EINVAL,
     };
     if r >= 0 && dir & 2 != 0 && size > 0 {
-        match user_bytes(arg, size as u64) {
+        match user_bytes_mut(arg, size as u64) {
             Ok(b) => b.copy_from_slice(&a.buf[..size]),
             Err(e) => return e,
         }
@@ -574,7 +753,7 @@ fn getparam(g: &Gpu, a: &Arg) -> i64 {
         9 => g.desc.blob_alignment.max(4096),
         _ => return -err::EINVAL,
     };
-    match user_bytes(a.u64(8), 4) {
+    match user_bytes_mut(a.u64(8), 4) {
         Ok(b) => {
             b.copy_from_slice(&v.to_le_bytes());
             0
@@ -590,7 +769,7 @@ fn get_caps(g: &Gpu, a: &Arg) -> i64 {
     if n == 0 {
         return 0;
     }
-    match user_bytes(addr, n as u64) {
+    match user_bytes_mut(addr, n as u64) {
         Ok(b) => {
             b.copy_from_slice(&data[..n]);
             0
@@ -653,7 +832,7 @@ fn context_init(f: &Drm, g: &Gpu, a: &Arg) -> i64 {
     }
     match make_context(g, capset, &name) {
         Ok(ctx) => {
-            st.ctx = ctx;
+            st.set_context(g, ctx);
             0
         }
         Err(e) => e,
@@ -664,7 +843,8 @@ fn context_init(f: &Drm, g: &Gpu, a: &Arg) -> i64 {
 fn context(f: &Drm, g: &Gpu) -> Result<u32, i64> {
     let mut st = f.st.lock();
     if st.ctx == 0 {
-        st.ctx = make_context(g, 0, b"")?;
+        let ctx = make_context(g, 0, b"")?;
+        st.set_context(g, ctx);
     }
     Ok(st.ctx)
 }
@@ -714,6 +894,22 @@ fn execbuffer(f: &Drm, g: &Gpu, a: &mut Arg) -> i64 {
     if ring.is_some_and(|r| r >= 64) {
         return -err::EINVAL;
     }
+    // A fence to wait for first: the host keeps order on a ring, so only
+    // one from elsewhere needs waiting here.
+    if flags & FENCE_FD_IN != 0 {
+        let Some(d) = fd::get(a.u32(36) as i32) else { return -err::EINVAL };
+        let Kind::Fence(fence) = &d.kind else { return -err::EINVAL };
+        let mut fence = Some(fence.clone());
+        drop(d);
+        while let Some(f) = &fence {
+            if f.wq.wait_for_timeout(50, || f.ready().then_some(())).is_some() {
+                break;
+            }
+            if let Some(e) = super::signal::interrupted_then(|| fence = None) {
+                return e;
+            }
+        }
+    }
     let data = if size > 0 {
         match user_bytes(cmd, size as u64) {
             Ok(b) => b.to_vec(),
@@ -722,16 +918,6 @@ fn execbuffer(f: &Drm, g: &Gpu, a: &mut Arg) -> i64 {
     } else {
         Vec::new()
     };
-    // A fence to wait for first: the host keeps order on a ring, so only
-    // one from elsewhere needs waiting here.
-    if flags & FENCE_FD_IN != 0 {
-        if let Some(d) = fd::get(a.u32(36) as i32) {
-            if let Kind::Fence(fence) = &d.kind {
-                let fence = fence.clone();
-                fence.wq.wait_for(|| fence.ready().then_some(()));
-            }
-        }
-    }
     let ctx = match context(f, g) {
         Ok(c) => c,
         Err(e) => return e,
@@ -778,7 +964,7 @@ fn create_blob(f: &Drm, g: &Gpu, a: &mut Arg) -> i64 {
     if !ok(g, &c) {
         return -err::EINVAL;
     }
-    let bo = Arc::new(Bo { res, size, blob_mem, flags: blob_flags, map: Mutex::new(None) });
+    let bo = Arc::new(Bo { res, size, blob_mem, flags: blob_flags, map: Mutex::new(None), pages: Vec::new(), video: None, extra: Mutex::default() });
     let handle = f.st.lock().add(bo);
     a.set32(8, handle);
     a.set32(12, res);
@@ -825,10 +1011,31 @@ fn prime_export(f: &Drm, a: &mut Arg) -> i64 {
     0
 }
 
-fn prime_import(f: &Drm, a: &mut Arg) -> i64 {
+/// GEM_CLOSE: a handle goes, and the buffer with its last user.
+fn close(f: &Drm, g: &Gpu, handle: u32) -> i64 {
+    let mut st = f.st.lock();
+    st.attach(g, handle, CTX_DETACH_RESOURCE);
+    st.foreign.remove(&handle);
+    let bo = st.handles.remove(&handle);
+    drop(st);
+    bo.map_or(-err::EINVAL, |_| 0)
+}
+
+fn prime_import(f: &Drm, g: &Gpu, a: &mut Arg) -> i64 {
     let Some(d) = fd::get(a.u32(8) as i32) else { return -err::EBADF };
     let Kind::DmaBuf(bo) = &d.kind else { return -err::EINVAL };
-    let handle = f.st.lock().add(bo.clone());
+    // Memory of the system's or of another device's driver is no resource
+    // of this host.
+    if bo.is_system() || bo.is_video() {
+        return -err::EINVAL;
+    }
+    let mut st = f.st.lock();
+    let known = st.next;
+    let handle = st.add(bo.clone());
+    if handle > known {
+        st.foreign.insert(handle);
+        st.attach(g, handle, CTX_ATTACH_RESOURCE);
+    }
     a.set32(0, handle);
     0
 }
@@ -845,14 +1052,57 @@ pub fn mmap_target(f: &Drm, off: u64, len: u64) -> Result<(Arc<Bo>, u64), i64> {
 
 /// A mapping of a dma-buf descriptor at `off`.
 pub fn mmap_dmabuf(bo: &Arc<Bo>, off: u64, len: u64) -> Result<u64, i64> {
+    if bo.is_system() || bo.is_video() {
+        check_range(bo, off, len)?;
+        return Ok(off);
+    }
     let g = gpu::get().ok_or(-err::ENODEV)?;
     bo.mapped(&g)?;
     check_range(bo, off, len)?;
     Ok(off)
 }
 
+/// A dma-buf's own ioctls: its fences as sync_files (EXPORT_SYNC_FILE,
+/// IMPORT_SYNC_FILE). The work on a buffer is waited for where it is
+/// used, so the fence handed out is one already done.
+pub fn dmabuf_ioctl(req: u64, arg: u64) -> i64 {
+    let (kind, nr) = ((req >> 8) & 0xff, req & 0xff);
+    if kind != b'b' as u64 {
+        return -err::ENOTTY;
+    }
+    match nr {
+        // SYNC (begin and end of the processor's access): coherent.
+        0 => 0,
+        2 => {
+            let b = match user_bytes_mut(arg, 8) {
+                Ok(b) => b,
+                Err(e) => return e,
+            };
+            let n = fd::install(Desc::new(Kind::Fence(Fence::done()), 0), true);
+            if n < 0 {
+                return n;
+            }
+            b[4..8].copy_from_slice(&(n as i32).to_le_bytes());
+            0
+        }
+        3 => {
+            let b = match user_bytes(arg, 8) {
+                Ok(b) => b,
+                Err(e) => return e,
+            };
+            let n = i32::from_le_bytes(b[4..8].try_into().unwrap_or([0; 4]));
+            match fd::get(n).map(|d| matches!(d.kind, Kind::Fence(_))) {
+                Some(true) => 0,
+                Some(false) => -err::EINVAL,
+                None => -err::EBADF,
+            }
+        }
+        _ => -err::ENOTTY,
+    }
+}
+
 fn check_range(bo: &Bo, off: u64, len: u64) -> Result<(), i64> {
-    if bo.map.lock().is_none() || off.checked_add(len).is_none_or(|e| e > bo.size) {
+    if !bo.is_mappable() || off.checked_add(len).is_none_or(|e| e > bo.size) {
         return Err(-err::EINVAL);
     }
     Ok(())

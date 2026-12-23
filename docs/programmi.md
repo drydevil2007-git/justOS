@@ -93,6 +93,24 @@ Nella home del sistema la cartella `justScript` ha alcuni esempi
 `scripts/sync-justscript.sh` aggiorna il compilatore e la macchina virtuale
 (`system/libs/arcc-core`, `system/libs/arc-vm`) da una copia di justScript.
 
+### Compilare in altri linguaggi: `compila`
+
+Con il profilo JustOS Dev Kit arrivano i compilatori di Debian (gcc e g++,
+clang, Rust, Go, Java, Python, Node.js, Ruby, PHP, Lua, Fortran, NASM) e il
+comando `compila` (`rootfs/usr/bin/compila`, anche `compile`), che dal
+nome del file sceglie il linguaggio, compila in una cartella temporanea ed
+esegue:
+
+```
+compila hello.cpp argomenti     compila ed esegue
+compila -o hello hello.c        solo compila, il programma va in "hello"
+compila --list                  i linguaggi (25) e quali ci sono
+```
+
+Un linguaggio che manca è indicato con il pacchetto da installare
+(`deb get <pacchetto>`): Pascal, Haskell, C#, D, Zig, Nim, R, Scheme,
+Common Lisp, OCaml e TypeScript non sono nel profilo, perché pesano.
+
 ## Scriverne uno
 
 Ogni cartella in `system/apps/` è un programma. Il `Makefile` la compila e
@@ -328,9 +346,9 @@ I programmi Linux e Windows non sono (ancora) nella sandbox per i file, ma
 fotocamera e microfono valgono anche per loro: hanno l'identità
 `linux.<programma>` o `windows.<programma>`, con il nome e l'icona del loro
 file `.desktop` (Firefox è «Firefox»), e `sandbox::device_allowed(pid,
-permesso)` chiede per loro. Oggi però justOS non dà ancora a Linux né un
-microfono (PulseAudio non registra) né una fotocamera (non c'è V4L): `perms
-who <pid|programma>` mostra con che nome chiederebbe.
+permesso)` chiede per loro: il server PulseAudio prima di registrare dal
+microfono, `/dev/video0` (V4L2) quando un programma apre la webcam. `perms
+who <pid|programma>` mostra con che nome chiede.
 
 ## Programmi con una finestra
 

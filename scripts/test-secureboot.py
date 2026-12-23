@@ -34,7 +34,7 @@ OVMF = os.environ.get("OVMF_DIR", "/usr/share/OVMF")
 SNAKEOIL = os.environ.get("SNAKEOIL_DIR", "/usr/share/ovmf")
 BUILD = os.path.join(ROOT, "build")
 # The size of the live CD, as in the Makefile (the firmware of the drivers is in it).
-LIVE_SIZE = os.environ.get("LIVE_SIZE", "96M")
+LIVE_SIZE = os.environ.get("LIVE_SIZE", "192M")
 os.makedirs(WORK, exist_ok=True)
 
 DOWN, ENTER = b"\x1b[B", b"\r"

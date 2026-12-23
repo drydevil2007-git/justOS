@@ -1,9 +1,9 @@
-# Intel Wi-Fi 6 and 6E cards: AX200, AX201, AX210, AX211 (firmware from
+# Intel Wi-Fi 5, 6, 6E and 7 cards: 7260, 3160, 7265, 3165, 3168, 8260, 8265, 9260, 9560, AX200, AX201, AX210, AX211, BE200 (firmware from
 # system/firmware/iwlwifi). Not yet tried on a card. See README.md.
 name        = iwlwifi
 version     = 0.1.0
 class       = network
-description = Intel Wi-Fi 6/6E card (AX200, AX201, AX210, AX211)
+description = Intel Wi-Fi 5/6/6E/7 card (7260, 3160, 7265, 3168, 8260, 8265, 9260, 9560, AX200, AX201, AX210, AX211, BE200)
 author      = justOS
 match       = pci 8086:2723
 match       = pci 8086:02f0
@@ -20,3 +20,25 @@ match       = pci 8086:51f0
 match       = pci 8086:51f1
 match       = pci 8086:54f0
 match       = pci 8086:7f70
+match       = pci 8086:272b
+match       = pci 8086:2526
+match       = pci 8086:271b
+match       = pci 8086:271c
+match       = pci 8086:30dc
+match       = pci 8086:31dc
+match       = pci 8086:9df0
+match       = pci 8086:a370
+match       = pci 8086:08b1
+match       = pci 8086:08b2
+match       = pci 8086:08b3
+match       = pci 8086:08b4
+match       = pci 8086:095a
+match       = pci 8086:095b
+match       = pci 8086:3165
+match       = pci 8086:3166
+match       = pci 8086:24fb
+match       = pci 8086:24f3
+match       = pci 8086:24f4
+match       = pci 8086:24f5
+match       = pci 8086:24f6
+match       = pci 8086:24fd

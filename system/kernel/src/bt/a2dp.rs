@@ -469,6 +469,7 @@ struct Out;
 
 impl KernelOutput for Out {
     fn write(&self, samples: &[i16], frames: usize) {
+        super::hfp::played(samples, frames, PCM.lock().rate);
         let mut p = PCM.lock();
         p.samples.extend(samples.iter().take(frames * 2).copied());
         // At most two seconds: the sender is stuck, the rest goes.

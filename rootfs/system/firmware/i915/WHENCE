@@ -1,0 +1,10 @@
+Firmware of the GuC, the microcontroller through which the render engine of
+Intel Meteor Lake and Arrow Lake graphics takes its work, loaded by the
+intelgpu driver.
+
+Source: linux-firmware, https://gitlab.com/kernel-firmware/linux-firmware
+Branch: main, fetched 2026-12-22. Files not modified. Version 70.83.0.
+Licence: LICENSE.i915 (redistributable).
+
+File: i915/mtl_guc_70.bin
+  sha256 87bbc6be7d19699635607e09161e9dddcfb1b33748be56d96e9764f3f28e1ba0

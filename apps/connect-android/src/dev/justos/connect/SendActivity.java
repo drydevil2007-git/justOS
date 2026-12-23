@@ -24,7 +24,10 @@ public final class SendActivity extends Activity {
         Intent in = getIntent();
         String action = in.getAction();
         if (Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action)) {
-            deliver(sharedUris(in));
+            List<Uri> uris = sharedUris(in);
+            CharSequence text = in.getCharSequenceExtra(Intent.EXTRA_TEXT);
+            if (uris.isEmpty() && text != null && text.toString().trim().length() > 0) deliverText(text.toString().trim());
+            else deliver(uris);
             finish();
         } else if (state == null) {
             Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -78,6 +81,27 @@ public final class SendActivity extends Activity {
             }
         }
         return uris;
+    }
+
+    /** A link opens on the computer; any text lands in its clipboard. */
+    private void deliverText(String text) {
+        if (!ConnectService.isConnected()) {
+            Toast.makeText(this, R.string.toast_not_connected, Toast.LENGTH_LONG).show();
+            startActivity(new Intent(this, MainActivity.class));
+            return;
+        }
+        String url = linkIn(text);
+        ConnectService.send(Protocol.CLIP, Protocol.utf8(url != null ? url : text));
+        if (url != null) ConnectService.send(Protocol.OPEN, Protocol.utf8(url));
+        Toast.makeText(this, url != null ? R.string.toast_link_sent : R.string.toast_clipboard_sent, Toast.LENGTH_SHORT).show();
+    }
+
+    /** The web address a shared text is or ends with ("Title https://..."), if any. */
+    static String linkIn(String text) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("https?://\\S+").matcher(text);
+        String last = null;
+        while (m.find()) last = m.group();
+        return last;
     }
 
     private void deliver(List<Uri> uris) {

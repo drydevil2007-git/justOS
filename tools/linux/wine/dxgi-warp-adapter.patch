@@ -1,0 +1,35 @@
+dxgi: IDXGIFactory4::EnumWarpAdapter gives an adapter.
+
+Paint.NET asks for the software renderer to choose the one it draws with and
+stopped at E_NOTIMPL. The first adapter is given: without a GPU it is the
+software renderer.
+
+--- a/dlls/dxgi/factory.c
++++ b/dlls/dxgi/factory.c
+@@ -439,9 +439,24 @@
+ static HRESULT STDMETHODCALLTYPE dxgi_factory_EnumWarpAdapter(IWineDXGIFactory *iface,
+         REFIID iid, void **adapter)
+ {
+-    FIXME("iface %p, iid %s, adapter %p stub!\n", iface, debugstr_guid(iid), adapter);
++    IDXGIAdapter1 *first;
++    HRESULT hr;
+ 
+-    return E_NOTIMPL;
++    TRACE("iface %p, iid %s, adapter %p.\n", iface, debugstr_guid(iid), adapter);
++
++    if (!adapter)
++        return DXGI_ERROR_INVALID_CALL;
++
++    /* The renderer in software is the one OpenGL falls back to: without a GPU
++     * it is the first adapter, with one there is no reason to avoid the GPU. */
++    if (FAILED(hr = dxgi_factory_EnumAdapters1(iface, 0, &first)))
++    {
++        *adapter = NULL;
++        return hr;
++    }
++    hr = IDXGIAdapter1_QueryInterface(first, iid, adapter);
++    IDXGIAdapter1_Release(first);
++    return hr;
+ }
+ 
+ static HRESULT STDMETHODCALLTYPE dxgi_factory_CheckFeatureSupport(IWineDXGIFactory *iface,

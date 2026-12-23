@@ -1,0 +1,31 @@
+Firmware for Broadcom and Cypress/Infineon Wi-Fi cards on PCI Express,
+loaded by the brcmfmac driver (system/drivers/brcmfmac).
+
+Source: linux-firmware, https://gitlab.com/kernel-firmware/linux-firmware
+Branch: main, fetched 2026-12-21. Files not modified; those of the BCM4356
+and BCM43570 are cypress/cyfmac*, under the name the driver looks for.
+Licences: LICENCE.broadcom_bcm43xx; LICENCE.cypress for the BCM4356 and
+BCM43570.
+
+File: brcm/brcmfmac4350-pcie.bin
+  sha256 5691d1e0ceb70baf18efb7a0ec6cb84feb9edd2d0700c525b42930c4e7e4b845
+File: brcm/brcmfmac4350c2-pcie.bin
+  sha256 423c2373faf403ce39c822312f8f4810e63f5b67ea62bfd60552af119591b115
+File: brcm/brcmfmac4356-pcie.bin
+  sha256 ce4ed5a7389634c37c1920b0d70e12c4be17e43cc6f191800240c3aa02e20ca2
+File: brcm/brcmfmac4356-pcie.clm_blob
+  sha256 8107aa3926c7a4ec35d8a0c508d5b563fa8b0b4a146aa912d6f3b2b4c06c1e4f
+File: brcm/brcmfmac43570-pcie.bin
+  sha256 5aeb8c18d6eca4ad1df580fdd97bb7a0ce0a286c109cab81532aca768ef9a560
+File: brcm/brcmfmac43570-pcie.clm_blob
+  sha256 3b170fa97e3f03f9527904abab70af3551874e2a0b4e5bb399285dc0c77732c8
+File: brcm/brcmfmac4358-pcie.bin
+  sha256 f04d8fdc0a0a301ccbbf543a2b470108c64ee341360f3450ed4fa9bbee04337c
+File: brcm/brcmfmac43602-pcie.bin
+  sha256 bf4cfc23ee952a3d82ef33a0f5f87853201c98f1bed034876a910f354f37862d
+File: brcm/brcmfmac4366b-pcie.bin
+  sha256 ab4d5012393aed59dc76e27d6e11d1c8f821ab24c3005436dee8d799b6298224
+File: brcm/brcmfmac4366c-pcie.bin
+  sha256 a250275c81c626de4379591d367624b7d9da99a665a946738e657217a9d9e53e
+File: brcm/brcmfmac4371-pcie.bin
+  sha256 ffb7180db84dfa77171ab920412f68bfc801b4c5d0f89252b9effdedafb3ff7c

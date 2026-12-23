@@ -10,7 +10,7 @@
 //!
 //! The `uvc` driver does the transfers.
 
-use crate::usb::{descriptors, Descriptor, EP_ISOCH, SPEED_HIGH};
+use crate::usb::{descriptors, Descriptor, EP_BULK, EP_ISOCH, SPEED_HIGH};
 use alloc::vec::Vec;
 
 /// Class-specific interface descriptor.
@@ -80,6 +80,9 @@ pub struct Stream {
     pub uvc: u16,
     pub formats: Vec<Format>,
     pub alternates: Vec<Alternate>,
+    /// The bulk IN endpoint of alternate setting 0, for cameras that
+    /// stream over bulk instead of isochronous transfers.
+    pub bulk: Option<u8>,
 }
 
 /// Reads streaming interface `iface` of a configuration. `speed` is the
@@ -137,7 +140,14 @@ pub fn parse(config: &[u8], iface: u8, speed: u8) -> Stream {
             }
             Descriptor::Endpoint(e) => {
                 let Some((num, alt, _, _)) = cur else { continue };
-                if num != iface || alt == 0 || !e.is_in() || e.kind() != EP_ISOCH {
+                if num != iface || !e.is_in() {
+                    continue;
+                }
+                if alt == 0 && e.kind() == EP_BULK {
+                    s.bulk.get_or_insert(e.address);
+                    continue;
+                }
+                if alt == 0 || e.kind() != EP_ISOCH {
                     continue;
                 }
                 let mult = if speed == SPEED_HIGH { ((e.max_packet >> 11) & 3) as u32 } else { 0 };
@@ -340,6 +350,23 @@ mod tests {
         assert_eq!(pick_alternate(&s.alternates, 2000).unwrap().alt, 2);
         assert_eq!(pick_alternate(&s.alternates, 800).unwrap().alt, 1);
         assert_eq!(pick_alternate(&s.alternates, 9000).unwrap().alt, 2);
+        assert_eq!(s.bulk, None);
+    }
+
+    #[test]
+    fn reads_a_bulk_webcam() {
+        // The same camera streaming over bulk: one endpoint on alternate 0.
+        let mut c = config();
+        let alts = c.len() - 2 * (9 + 7);
+        c.truncate(alts);
+        c[9 + 9 + 13 + 4] = 1; // alternate 0 has an endpoint
+        c.extend_from_slice(&[7, 5, 0x82, 2, 0x00, 0x02, 0]);
+        let n = c.len() as u16;
+        c[2..4].copy_from_slice(&n.to_le_bytes());
+        let s = parse(&c, 1, SPEED_HIGH);
+        assert!(s.alternates.is_empty());
+        assert_eq!(s.bulk, Some(0x82));
+        assert_eq!(s.formats.len(), 2);
     }
 
     #[test]

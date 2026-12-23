@@ -203,7 +203,7 @@ pub const WIN_EV_RELEASE: u64 = 2;
 pub const WIN_EV_MOVE: u64 = 3;
 /// key code (as READ_KEY)
 pub const WIN_EV_KEY: u64 = 4;
-/// lines (signed; positive: down)
+/// lines (signed; positive: down), columns (signed; positive: right)
 pub const WIN_EV_SCROLL: u64 = 5;
 /// The user closed the window: the program should end.
 pub const WIN_EV_CLOSE: u64 = 6;

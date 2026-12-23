@@ -22,7 +22,7 @@ use core::mem::take;
 
 use super::fd::Desc;
 use super::shm::Shm;
-use super::{err, user_bytes};
+use super::{err, user_bytes, user_bytes_mut};
 use crate::sync::IrqLock;
 use crate::task::{self, WaitQueue};
 
@@ -446,7 +446,7 @@ pub fn ioctl(open: &Open, req: u64, arg: u64, nonblock: bool) -> i64 {
             with(|s| s.thread_exit(id, tid));
             0
         }
-        VERSION => match user_bytes(arg, 4) {
+        VERSION => match user_bytes_mut(arg, 4) {
             Ok(b) => {
                 put32(b, 0, PROTOCOL_VERSION);
                 0
@@ -454,7 +454,7 @@ pub fn ioctl(open: &Open, req: u64, arg: u64, nonblock: bool) -> i64 {
             Err(e) => e,
         },
         SET_IDLE_TIMEOUT | SET_IDLE_PRIORITY | ENABLE_ONEWAY_SPAM_DETECTION => 0,
-        GET_NODE_DEBUG_INFO => match user_bytes(arg, 24) {
+        GET_NODE_DEBUG_INFO => match user_bytes_mut(arg, 24) {
             Ok(b) => {
                 let after = rd64(b, 0).unwrap_or(0);
                 let next = with(|s| s.node_after(id, after));
@@ -469,7 +469,7 @@ pub fn ioctl(open: &Open, req: u64, arg: u64, nonblock: bool) -> i64 {
             }
             Err(e) => e,
         },
-        GET_NODE_INFO_FOR_REF => match user_bytes(arg, 24) {
+        GET_NODE_INFO_FOR_REF => match user_bytes_mut(arg, 24) {
             Ok(b) => {
                 let handle = rd32(b, 0).unwrap_or(0);
                 match with(|s| s.node_info(id, handle)) {
@@ -485,7 +485,7 @@ pub fn ioctl(open: &Open, req: u64, arg: u64, nonblock: bool) -> i64 {
             }
             Err(e) => e,
         },
-        GET_EXTENDED_ERROR => match user_bytes(arg, 12) {
+        GET_EXTENDED_ERROR => match user_bytes_mut(arg, 12) {
             Ok(b) => {
                 b.fill(0);
                 0
@@ -533,7 +533,7 @@ fn write_read(open: &Open, tid: u32, arg: u64, nonblock: bool) -> i64 {
             Err(e) => ret = e,
         }
     }
-    match user_bytes(arg, 48) {
+    match user_bytes_mut(arg, 48) {
         Ok(b) => {
             for (i, v) in bwr.iter().enumerate() {
                 put64(b, i * 8, *v);
@@ -692,7 +692,7 @@ fn read(open: &Open, tid: u32, ptr: u64, room: usize, first: bool, nonblock: boo
     let id = open.id;
     loop {
         if let Some(out) = with(|s| s.read_once(id, tid, room, first)) {
-            let dst = user_bytes(ptr, out.len() as u64)?;
+            let dst = user_bytes_mut(ptr, out.len() as u64)?;
             dst.copy_from_slice(&out);
             return Ok(out.len());
         }

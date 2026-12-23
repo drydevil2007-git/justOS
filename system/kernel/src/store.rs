@@ -520,7 +520,6 @@ pub fn asset_platform(name: &str) -> Option<Platform> {
         ".sbom",
         ".txt",
         ".json",
-        ".tar.xz",
         ".tar.bz2",
         ".7z",
         ".appimage",
@@ -542,6 +541,16 @@ pub fn asset_platform(name: &str) -> Option<Platform> {
         return Some(Platform::Linux);
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_linux_x86_64_tar_xz_assets() {
+        assert_eq!(asset_platform("tool-x86_64-linux.tar.xz"), Some(Platform::Linux));
+    }
 }
 
 /// The latest release of `repo`: its tag and the files justOS could use,
@@ -1374,26 +1383,19 @@ fn color_for(name: &str) -> u32 {
 /// Whether a file is a package `install_file` understands (by its name).
 pub fn is_package(name: &str) -> bool {
     let l = name.to_ascii_lowercase();
-    [".deb", ".pkg", ".mpkg", ".zip", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar", ".gz"].iter().any(|e| l.ends_with(e))
+    [".deb", ".zip", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar", ".gz"].iter().any(|e| l.ends_with(e))
 }
 
 /// Installs a package file from this computer (double-clicked in Files):
 ///
-/// - a Debian `.deb` or a `.tar.gz`/`.tgz`/`.tar.xz`/`.tar`/`.zip`/`.gz` with a static
-///   x86-64 Linux program or a 64-bit Windows program in it: installed into
-///   `sys:/apps` like a store program;
-/// - a macOS installer `.pkg`: its payload is unpacked into
-///   `sys:/home/Applicazioni macOS/<name>`. macOS programs themselves (Mach-O)
-///   cannot run on justOS; Linux or Windows programs inside are installed.
+/// a Debian `.deb` or a `.tar.gz`/`.tgz`/`.tar.xz`/`.tar`/`.zip`/`.gz` with a static
+/// x86-64 Linux program or a 64-bit Windows program in it, installed into
+/// `sys:/apps` like a store program.
 ///
 /// Returns what to tell the user.
 pub fn install_file(file: &str) -> Result<String, String> {
     let data = fs::read_file(&path(file).map_err(|e| e.to_string())?).map_err(|e| format!("{file}: {e}"))?;
     let name = file.rsplit('/').next().unwrap_or(file);
-    let lower = name.to_ascii_lowercase();
-    if lower.ends_with(".pkg") || lower.ends_with(".mpkg") {
-        return install_mac(&data, name);
-    }
     let entries = entries(&data, name)?;
     let platform = if entries.iter().any(|(_, d)| d.starts_with(b"\x7fELF")) {
         Platform::Linux
@@ -1410,7 +1412,7 @@ pub fn install_file(file: &str) -> Result<String, String> {
 /// "ripgrep_14.1.0-1_amd64.deb" → "ripgrep"; "tool-1.2-x86_64.tar.gz" → "tool-1.2-x86_64".
 fn package_stem(name: &str) -> String {
     let mut s = name;
-    for ext in [".deb", ".pkg", ".mpkg", ".zip", ".tgz", ".txz", ".gz", ".xz", ".tar"] {
+    for ext in [".deb", ".zip", ".tgz", ".txz", ".gz", ".xz", ".tar"] {
         if s.to_ascii_lowercase().ends_with(ext) {
             s = &s[..s.len() - ext.len()];
         }
@@ -1438,52 +1440,6 @@ fn install_program(program_name: &str, program: &[u8], id: &str, platform: Platf
     };
     save(&app, "", source, program)?;
     Ok(format!("{command} ({}) è installato: scrivi \"{command}\" nel terminale", platform.name()))
-}
-
-fn install_mac(data: &[u8], name: &str) -> Result<String, String> {
-    let xar = justzip::unxar(data).ok_or("il pacchetto macOS è danneggiato")?;
-    let stem = package_stem(name);
-    let dest = format!("sys:/home/Applicazioni macOS/{stem}");
-    let mut files = 0;
-    let mut native = None;
-    for payload in xar.iter().filter(|e| e.name == "Payload" || e.name.ends_with("/Payload")) {
-        let cpio = if payload.data.starts_with(b"\x1f\x8b") {
-            justzip::gunzip(&payload.data).ok_or("il pacchetto macOS è danneggiato")?
-        } else if payload.data.starts_with(b"pbzx") {
-            justzip::unpbzx(&payload.data).ok_or("il pacchetto macOS è danneggiato (o usa una compressione che justOS non legge)")?
-        } else {
-            payload.data.clone()
-        };
-        for e in justzip::uncpio(&cpio).ok_or("il contenuto del pacchetto macOS è danneggiato")? {
-            if e.link.is_some() {
-                continue;
-            }
-            let target = format!("{dest}/{}", e.name);
-            if e.dir {
-                make_dirs(&target);
-                continue;
-            }
-            if let Some((parent, _)) = target.rsplit_once('/') {
-                make_dirs(parent);
-            }
-            let p = path(&target).map_err(|e| e.to_string())?;
-            fs::write_file(&p, &e.data).map_err(|err| format!("{target}: {err}"))?;
-            files += 1;
-            if native.is_none() && (e.data.starts_with(b"\x7fELF") || e.data.starts_with(b"MZ")) {
-                native = Some((e.name.clone(), e.data));
-            }
-        }
-    }
-    if files == 0 {
-        return Err("il pacchetto macOS non contiene file".to_string());
-    }
-    if let Some((n, d)) = native {
-        let platform = if d.starts_with(b"MZ") { Platform::Windows } else { Platform::Linux };
-        if let Ok((n, d)) = pick(&[(n, d)], "", "", platform) {
-            return install_program(&n, &d, &stem, platform, name);
-        }
-    }
-    Ok(format!("{files} file estratti in {dest}. I programmi macOS non possono girare su justOS"))
 }
 
 /// Makes a directory and those above it (those that exist are kept).

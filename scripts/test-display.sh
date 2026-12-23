@@ -8,20 +8,26 @@
 # (800x600 at most in 32-bit colour), ati (no driver of its own: the generic
 # driver keeps the 1024x768 the loader set up).
 # virtio2 is a virtio GPU with two monitors: they show the same until
-# "display mirror off" puts them side by side; each must then have the new
-# size and a picture of its own half. QEMU without a window enables only
+# "display mirror off" puts them side by side; the primary must then have
+# the new size, the second its own (the 1024x768 it asks for), and each a
+# picture of its own part. virtio2-size then sets the second to the
+# primary's size with "display size 1". QEMU without a window enables only
 # its first output, so the second gets a VNC server and a small client that
 # tells QEMU its size, as a window would.
 # std-sleep, vmware-sleep, virtio-sleep and cirrus-sleep put the computer to
 # sleep instead (QEMU's firmware leaves the card in text mode on waking) and
 # check the picture comes back in the mode it had.
+# intel-skl and intel-rkl run our own model of Intel's display engine
+# (scripts/build-qemu.sh; skipped without it): the driver finds an HDMI and a
+# DisplayPort monitor the firmware left dark, lights both, puts them side by
+# side, and follows the second as it is unplugged and plugged in again.
 set -u
 IMAGE=${1:?usage: test-display.sh <image> [case...]}
 shift
 HERE=$(dirname "$0")
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-CASES=${*:-std bochs qxl vmware virtio virtio2 cirrus ati std-sleep vmware-sleep virtio-sleep cirrus-sleep}
+CASES=${*:-std bochs qxl vmware virtio virtio2 virtio2-size cirrus ati std-sleep vmware-sleep virtio-sleep cirrus-sleep intel-skl intel-rkl}
 DEFAULT_MODE=${MODE:-1280x720}
 
 commands() {
@@ -34,6 +40,7 @@ display
 display mirror off
 @sleep 5
 display
+$SIZE_CMDS
 @sleep 2
 shutdown
 EOT
@@ -148,12 +155,106 @@ colours = len({px[i:i + 3] for i in range(0, len(px), 3 * 97)})
 print(w, h, colours)
 EOT
 
+# Steps on the GPU's two monitors: "SECONDS shot HEAD FILE" and
+# "SECONDS dp on|off".
+cat > "$WORK/steps.py" <<'EOT'
+import json, socket, sys, time
+start = time.time()
+while True:
+    try:
+        s = socket.socket(socket.AF_UNIX)
+        s.connect(sys.argv[1])
+        break
+    except OSError:
+        if time.time() - start > 20:
+            sys.exit("no QMP server")
+        time.sleep(0.1)
+f = s.makefile("rw")
+f.readline()
+def cmd(name, **args):
+    f.write(json.dumps({"execute": name, "arguments": args}) + "\n")
+    f.flush()
+    while True:
+        r = json.loads(f.readline())
+        if "event" not in r:
+            if "error" in r:
+                print(r["error"]["desc"])
+            return
+cmd("qmp_capabilities")
+for step in sys.argv[2:]:
+    at, what, *args = step.split()
+    time.sleep(max(0, float(at) - (time.time() - start)))
+    if what == "shot":
+        cmd("screendump", filename=args[1], device="gpu", head=int(args[0]))
+    else:
+        cmd("qom-set", path="/machine/peripheral/gpu", property=what, value=args[0] == "on")
+EOT
+
+# Our model of Intel's display engine: $1 is the case.
+intel() {
+    MODEL=$HERE/../build/qemu/build/qemu-system-x86_64
+    if [ ! -x "$MODEL" ]; then
+        printf '  skip  %s: no QEMU with the model (scripts/build-qemu.sh)\n' "$1"
+        return
+    fi
+    D="$WORK/$1"
+    mkdir "$D"
+    cat > "$WORK/cmds.txt" <<EOT
+@sleep 3
+display
+display mirror off
+@sleep 4
+display
+@sleep 7
+display
+@sleep 8
+display
+@sleep 3
+shutdown
+EOT
+    python3 "$WORK/steps.py" "$D/qmp" "7 shot 0 $D/mirror-0" "7 shot 1 $D/mirror-1" "14 shot 0 $D/side-0" "14 shot 1 $D/side-1" \
+        "15 dp off" "20.5 shot 0 $D/alone-0" "20.5 shot 1 $D/dark-1" "22 dp on" "28.5 shot 1 $D/again-1" &
+    STEPS=$!
+    QEMU=$MODEL QEMU_OPTS="-d guest_errors -net none" "$HERE/test.sh" "$IMAGE" "$WORK/cmds.txt" -vga none \
+        -device "inteldisp-${1#intel-},id=gpu,addr=2" -qmp "unix:$D/qmp,server,nowait" > "$WORK/out.txt" 2>&1
+    STATUS=$?
+    wait $STEPS
+    problems=
+    [ $STATUS -ne 0 ] && problems="$problems [kernel stopped]"
+    grep -q '^inteldisp: ' "$WORK/out.txt" && problems="$problems [the model reported errors]"
+    [ "$(grep -ac '^monitor 1: output 1 2560x1440 at' "$WORK/out.txt")" = 2 ] || problems="$problems [the second monitor was not there twice]"
+    for shot in mirror-0 side-0 alone-0 mirror-1 side-1 again-1 dark-1; do
+        set -- "$1" $(python3 "$WORK/look.py" "$D/$shot" 2>/dev/null) 0 0 0
+        want=1920x1080
+        [ "${shot#*-}" = 1 ] && want=2560x1440
+        [ "${2}x${3}" = $want ] || problems="$problems [$shot is ${2}x${3}, not $want]"
+        if [ $shot = dark-1 ]; then
+            [ "$4" = 1 ] || problems="$problems [a picture on an unplugged monitor]"
+        else
+            [ "$4" -gt 50 ] || problems="$problems [$shot blank: $4 colours]"
+        fi
+        [ -n "${SHOTS:-}" ] && cp "$D/$shot" "$SHOTS/$1-$shot.ppm" 2>/dev/null
+    done
+    if [ -z "$problems" ]; then
+        printf '  ok    %s\n' "$1"
+    else
+        printf '  FAIL  %s:%s\n' "$1" "$problems"
+        [ "${VERBOSE:-0}" = 1 ] && cat "$WORK/out.txt"
+        FAILED=1
+    fi
+}
+
 FAILED=0
 for c in $CASES; do
+    case $c in
+        intel-*) intel "$c"; continue ;;
+    esac
     MODE=$DEFAULT_MODE
     SLEEP=
     HEADS=
     DELAY=16
+    SIZE_CMDS=
+    SECOND=1024x768
     case $c in
         *-sleep)
             # The mode the system started in: the loader's, or the one the
@@ -168,8 +269,14 @@ for c in $CASES; do
         qxl) ARGS="-vga qxl" ;;
         vmware) ARGS="-vga vmware" ;;
         virtio) ARGS="-vga virtio" ;;
-        virtio2)
+        virtio2|virtio2-size)
             HEADS=2 DELAY=24
+            if [ $c = virtio2-size ]; then
+                SIZE_CMDS="display size 1 $MODE
+@sleep 5
+display"
+                DELAY=30 SECOND=$MODE
+            fi
             ARGS="-vga none -device virtio-gpu-pci,max_outputs=2,id=gpu -vnc unix:$WORK/vnc1.sock,id=vnc1,display=gpu,head=1" ;;
         cirrus) ARGS="-vga cirrus"; MODE=800x600 ;;
         ati) ARGS="-vga none -device ati-vga"; MODE=1024x768 ;;
@@ -181,7 +288,7 @@ for c in $CASES; do
     SHOT=$!
     HEAD=
     if [ -n "$HEADS" ]; then
-        python3 "$WORK/head.py" "$WORK/vnc1.sock" 1280 800 40 &
+        python3 "$WORK/head.py" "$WORK/vnc1.sock" 1024 768 45 &
         HEAD=$!
     fi
     "$HERE/test.sh" "$IMAGE" "$WORK/cmds.txt" $ARGS -qmp "unix:$WORK/qmp.sock,server,nowait" > "$WORK/out.txt" 2>&1
@@ -200,12 +307,14 @@ for c in $CASES; do
         SHOTS_OF="$WORK/shot.ppm $WORK/shot.ppm.1"
         grep -q "^monitors: 2 mirrored" "$WORK/out.txt" || problems="$problems [not mirrored at first]"
         grep -q "^monitor 0: output 0 $MODE at 0,0 (primary)" "$WORK/out.txt" || problems="$problems [no monitor 0 at the left]"
-        grep -q "^monitor 1: output 1 $MODE at ${MODE%x*},0" "$WORK/out.txt" || problems="$problems [no monitor 1 at the right]"
+        grep -q "^monitor 1: output 1 $SECOND at ${MODE%x*},0" "$WORK/out.txt" || problems="$problems [no monitor 1 of $SECOND at the right]"
     fi
     for shot in $SHOTS_OF; do
         if [ -f "$shot" ]; then
             set -- $(python3 "$WORK/look.py" "$shot")
-            [ "${1}x${2}" = "$MODE" ] || problems="$problems [${shot##*/} is ${1}x${2}]"
+            want=$MODE
+            [ "$shot" = "$WORK/shot.ppm.1" ] && want=$SECOND
+            [ "${1}x${2}" = "$want" ] || problems="$problems [${shot##*/} is ${1}x${2}, not $want]"
             [ "$3" -gt 50 ] || problems="$problems [${shot##*/} blank: $3 colours]"
         else
             problems="$problems [no ${shot##*/}]"

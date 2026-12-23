@@ -199,7 +199,7 @@ impl Recorder {
         let Some(rec) = self.rec.take() else { return };
         rec.close();
         let d = crate::time::from_epoch(crate::time::now());
-        let name = format!("Registrazione {}-{:02}-{:02} alle {:02}.{:02}.{:02}.wav", d.year, d.month, d.day, d.hour, d.min, d.sec);
+        let name = format!("{} {}-{:02}-{:02} {} {:02}.{:02}.{:02}.wav", justlang::tr("Registrazione"), d.year, d.month, d.day, justlang::at(), d.hour, d.min, d.sec);
         let saved = fs::abs(DIR).and_then(|p| {
             let parent = p.parent();
             if !fs::exists(&parent) {

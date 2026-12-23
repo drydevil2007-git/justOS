@@ -1,0 +1,21 @@
+Willkommen bei justOS!
+
+Für den Anfang:
+
+  - Das Dock unten öffnet die Apps: Dateien, Texteditor, Notizen,
+    Kalender, Fotos, Musik, Rechner, den Store und die Einstellungen.
+  - Just+Leertaste (oder das Symbol Programme) zeigt alle Apps, mit Suche.
+  - Im Store findest du Spiele und Apps, mit einem Klick installiert.
+  - Lautstärke und Netzwerk sind im Kontrollzentrum, unten rechts.
+  - Alt+Tab wechselt zwischen Fenstern, Just+Q schließt das vorderste.
+  - Just+K zeigt alle Tastenkürzel.
+
+Deine Sachen liegen im Home-Ordner: Dokumente, Bilder, Musik, Notizen...
+Im Ordner Musik sind schon drei Titel zum Anhören.
+
+Für Programmierer: das Terminal (bei den Programmen) hat die Shell von justOS.
+
+Der Ordner justScript enthält Beispielprogramme in justScript: Ein
+Doppelklick auf eine .as-Datei startet sie (die mit einer Ansicht öffnen
+ein Fenster in just UI); im Terminal starten sie mit ihrem Namen
+(hello.as) oder mit justscript (justscript counter, für ein Projekt).

@@ -26,7 +26,7 @@ use justvirtio::{Queue, Virtio, DESC_WRITE};
 
 justdrv::driver! {
     name: "virtioinput",
-    version: "1.0.0",
+    version: "1.1.0",
     probe: probe,
 }
 
@@ -55,6 +55,7 @@ const BTN_MIDDLE: u16 = 0x112;
 const BTN_TOUCH: u16 = 0x14A;
 const REL_X: u16 = 0;
 const REL_Y: u16 = 1;
+const REL_HWHEEL: u16 = 6;
 const REL_WHEEL: u16 = 8;
 const ABS_X: u16 = 0;
 const ABS_Y: u16 = 1;
@@ -94,6 +95,7 @@ struct Frame {
     dx: i32,
     dy: i32,
     wheel: i32,
+    hwheel: i32,
     /// The position (raw), changed in this frame.
     x: Option<i32>,
     y: Option<i32>,
@@ -164,6 +166,7 @@ impl Input {
             (EV_REL, REL_X) => f.dx += value,
             (EV_REL, REL_Y) => f.dy += value,
             (EV_REL, REL_WHEEL) => f.wheel += value,
+            (EV_REL, REL_HWHEEL) => f.hwheel += value,
             (EV_ABS, ABS_X) => f.x = Some(self.abs.0.scale(value)),
             (EV_ABS, ABS_Y) => f.y = Some(self.abs.1.scale(value)),
             (EV_ABS, ABS_MT_SLOT) => f.slot = value,
@@ -190,12 +193,16 @@ impl Input {
                 }
             }
             (EV_SYN, SYN_REPORT) => {
-                let (dx, dy, wheel, x, y) = (f.dx, f.dy, f.wheel, f.x.take(), f.y.take());
-                (f.dx, f.dy, f.wheel) = (0, 0, 0);
+                let (dx, dy, wheel, hwheel, x, y) = (f.dx, f.dy, f.wheel, f.hwheel, f.x.take(), f.y.take());
+                (f.dx, f.dy, f.wheel, f.hwheel) = (0, 0, 0, 0);
                 // A finger is the left button.
                 let buttons = f.buttons | (f.touch && f.touching) as u8;
                 let touch = f.touch.then_some(f.touching);
                 drop(f);
+                if hwheel != 0 {
+                    // Linux's horizontal wheel counts right, as the ABI's.
+                    justdrv::input_event(self.device, INPUT_REL, justdrv::AXIS_HWHEEL, hwheel);
+                }
                 self.send(dx, dy, wheel, x, y, buttons, touch);
             }
             _ => {}

@@ -1,0 +1,136 @@
+#!/bin/sh
+# compila: compiles a program and runs it, whatever its language, from the
+# file's extension. Part of JustOS Dev Kit (the profile installs the
+# compilers; one missing is named with the command that installs it).
+#
+#   compila hello.cpp [arguments for the program]
+#   compila -o hello hello.c        only builds, the program goes to "hello"
+#   compila --list                  the languages and whether they are there
+#
+# Compiled programs are built in a temporary folder, run, and removed.
+
+set -u
+
+usage() {
+    echo "uso: compila [-o <programma>] <file> [argomenti]"
+    echo "     compila --list"
+    exit 2
+}
+
+# lang|extensions|command it needs|Debian package
+LANGS='C|c|gcc|build-essential
+C++|cpp cc cxx c++ C|g++|build-essential
+Rust|rs|rustc|rustc
+Go|go|go|golang-go
+Java|java|java|default-jdk-headless
+Python|py|python3|python3
+JavaScript|js mjs cjs|node|nodejs
+TypeScript|ts|tsc|node-typescript
+Ruby|rb|ruby|ruby
+PHP|php|php|php-cli
+Perl|pl|perl|perl
+Lua|lua|lua5.4|lua5.4
+Bash|sh bash|bash|bash
+Fortran|f f90 f95 f03 f08|gfortran|gfortran
+Pascal|pas pp|fpc|fp-compiler
+Haskell|hs|runghc|ghc
+C#|cs|mcs|mono-mcs
+D|d|gdc|gdc
+Assembly (NASM)|asm|nasm|nasm
+Zig|zig|zig|zig
+Nim|nim|nim|nim
+R|r R|Rscript|r-base-core
+Scheme|scm|guile|guile-3.0
+Common Lisp|lisp lsp|sbcl|sbcl
+OCaml|ml|ocaml|ocaml'
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+if [ "${1:-}" = "--list" ]; then
+    echo "$LANGS" | while IFS='|' read -r name exts cmd pkg; do
+        if have "$cmd"; then mark="ok     "; else mark="manca  "; fi
+        printf '%s %-16s .%-22s %s\n' "$mark" "$name" "$(echo $exts | sed 's/ / ./g')" "(pacchetto $pkg)"
+    done
+    exit 0
+fi
+
+out=""
+if [ "${1:-}" = "-o" ]; then
+    [ $# -ge 3 ] || usage
+    out=$2
+    shift 2
+fi
+[ $# -ge 1 ] || usage
+src=$1
+shift
+[ -f "$src" ] || { echo "compila: $src non esiste" >&2; exit 1; }
+
+ext=${src##*.}
+[ "$ext" = "$src" ] && ext=""
+line=$(echo "$LANGS" | while IFS='|' read -r name exts cmd pkg; do
+    for e in $exts; do [ "$e" = "$ext" ] && { echo "$name|$cmd|$pkg"; break; }; done
+done | head -n 1)
+[ -n "$line" ] || { echo "compila: non conosco i file .$ext (compila --list per i linguaggi)" >&2; exit 1; }
+name=${line%%|*}
+rest=${line#*|}
+cmd=${rest%%|*}
+pkg=${rest#*|}
+if ! have "$cmd"; then
+    echo "compila: per $name serve $cmd. Installalo dal terminale di justOS con: deb get $pkg" >&2
+    exit 127
+fi
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/compila.XXXXXX") || exit 1
+trap 'rm -rf "$work"' EXIT INT TERM
+bin=$work/a.out
+base=$(basename "$src")
+stem=${base%.*}
+
+# A compiled language: build into $bin, then copy (-o) or run it.
+built() {
+    if [ -n "$out" ]; then
+        cp "$bin" "$out" && chmod +x "$out" && echo "compila: $out pronto"
+        exit $?
+    fi
+    "$bin" "$@"
+    exit $?
+}
+# An interpreted one: -o makes no sense, it just runs.
+interp() {
+    [ -z "$out" ] || echo "compila: $name non si compila in un programma, lo eseguo" >&2
+    rm -rf "$work"
+    exec "$@"
+}
+
+case "$ext" in
+    c) gcc -O2 -Wall -o "$bin" "$src" -lm || exit 1; built "$@" ;;
+    cpp | cc | cxx | c++ | C) g++ -O2 -Wall -std=c++20 -o "$bin" "$src" || exit 1; built "$@" ;;
+    rs) rustc -O --edition 2021 -o "$bin" "$src" || exit 1; built "$@" ;;
+    go) (cd "$(dirname "$src")" && go build -z noexecstack -o "$bin" "$base") || exit 1; built "$@" ;;
+    f | f90 | f95 | f03 | f08) gfortran -O2 -o "$bin" "$src" || exit 1; built "$@" ;;
+    pas | pp) fpc -O2 -v0 -FE"$work" -o"$bin" "$src" >/dev/null || exit 1; built "$@" ;;
+    hs) [ -n "$out" ] && { ghc -O -outputdir "$work" -o "$bin" "$src" >/dev/null || exit 1; built; }; interp runghc "$src" "$@" ;;
+    cs) mcs -out:"$work/p.exe" "$src" || exit 1
+        [ -n "$out" ] && { cp "$work/p.exe" "$out" && echo "compila: $out pronto (mono $out)"; exit $?; }
+        exec mono "$work/p.exe" "$@" ;;
+    d) gdc -O2 -o "$bin" "$src" || exit 1; built "$@" ;;
+    asm) nasm -f elf64 -o "$work/p.o" "$src" || exit 1
+         if grep -q '\bmain\b' "$src"; then gcc -no-pie -Wl,-z,noexecstack -o "$bin" "$work/p.o" || exit 1; else ld -z noexecstack -o "$bin" "$work/p.o" || exit 1; fi
+         built "$@" ;;
+    zig) zig build-exe -O ReleaseSafe -femit-bin="$bin" "$src" || exit 1; built "$@" ;;
+    nim) nim c --hints:off -d:release --nimcache:"$work/cache" -o:"$bin" "$src" || exit 1; built "$@" ;;
+    ml) ocamlopt -o "$bin" "$src" 2>/dev/null || ocamlc -o "$bin" "$src" || exit 1; built "$@" ;;
+    java) [ -z "$out" ] || { echo "compila: con Java uso javac nella cartella $out" >&2; mkdir -p "$out" && exec javac -d "$out" "$src"; }
+          rm -rf "$work"; exec java "$src" "$@" ;;
+    ts) tsc --outDir "$work" "$src" || exit 1; node "$work/$stem.js" "$@"; exit $? ;;
+    py) interp python3 "$src" "$@" ;;
+    js | mjs | cjs) interp node "$src" "$@" ;;
+    rb) interp ruby "$src" "$@" ;;
+    php) interp php "$src" "$@" ;;
+    pl) interp perl "$src" "$@" ;;
+    lua) interp lua5.4 "$src" "$@" ;;
+    sh | bash) interp bash "$src" "$@" ;;
+    r | R) interp Rscript "$src" "$@" ;;
+    scm) interp guile --no-auto-compile "$src" "$@" ;;
+    lisp | lsp) interp sbcl --script "$src" "$@" ;;
+esac

@@ -285,6 +285,7 @@ pub struct Calendar {
     hot: Option<Hot>,
     /// The week, scrolled down by this many pixels.
     wscroll: i32,
+    flick: wm::Flick,
     /// Where events were drawn last: for clicks.
     spots: Vec<(Rect, usize)>,
     draft: Option<Draft>,
@@ -305,6 +306,7 @@ impl Calendar {
             wscroll: 7 * HOUR_H - 14,
             spots: Vec::new(),
             draft: None,
+            flick: wm::Flick::default(),
             minute: time::now() / 60,
         }
     }
@@ -1195,6 +1197,18 @@ impl App for Calendar {
                 true
             }
         }
+    }
+
+    /// Sideways: the next or the previous month or week.
+    fn hscroll(&mut self, cols: i32) -> bool {
+        if self.draft.is_some() {
+            return false;
+        }
+        let d = self.flick.step(cols, time::uptime_ms());
+        if d != 0 {
+            self.go(d);
+        }
+        d != 0
     }
 
     fn tick(&mut self) -> bool {

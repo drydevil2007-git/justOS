@@ -1,8 +1,9 @@
 #!/bin/sh
-# Builds a QEMU with the extra device models in tools/qemu (the Realtek
-# RTL8169, RTL8168 and RTL8125, which stock QEMU lacks), so that their
-# drivers can be tested: scripts/test-drivers.sh runs the rtl8169, rtl8168
-# and rtl8125 cases with it.
+# Builds a QEMU with the extra device models in tools/qemu (the
+# Ethernet and Wi-Fi chips and the Intel display engine stock QEMU lacks,
+# and Hyper-V's devices), so that their
+# drivers can be tested:
+# scripts/test-drivers.sh and scripts/test-display.sh run those cases with it.
 #
 # Usage: scripts/build-qemu.sh [directory]
 # The default directory is build/qemu; the binary ends up in
@@ -29,14 +30,26 @@ for p in keycodemapdb berkeley-softfloat-3 berkeley-testfloat-3; do
     [ -d subprojects/packagefiles/$p ] && cp -r subprojects/packagefiles/$p/. subprojects/$p/
 done
 
-cp "$HERE/../tools/qemu/rtl8169.c" hw/net/
-grep -q rtl8169.c hw/net/meson.build ||
-    sed -i "s/files('rtl8139.c')/files('rtl8139.c', 'rtl8169.c')/" hw/net/meson.build
+cp "$HERE"/../tools/qemu/*.[ch] hw/net/
+for f in "$HERE"/../tools/qemu/*.c; do
+    f=$(basename "$f")
+    grep -q "'$f'" hw/net/meson.build || echo "system_ss.add(files('$f'))" >> hw/net/meson.build
+done
+
+# Hyper-V's devices, and what QEMU's VMBus needs to run without KVM.
+HV="$HERE"/../tools/qemu/hyperv
+cp "$HV"/*.[ch] hw/hyperv/
+for f in "$HV"/*.c; do
+    f=$(basename "$f")
+    grep -q "'$f'" hw/hyperv/meson.build ||
+        echo "specific_ss.add(when: 'CONFIG_VMBUS', if_true: files('$f'))" >> hw/hyperv/meson.build
+done
+grep -q hv-tcg.h hw/hyperv/vmbus.c || patch -p1 < "$HV"/tcg.patch
 
 mkdir -p build
 cd build
-[ -f build.ninja ] || ../configure --target-list=x86_64-softmmu --without-default-features \
-    --enable-slirp --enable-tcg --enable-kvm --disable-docs --disable-tools \
+grep -qs 'define CONFIG_PIXMAN' config-host.h || ../configure --target-list=x86_64-softmmu --without-default-features \
+    --enable-pixman --enable-slirp --enable-tcg --enable-kvm --disable-docs --disable-tools \
     --disable-download --disable-werror
 ninja qemu-system-x86_64
 echo "built $PWD/qemu-system-x86_64"

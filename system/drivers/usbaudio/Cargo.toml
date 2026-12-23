@@ -1,0 +1,27 @@
+[package]
+name = "usbaudio"
+description = "justOS driver: USB sound devices (USB audio class 1 and 2)"
+version = "1.0.0"
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+
+# The audio class descriptors, pacing and conversions (src/proto.rs): a
+# library, so that it is tested on the build machine.
+[lib]
+name = "usbaudio_proto"
+path = "src/proto.rs"
+test = true
+
+[[bin]]
+name = "usbaudio"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+justdrv.workspace = true
+justdk.workspace = true
+
+[lints]
+workspace = true

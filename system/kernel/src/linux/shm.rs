@@ -217,6 +217,18 @@ pub fn unlink_named(name: &str) -> i64 {
     }
 }
 
+/// link inside /dev/shm: a second name for the same memory (glibc's
+/// sem_open makes the semaphore under a passing name, then links it).
+pub fn link_named(from: &str, to: &str) -> i64 {
+    let mut all = NAMED.lock();
+    let Some(s) = all.get(from).cloned() else { return -err::ENOENT };
+    if all.contains_key(to) {
+        return -err::EEXIST;
+    }
+    all.insert(String::from(to), s);
+    0
+}
+
 /// Whether /dev/shm/name exists (for stat and access).
 pub fn named_size(name: &str) -> Option<u64> {
     NAMED.lock().get(name).map(|s| s.size())
@@ -364,7 +376,7 @@ pub fn sys_shmctl(id: i32, cmd: u32, buf: u64) -> i64 {
             // the times, the pids and the number attached.
             let (key, mode, size, cpid, lpid, n) = (g.key, g.mode, g.size, g.cpid, g.lpid, g.attached);
             drop(s);
-            let out = match super::user_bytes(buf, 112) {
+            let out = match super::user_bytes_mut(buf, 112) {
                 Ok(b) => b,
                 Err(e) => return e,
             };
@@ -449,7 +461,7 @@ pub fn sys_semop(id: i32, sops: u64, n: u64, timeout: u64) -> i64 {
             Ok(b) => {
                 let sec = u64::from_le_bytes(b[0..8].try_into().unwrap_or([0; 8]));
                 let ns = u64::from_le_bytes(b[8..16].try_into().unwrap_or([0; 8]));
-                Some(crate::time::uptime_ms() + sec * 1000 + ns / 1_000_000)
+                Some(crate::time::uptime_ms().saturating_add(sec.saturating_mul(1000)).saturating_add(ns / 1_000_000))
             }
             Err(e) => return e,
         }
@@ -529,15 +541,19 @@ pub fn sys_semctl(id: i32, num: i32, cmd: u32, arg: u64) -> i64 {
             let get = cmd & 0xff == GETALL;
             let vals = set.vals.clone();
             drop(s);
-            let b = match super::user_bytes(arg, n as u64 * 2) {
-                Ok(b) => b,
-                Err(e) => return e,
-            };
             if get {
+                let b = match super::user_bytes_mut(arg, n as u64 * 2) {
+                    Ok(b) => b,
+                    Err(e) => return e,
+                };
                 for (i, v) in vals.iter().enumerate() {
                     b[i * 2..i * 2 + 2].copy_from_slice(&v.to_le_bytes());
                 }
             } else {
+                let b = match super::user_bytes(arg, n as u64 * 2) {
+                    Ok(b) => b,
+                    Err(e) => return e,
+                };
                 let new: alloc::vec::Vec<u16> = b.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
                 if let Some(set) = SEMS.lock().sets.get_mut(&id) {
                     set.vals = new;
@@ -550,7 +566,7 @@ pub fn sys_semctl(id: i32, num: i32, cmd: u32, arg: u64) -> i64 {
             // number of semaphores.
             let (key, mode) = (set.key, set.mode);
             drop(s);
-            let b = match super::user_bytes(arg, 104) {
+            let b = match super::user_bytes_mut(arg, 104) {
                 Ok(b) => b,
                 Err(e) => return e,
             };

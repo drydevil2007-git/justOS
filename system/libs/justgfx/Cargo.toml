@@ -11,3 +11,4 @@ workspace = true
 
 [dependencies]
 justmath.workspace = true
+justlang.workspace = true

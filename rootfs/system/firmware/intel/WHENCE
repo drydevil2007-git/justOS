@@ -1,0 +1,137 @@
+Firmware for Intel Bluetooth controllers on USB (8260, 8265, 9260, 9560,
+AX200, AX201, AX210, AX211, BE200 and the CNVi of newer Intel processors),
+loaded by the btusb driver (system/drivers/btusb).
+
+Source: linux-firmware, https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git
+Branch: main, fetched 2026-12-20. Files not modified.
+Licence: LICENCE.ibt_firmware
+LINKS lists the names linux-firmware gives as links (name -> file).
+
+File: intel/ibt-0040-0041.ddc
+  sha256 fe272982577efdc289cfe3e8bedafca607c0b7d6c9df1aab1880e22ef930d077
+File: intel/ibt-0040-0041.sfi
+  sha256 38fd572c478686917f6a48bae1660129b6a4b53c0e36003bf393b49b3801a059
+File: intel/ibt-0040-1020.ddc
+  sha256 fe272982577efdc289cfe3e8bedafca607c0b7d6c9df1aab1880e22ef930d077
+File: intel/ibt-0040-1020.sfi
+  sha256 609b00758870c7f10141221f73c3798c336305df1d312ced4f6de4ed9624491f
+File: intel/ibt-0041-0041.ddc
+  sha256 fe272982577efdc289cfe3e8bedafca607c0b7d6c9df1aab1880e22ef930d077
+File: intel/ibt-0041-0041.sfi
+  sha256 568943aa48fbcbfb9018acdc5d95e7680f23db99157d03a1accc7ec2aea44c96
+File: intel/ibt-0093-0041.ddc
+  sha256 e0fb10fe29f60607d6507ced3f697492d9611f62c4765feaee59c4bd4101d3e7
+File: intel/ibt-0093-0041.sfi
+  sha256 9f8de54fbeb71612554d132bbb9856f35c3fb496bfb4120eb2a3fba310db31b4
+File: intel/ibt-0093-0291.ddc
+  sha256 e0fb10fe29f60607d6507ced3f697492d9611f62c4765feaee59c4bd4101d3e7
+File: intel/ibt-0093-0291.sfi
+  sha256 d4168ebda17901369b3ac6bc26576674478df5428bbac2c5dc2f4d64fb5f794a
+File: intel/ibt-0093-1050.ddc
+  sha256 e0fb10fe29f60607d6507ced3f697492d9611f62c4765feaee59c4bd4101d3e7
+File: intel/ibt-0093-1050.sfi
+  sha256 9f8de54fbeb71612554d132bbb9856f35c3fb496bfb4120eb2a3fba310db31b4
+File: intel/ibt-0093-4150.ddc
+  sha256 e0fb10fe29f60607d6507ced3f697492d9611f62c4765feaee59c4bd4101d3e7
+File: intel/ibt-0093-4150.sfi
+  sha256 9f8de54fbeb71612554d132bbb9856f35c3fb496bfb4120eb2a3fba310db31b4
+File: intel/ibt-00a0-0041-iml.sfi
+  sha256 ed70432131411065e914ca569e2e4ce38dabb091022e86b13b3fe76c355b1ccf
+File: intel/ibt-00a0-01a1-iml.sfi
+  sha256 48c1f0008ddfedd2a2f2fc9f8dba4bbac88099dbaf4f3412aad9180731c6a5f2
+File: intel/ibt-00a0-0291-iml.sfi
+  sha256 48c1f0008ddfedd2a2f2fc9f8dba4bbac88099dbaf4f3412aad9180731c6a5f2
+File: intel/ibt-0180-0041.ddc
+  sha256 fe272982577efdc289cfe3e8bedafca607c0b7d6c9df1aab1880e22ef930d077
+File: intel/ibt-0180-0041.sfi
+  sha256 d57add81bf2f748da38f3f05ad3ecc2260e5001b34de5dbe07cfe732dfd1c4b7
+File: intel/ibt-0180-1050.ddc
+  sha256 fe272982577efdc289cfe3e8bedafca607c0b7d6c9df1aab1880e22ef930d077
+File: intel/ibt-0180-1050.sfi
+  sha256 d57add81bf2f748da38f3f05ad3ecc2260e5001b34de5dbe07cfe732dfd1c4b7
+File: intel/ibt-0180-4150.ddc
+  sha256 fe272982577efdc289cfe3e8bedafca607c0b7d6c9df1aab1880e22ef930d077
+File: intel/ibt-0180-4150.sfi
+  sha256 d57add81bf2f748da38f3f05ad3ecc2260e5001b34de5dbe07cfe732dfd1c4b7
+File: intel/ibt-0190-0041-iml.sfi
+  sha256 7d573cac677e3b7e59f286c5d08efc600004257f5ef3c7fee3eba2f76e6b5bca
+File: intel/ibt-0190-0041-usb.ddc
+  sha256 e0fb10fe29f60607d6507ced3f697492d9611f62c4765feaee59c4bd4101d3e7
+File: intel/ibt-0190-0041-usb.sfi
+  sha256 b2d953debdb108db71d9b253ef84bf4f652e790425fb5204b0ac9b53e41b33a1
+File: intel/ibt-0190-0291-iml.sfi
+  sha256 e42c307a6ffaaf0c2047fd6a8a849ab7b21e04959891d8e6844af19c94e7b2ca
+File: intel/ibt-0190-0291-usb.ddc
+  sha256 e0fb10fe29f60607d6507ced3f697492d9611f62c4765feaee59c4bd4101d3e7
+File: intel/ibt-0190-0291-usb.sfi
+  sha256 dd04fbbd6fcb32ba84bd443a2783ee24da5ba00910145579a49920554db523bf
+File: intel/ibt-0190-0291.ddc
+  sha256 fe272982577efdc289cfe3e8bedafca607c0b7d6c9df1aab1880e22ef930d077
+File: intel/ibt-0190-0291.sfi
+  sha256 cd4c9958d483ec7f2b3ba9decfa4f4d3448113c1f6fc178e46d1fe40bc8db087
+File: intel/ibt-0291-0291.ddc
+  sha256 e0fb10fe29f60607d6507ced3f697492d9611f62c4765feaee59c4bd4101d3e7
+File: intel/ibt-0291-0291.sfi
+  sha256 bb816f7c74390073d5c410dc666a7e5b157da8c665a996d1f9fd3a678df21adf
+File: intel/ibt-02a2-01a1-iml.sfi
+  sha256 fdadf8b9f3434cb38404cf0bb7554e6aab8d0403331b17e8eea30c0ed1a255d2
+File: intel/ibt-02a2-01a1.ddc
+  sha256 e0fb10fe29f60607d6507ced3f697492d9611f62c4765feaee59c4bd4101d3e7
+File: intel/ibt-02a2-01a1.sfi
+  sha256 a56e0d4b20c915784a3f624fa97fc7a73f9ab0c7b3f97fff0250607d6fff4c5b
+File: intel/ibt-1040-0041.ddc
+  sha256 fe272982577efdc289cfe3e8bedafca607c0b7d6c9df1aab1880e22ef930d077
+File: intel/ibt-1040-0041.sfi
+  sha256 38fd572c478686917f6a48bae1660129b6a4b53c0e36003bf393b49b3801a059
+File: intel/ibt-1040-1020.ddc
+  sha256 fe272982577efdc289cfe3e8bedafca607c0b7d6c9df1aab1880e22ef930d077
+File: intel/ibt-1040-1020.sfi
+  sha256 609b00758870c7f10141221f73c3798c336305df1d312ced4f6de4ed9624491f
+File: intel/ibt-11-5.ddc
+  sha256 9e57302abc15ac991b71350705c4b5060f69c7111813bc5034704f6edea30872
+File: intel/ibt-11-5.sfi
+  sha256 62e0ffb26d8f04adb5b9a2838ec7c60840bdabb38c024a98b905b991ed08e000
+File: intel/ibt-1190-0041-iml.sfi
+  sha256 7d573cac677e3b7e59f286c5d08efc600004257f5ef3c7fee3eba2f76e6b5bca
+File: intel/ibt-1190-0041-usb.ddc
+  sha256 e0fb10fe29f60607d6507ced3f697492d9611f62c4765feaee59c4bd4101d3e7
+File: intel/ibt-1190-0041-usb.sfi
+  sha256 b2d953debdb108db71d9b253ef84bf4f652e790425fb5204b0ac9b53e41b33a1
+File: intel/ibt-1190-01a1-iml.sfi
+  sha256 71b9b56bff7f11f10f5a001b7bf0c59348dc24ec4fe3fe4a13b3b34627e946a4
+File: intel/ibt-12-16.ddc
+  sha256 3ca252ad20e8f76d6d906536bf9e5abe6654c657183584a48e90a0dcf40ac4d5
+File: intel/ibt-12-16.sfi
+  sha256 75b8b8cc10abd616a96066bce9ce62be80ebc293d6a4e9a0a11c3ecc5d3ca373
+File: intel/ibt-17-0-1.ddc
+  sha256 a251dac7382530032a8e74460edc5e22212437f70c5f57be101fb19e637aa5a8
+File: intel/ibt-17-0-1.sfi
+  sha256 43f033a45d3e594ca135eba95774d7e15ab7f5f868eecc20e14724cb9200a4cd
+File: intel/ibt-17-16-1.ddc
+  sha256 fe272982577efdc289cfe3e8bedafca607c0b7d6c9df1aab1880e22ef930d077
+File: intel/ibt-17-16-1.sfi
+  sha256 a0604a0685a322e0ab2c3bd019bf862498c7b2b440ca6f515e0c8d7f849ac517
+File: intel/ibt-18-0-1.ddc
+  sha256 a251dac7382530032a8e74460edc5e22212437f70c5f57be101fb19e637aa5a8
+File: intel/ibt-18-0-1.sfi
+  sha256 43f033a45d3e594ca135eba95774d7e15ab7f5f868eecc20e14724cb9200a4cd
+File: intel/ibt-18-16-1.ddc
+  sha256 fe272982577efdc289cfe3e8bedafca607c0b7d6c9df1aab1880e22ef930d077
+File: intel/ibt-18-16-1.sfi
+  sha256 a0604a0685a322e0ab2c3bd019bf862498c7b2b440ca6f515e0c8d7f849ac517
+File: intel/ibt-19-0-4.ddc
+  sha256 fe272982577efdc289cfe3e8bedafca607c0b7d6c9df1aab1880e22ef930d077
+File: intel/ibt-19-0-4.sfi
+  sha256 2e6a2027b9eeb3aa94255f10752bb828077739104b8be6769c7500322edddfd6
+File: intel/ibt-20-0-3.ddc
+  sha256 fe272982577efdc289cfe3e8bedafca607c0b7d6c9df1aab1880e22ef930d077
+File: intel/ibt-20-0-3.sfi
+  sha256 fd51628c307a1b03fbd7156f0d2a7f5af67b7202d4f358f5d4d807911982c3cc
+File: intel/ibt-20-1-3.ddc
+  sha256 fe272982577efdc289cfe3e8bedafca607c0b7d6c9df1aab1880e22ef930d077
+File: intel/ibt-20-1-3.sfi
+  sha256 fd51628c307a1b03fbd7156f0d2a7f5af67b7202d4f358f5d4d807911982c3cc
+File: intel/ibt-20-1-4.ddc
+  sha256 fe272982577efdc289cfe3e8bedafca607c0b7d6c9df1aab1880e22ef930d077
+File: intel/ibt-20-1-4.sfi
+  sha256 00e29ce24fc8f312309f9df0282345c8c1e6d0745245ed3a8dfe1de0a4b20289

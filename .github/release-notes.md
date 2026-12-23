@@ -2,10 +2,43 @@ justOS: un sistema operativo per PC x86-64 scritto da zero in Rust, su cui giran
 
 ![La scrivania di justOS](https://raw.githubusercontent.com/justapps-it/justOS/main/docs/screenshots/scrivania.png)
 
-## Novità della 0.19.0
+## Novità della 0.18.1
 
+- **In inglese e tedesco**: tutto il sistema è in italiano, inglese e tedesco; la lingua si sceglie al primo avvio e in Impostazioni. C'è anche la tastiera tedesca.
+- **JustShare dentro il sistema**: file, cartelle e testi ai computer con justOS e ai telefoni con l'app JustShare sulla stessa rete, come AirDrop. Chi riceve vede chi manda e un codice, e accetta o rifiuta. Se la connessione cade, si riparte da dove era arrivata.
+- **Firefox dal live CD**: chi installa justOS da `justos.iso` scritta su una chiavetta trova già Firefox e i programmi Linux. Da un CD vero l'installazione va, ma senza Firefox. Wine è in `justos-img.zip`.
+- **Pacchetti Debian**: i `.deb` hanno la loro icona e il loro installatore; `deb upgrade` li aggiorna, le dipendenze che non servono più se ne vanno e i pacchetti possono portare il proprio archivio. Google Chrome si apre dal suo `.deb`, con la sua sandbox.
+- **Aggiornamenti da soli**: ogni sei ore justOS cerca le versioni nuove delle app, pacchetti Debian compresi; un'app aperta si aggiorna quando la chiudi.
+- **Musica legge MP3 e FLAC**, oltre ai WAV, con titolo, artista e album presi dai file.
+- **Widget delle app**: un'app può avere i propri widget sulla scrivania (`docs/widget.md`).
+- **`compila`** nel Terminale compila ed esegue programmi in 25 linguaggi (C, C++, Python e altri), e **`fastfetch`** mostra le informazioni del sistema con il logo.
+- **Giornale dopo un blocco**: se il sistema si ferma, al riavvio una notifica lo dice e `log crash` mostra cos'è successo; `log save` scrive il giornale sulle chiavette USB.
+- **Console all'avvio**: Esc o D all'accensione salta la scrivania e lascia sullo schermo il giornale e la shell, per capire cosa non va.
+- **Programmi Windows**: Wine disegna con Vulkan (DXVK e vkd3d) dove c'è una GPU che lo permette. Le finestre di Word sono sistemate ai bordi e si riducono sulla scrivania; chiudere la finestra di un programma lo ferma davvero.
+- **Dischi**: si vedono anche le partizioni logiche dei dischi MBR, e una GPT rovinata si legge dalla sua copia di riserva. Dopo un taglio di corrente JustFS si ricostruisce da solo.
+- **Rete**: se il primo server DNS tace risponde il secondo; l'indirizzo DHCP si rinnova; un cavo si vede come Ethernet nel centro di controllo.
+- **Più monitor**, ognuno alla sua risoluzione, e scorrimento orizzontale con due dita.
+- **Tastiere retroilluminate** dei portatili ThinkPad, ASUS e IdeaPad.
 - **Wi-Fi delle università e delle aziende**: le reti WPA2/WPA3-Enterprise (802.1X), eduroam compresa. Si scrivono nome utente e password in Impostazioni › Wi-Fi (o `wifi connect <rete> <password> <utente>` nel terminale). Metodi EAP-PEAP con MSCHAPv2 ed EAP-TTLS con MSCHAPv2 o PAP, dentro un tunnel TLS 1.2; l'identità esterna è anonima (`anonymous@dominio`). Il certificato del server viene ricordato al primo accesso e un server diverso, dopo, viene rifiutato, come fanno Windows e Android. Le credenziali restano cifrate con la chiave della macchina.
 - **Router vecchi**: le reti miste WPA/WPA2, con la chiave di gruppo TKIP, ora si collegano (prima: «non supportata»).
+
+### Driver nuovi, da provare
+
+Questi driver sono provati in QEMU o con dispositivi simulati, non ancora (o quasi) su hardware vero: se ne hai uno, raccontaci com'è andata in una [issue](https://github.com/justapps-it/justOS/issues).
+
+- **Wi-Fi**: Intel dalla 7260 alla BE200, Realtek (RTL8821CE, 8822BE, 8822CE, 8723DE, 8852AE, 8852CE e le chiavette USB), MediaTek (MT7921, MT7922, MT7925) e Qualcomm Atheros (QCA6174, QCA9377); i primi passi per il Wi-Fi 6 di Qualcomm.
+- **Grafica**: Intel integrata, AMD Radeon e NVIDIA.
+- **Bluetooth**: i firmware di Intel, MediaTek e Qualcomm, i tasti e il microfono delle cuffie.
+- **USB**: schede audio, adattatori di rete, webcam (anche per i programmi Linux, Windows e Android) e schermi touch.
+- **Archiviazione**: lettori di schede Realtek, memorie UFS e dischi con settori da 4096 byte (solo con UEFI).
+- **Macchine virtuali**: i dischi PVSCSI e la rete VMXNET3 di VMware, i dischi virtio SCSI e l'audio virtio.
+
+### Correzioni
+
+- Il testo dei riquadri nella prima configurazione non finisce più sotto il pallino della scelta.
+- Il banner del Negozio scorre insieme alle schede.
+- Le icone delle barre laterali non hanno più lo sfondo colorato.
+- Molte correzioni di sicurezza e stabilità nel kernel, nella rete e nei driver.
 
 ## Novità della 0.18.0
 

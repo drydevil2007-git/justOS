@@ -394,8 +394,11 @@ impl Store {
             text::draw_right(c, Font::Small, x, ct.y + 22, &self.note, ui::text_faint());
         }
         let shown = self.shown();
+        // Scrolled up, the banner and the cards go under the title, not over it.
+        let saved = c.clip();
+        c.set_clip(saved.intersect(&Rect::new(ct.x, ct.y + 52, ct.w, ct.h - 52)));
         if self.show_banner() {
-            let b = Self::banner(area);
+            let b = self.banner_at(area);
             if let Some(fi) = self.featured() {
                 let it = self.items[fi].clone();
                 // A ModularPanel with a soft light in its corner.
@@ -418,9 +421,6 @@ impl Store {
             let h = k.empty_height(w, true, msg, None);
             k.empty(c, Rect::new(ct.x + (ct.w - w) / 2, self.grid_top(area) + 12, w, h), ui::symbol("package-open"), msg, None);
         }
-        // Scrolled up, the cards go under the title, not over it.
-        let saved = c.clip();
-        c.set_clip(saved.intersect(&Rect::new(ct.x, ct.y + 52, ct.w, ct.h - 52)));
         for (n, &i) in shown.iter().enumerate() {
             let r = self.card(area, n);
             if r.bottom() < ct.y || r.y > ct.bottom() {
@@ -517,6 +517,12 @@ impl Store {
     fn banner(area: Rect) -> Rect {
         let c = Self::content(area);
         Rect::new(c.x + 12, c.y + 56, c.w - 24, 168)
+    }
+
+    /// The banner where it is drawn: it scrolls with the cards below it.
+    fn banner_at(&self, area: Rect) -> Rect {
+        let b = Self::banner(area);
+        Rect::new(b.x, b.y - self.scroll, b.w, b.h)
     }
 
     fn show_banner(&self) -> bool {
@@ -778,7 +784,7 @@ impl Store {
         let row = Self::auto_row(area);
         let auto = justkit::Row {
             title: "Aggiorna le app automaticamente",
-            description: Some("Una volta al giorno; un'app aperta si aggiorna quando la chiudi"),
+            description: Some("Ogni sei ore; un'app aperta si aggiorna quando la chiudi"),
             icon: ui::symbol("refresh-cw"),
             hover: self.hover == Some(row),
             ..Default::default()
@@ -934,6 +940,9 @@ impl Store {
                     k.empty(c, Rect::new(ct.x + (ct.w - w) / 2, ct.y + 120, w, h), ui::symbol("search"), "Nessun progetto trovato", None);
                 }
                 let n = repos.len();
+                // Scrolled up, the rows go under the title, not over it.
+                let saved = c.clip();
+                c.set_clip(saved.intersect(&Rect::new(ct.x, ct.y + 56, ct.w, ct.h - 56)));
                 for (i, (r, repo)) in Self::repo_rows(area, n, self.scroll).into_iter().zip(repos.iter()).enumerate() {
                     if r.bottom() < ct.y + 56 || r.y > ct.bottom() {
                         continue;
@@ -948,6 +957,7 @@ impl Store {
                     k.text_mid(c, Font::Small, r.right() - 20 - sw, r.y + r.h / 2, &stars, ui::text_dim());
                     k.icon(c, "star", 14, r.right() - 20 - sw - 20, r.y + r.h / 2 - 7, ui::text_dim());
                 }
+                c.set_clip(saved);
             }
             Remote::Release(repo, tag, assets) => {
                 Self::header(c, area, &repo.full_name);
@@ -1745,7 +1755,7 @@ impl App for Store {
             }
         }
         if self.show_banner() {
-            let b = Self::banner(area);
+            let b = self.banner_at(area);
             if let Some(fi) = self.featured() {
                 let it = self.items[fi].clone();
                 if Rect::new(b.x + 28, b.bottom() - 52, 104, 36).contains(ax, ay) {
@@ -1802,7 +1812,7 @@ impl App for Store {
                     targets.extend(ui::segments(f, ORIGINS.len()));
                 }
                 if self.show_banner() {
-                    let b = Self::banner(area);
+                    let b = self.banner_at(area);
                     targets.push(Rect::new(b.x + 28, b.bottom() - 52, 104, 36));
                     targets.push(b);
                 }

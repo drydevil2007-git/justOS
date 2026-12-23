@@ -58,7 +58,7 @@ impl H2cSeq {
     /// The header of the next command; returns it and whether a receive
     /// acknowledgement was requested.
     pub fn next(&mut self, cat: u32, class: u32, func: u32, len: usize, rack: bool, dack: bool) -> [u8; H2C_HDR_LEN] {
-        let rack = rack || self.0 % 4 == 0;
+        let rack = rack || self.0.is_multiple_of(4);
         let h = h2c_hdr(cat, class, func, self.0, len, rack, dack);
         self.0 = self.0.wrapping_add(1);
         h
@@ -203,6 +203,79 @@ impl TxDesc {
         }
         n * 4
     }
+}
+
+impl TxDesc {
+    /// The 8852C's WD body v1 (32 bytes) and WD info (24 bytes)
+    /// (rtw89_core_fill_txdesc_v1); `addr_info_nr`: the address pieces that
+    /// follow the WP info.
+    pub fn fill_v1(&self, out: &mut [u8], addr_info_nr: u32) -> usize {
+        let mut w = [0u32; 14];
+        w[0] = field(self.wp_offset, 28, 24)
+            | (self.en_wd_info as u32) << 22
+            | field(self.ch_dma, 19, 16)
+            | (self.wd_page as u32) << 7
+            | (self.fw_dl as u32) << 20;
+        w[1] = field(addr_info_nr, 31, 26);
+        w[2] = field(self.qsel, 22, 17) | field(self.pkt_size as u32, 13, 0) | field(self.mac_id, 30, 24);
+        w[3] = field(self.seq, 11, 0);
+        w[7] = (self.use_rate as u32) << 31
+            | field(self.data_bw, 29, 28)
+            | field(self.gi_ltf, 27, 25)
+            | field(self.data_rate, 24, 16);
+        let n = if self.en_wd_info {
+            w[8] = (self.dis_data_fb as u32) << 10;
+            w[9] = field(self.retry_lowest_rate, 24, 16);
+            w[12] = (!self.bmc as u32) << 27 | 1 << 31;
+            14
+        } else {
+            8
+        };
+        for (i, v) in w[..n].iter().enumerate() {
+            out[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        n * 4
+    }
+}
+
+/// The 8852C's firmware command descriptor (rtw89_rxdesc_short, 16 bytes):
+/// the length and the type (FWDL 14, H2C 13).
+pub const FWCMD_DESC_LEN_V1: usize = 16;
+
+pub fn fwcmd_v1(len: usize, fw_dl: bool) -> [u8; FWCMD_DESC_LEN_V1] {
+    let mut d = [0u8; FWCMD_DESC_LEN_V1];
+    let w = field(len as u32, 13, 0) | field(if fw_dl { 14 } else { 13 }, 27, 24);
+    d[..4].copy_from_slice(&w.to_le_bytes());
+    d
+}
+
+/// The 8852C's WD body v1 length.
+pub const WD_BODY_LEN_V1: usize = 32;
+/// rtw89_pci_tx_addr_info_32_v1: 6 bytes, at most 2044 bytes a piece.
+pub const ADDR_INFO_LEN_V1: usize = 6;
+const ADDR_PIECE_V1: usize = 2044;
+
+/// A WD page of the 8852C (rtw89_pci_txwd_submit with
+/// rtw89_pci_fill_txaddr_info_v1): the frame in pieces of 2044 bytes.
+pub fn wd_page_v1(out: &mut [u8], desc: &TxDesc, seq: u16, len: usize, dma: u64) -> usize {
+    let pieces = len.div_ceil(ADDR_PIECE_V1).max(1);
+    let mut n = desc.fill_v1(out, pieces as u32);
+    out[n..n + 2].copy_from_slice(&(seq | 1 << 15).to_le_bytes());
+    out[n + 2..n + WP_INFO_LEN].fill(0);
+    n += WP_INFO_LEN;
+    let mut done = 0;
+    for i in 0..pieces {
+        let l = (len - done).min(ADDR_PIECE_V1);
+        let a = dma + done as u64;
+        let last = (i + 1 == pieces) as u16;
+        let opt: u16 = (l as u16 & 0x7FF) | ((a >> 32) as u16 & 0xF) << 11 | last << 15;
+        out[n..n + 2].copy_from_slice(&opt.to_le_bytes());
+        out[n + 2..n + 4].copy_from_slice(&(a as u16).to_le_bytes());
+        out[n + 4..n + 6].copy_from_slice(&((a >> 16) as u16).to_le_bytes());
+        n += ADDR_INFO_LEN_V1;
+        done += l;
+    }
+    n
 }
 
 /// A transmit buffer descriptor (rtw89_pci_tx_bd_32): `len` bytes at `dma`,
@@ -432,6 +505,28 @@ mod tests {
         assert_eq!(w(&e, 0) >> 24, 4);
         assert_ne!(w(&e, 1) & 1 << 14, 0);
         assert_eq!(s.0, 5);
+    }
+
+    #[test]
+    fn v1_descriptors() {
+        let d = fwcmd_v1(100, true);
+        assert_eq!(u32::from_le_bytes([d[0], d[1], d[2], d[3]]), 100 | 14 << 24);
+        let mut b = [0u8; 128];
+        let t = TxDesc::data(3000, RATE_OFDM12, 7, false);
+        let n = wd_page_v1(&mut b, &t, 5, 3000, 0x1_2345_6000);
+        assert_eq!(n, 32 + 24 + 8 + 2 * 6);
+        let w = |i: usize| u32::from_le_bytes([b[i * 4], b[i * 4 + 1], b[i * 4 + 2], b[i * 4 + 3]]);
+        assert_eq!(w(0), 1 << 22 | 1 << 7);
+        assert_eq!(w(1), 2 << 26);
+        assert_eq!(w(2), 3000);
+        assert_eq!(w(7), 1 << 31 | RATE_OFDM12 << 16);
+        assert_eq!(&b[56..58], &(5u16 | 1 << 15).to_le_bytes());
+        // First piece: 2044 bytes, high bits 1, not the last.
+        assert_eq!(u16::from_le_bytes([b[64], b[65]]), 2044 | 1 << 11);
+        assert_eq!(u16::from_le_bytes([b[66], b[67]]), 0x6000);
+        assert_eq!(u16::from_le_bytes([b[68], b[69]]), 0x2345);
+        assert_eq!(u16::from_le_bytes([b[70], b[71]]), 956 | 1 << 11 | 1 << 15);
+        assert_eq!(u16::from_le_bytes([b[72], b[73]]), 0x67FC);
     }
 
     #[test]

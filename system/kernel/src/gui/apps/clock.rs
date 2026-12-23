@@ -240,7 +240,6 @@ const VIEWS: [(&str, &str, u32); 4] = [
     ("Cronometro", "timer", 0xFF4A_DE80),
     ("Timer", "hourglass", 0xFFA7_8BFA),
 ];
-const DAY_LETTERS: [&str; 7] = ["L", "M", "M", "G", "V", "S", "D"];
 const DAY_SHORT: [&str; 7] = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"];
 const WEEKDAYS: [&str; 7] = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"];
 const MONTHS: [&str; 12] =
@@ -1213,7 +1212,7 @@ impl Clock {
         draw_face(c, h.x + 80, h.y + h.h / 2, 56, (d.hour, d.min, Some(d.sec)), false);
         let tx = h.x + 160;
         let zone = time::zone_name();
-        k.text_mid(c, Font::Small, tx, h.y + 28, &format!("Qui · {}", city_name(&zone)), ui::text_dim());
+        k.text_mid(c, Font::Small, tx, h.y + 28, &format!("Qui · {}", justlang::tr(city_name(&zone))), ui::text_dim());
         let w = text::draw(c, Font::Clock, tx - 2, h.y + 36, &format!("{:02}:{:02}", d.hour, d.min), ui::text());
         text::draw(c, Font::Heading, tx + w + 8, h.y + 74, &format!("{:02}", d.sec), ui::text_faint());
         let date = format!("{} {} {} {}", WEEKDAYS[d.weekday as usize % 7], d.day, MONTHS[(d.month as usize + 11) % 12], d.year);
@@ -1259,7 +1258,7 @@ impl Clock {
             } else {
                 "Ieri"
             };
-            let rel = format!("{day}, {}", diff_label(zone_offset(zone) - here_off));
+            let rel = format!("{}, {}", justlang::tr(day), justlang::tr(&diff_label(zone_offset(zone) - here_off)));
             let w = k.text_mid(c, Font::Small, r.x + 66, cy + 11, &rel, ui::text_dim());
             k.icon_mid(
                 c,
@@ -1419,7 +1418,7 @@ impl Clock {
             } else {
                 c.fill_circle(cx, cy, r.w / 2, if hot { ui::hover() } else { ui::cell() });
             }
-            text::draw_centered(c, Font::Strong, cx, cy - 9, DAY_LETTERS[i], if on { ui::WHITE } else { ui::text() });
+            text::draw_centered(c, Font::Strong, cx, cy - 9, justlang::weekday_letter(i), if on { ui::WHITE } else { ui::text() });
         }
         k.text_mid(c, Font::Small, p.x + 22, days[0].bottom() + 20, &days_label(e.days), ui::text_faint());
         if e.index.is_some() {

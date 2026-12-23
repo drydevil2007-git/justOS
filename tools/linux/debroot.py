@@ -68,12 +68,13 @@ DOCS = ("usr/share/doc/", "usr/share/man/", "usr/share/info/", TRANSLATIONS, "us
         "usr/lib/x86_64-linux-gnu/gconv/", "usr/share/hunspell-bdic/")
 
 # Mesa's Vulkan drivers for graphics cards justOS has no driver for (and
-# their layers): only lavapipe, which draws with the processor, and venus
+# their layers): lavapipe, which draws with the processor, venus
 # (libvulkan_virtio.so, icd.d/virtio_icd.json), which hands Vulkan to the
-# host's GPU through virtio-gpu, are kept. 60 MiB.
+# host's GPU through virtio-gpu, and anv (libvulkan_intel.so), for Intel
+# graphics through /dev/dri/renderD129, are kept.
 VULKAN = "usr/lib/x86_64-linux-gnu/libvulkan_"
-DROPPED = tuple(f"{VULKAN}{d}.so" for d in ("intel", "intel_hasvk", "nouveau", "radeon", "gfxstream")) + \
-    tuple(f"usr/share/vulkan/icd.d/{d}_icd.json" for d in ("intel", "intel_hasvk", "nouveau", "radeon", "gfxstream_vk")) + \
+DROPPED = tuple(f"{VULKAN}{d}.so" for d in ("intel_hasvk", "nouveau", "radeon", "gfxstream")) + \
+    tuple(f"usr/share/vulkan/icd.d/{d}_icd.json" for d in ("intel_hasvk", "nouveau", "radeon", "gfxstream_vk")) + \
     ("usr/lib/x86_64-linux-gnu/libVkLayer_", "usr/share/vulkan/implicit_layer.d/", "usr/share/vulkan/explicit_layer.d/",
      "usr/bin/mesa-overlay-control.py")
 
@@ -640,8 +641,10 @@ def main():
                 base = f"{n}:{f['Architecture']}" if f.get("Multi-Arch") == "same" else n
                 with open(os.path.join(a.out, "var/lib/dpkg/info", base + ".templates"), "wb") as tf:
                     tf.write(tpl)
+    # The base system's packages, which justOS does not remove: what dpkg
+    # counts as installed (`locales` too).
     with open(os.path.join(a.out, "usr", "PACKAGES"), "w") as f:
-        for n in chosen:
+        for n in registered if "dpkg" in chosen else chosen:
             f.write(f"{n} {pkgs[n]['Version']}\n")
     for rel in names.dropped:
         print(f"debroot: left out {rel} (its name differs only in case from another)", file=sys.stderr)

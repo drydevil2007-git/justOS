@@ -167,7 +167,7 @@ pub fn find(query: &str, index: &mut Index) -> Vec<Found> {
         return out;
     }
     for &(words, name, detail, app) in SETTINGS {
-        if words.split(' ').any(|w| w.starts_with(&q)) || name.to_lowercase().contains(&q) {
+        if words.split(' ').any(|w| w.starts_with(&q)) || name.to_lowercase().contains(&q) || justlang::tr(name).to_lowercase().contains(&q) {
             let icon = super::BUILT_IN.iter().find(|(id, _, _)| *id == app).map_or("settings", |(_, _, i)| i);
             out.push(Found {
                 section: "Impostazioni",
@@ -182,6 +182,7 @@ pub fn find(query: &str, index: &mut Index) -> Vec<Found> {
     }
     for &(words, app) in ALIASES {
         let Some(&(_, name, icon)) = super::BUILT_IN.iter().find(|(id, _, _)| *id == app) else { continue };
+        let name = justlang::app_name(name);
         if words.split(' ').any(|w| w.starts_with(&q)) && !name.to_lowercase().contains(&q) {
             out.push(Found {
                 section: "App",
@@ -198,10 +199,11 @@ pub fn find(query: &str, index: &mut Index) -> Vec<Found> {
         let items = index.items.get_or_insert_with(home_files);
         let mut named = Vec::new();
         for it in items.iter().filter(|it| it.key.contains(&q)).take(MAX_FILES) {
-            let name = String::from(it.path.rsplit('/').next().unwrap_or(&it.path));
+            let (parent, name) = it.path.rsplit_once('/').unwrap_or(("", &it.path));
+            let name = super::files::shown_name(parent, name, it.dir);
             out.push(Found {
                 section: "File",
-                detail: String::from(folder_of(&it.path)),
+                detail: folder_of(&it.path),
                 mark: None,
                 icon: super::files::icon_for(&name, it.dir),
                 name,
@@ -218,10 +220,22 @@ pub fn find(query: &str, index: &mut Index) -> Vec<Found> {
 }
 
 /// The folder a file of the home is in, as shown: "Documenti/Lavoro", or
-/// "Inizio" for the home itself.
-fn folder_of(path: &str) -> &str {
+/// "Inizio" for the home itself; the home's own folders in the language of
+/// the interface (it is drawn as it is: the rest are the user's names).
+fn folder_of(path: &str) -> String {
     let shown = path.strip_prefix("sys:/home/").unwrap_or(path);
-    shown.rsplit_once('/').map_or("Inizio", |(d, _)| d)
+    match shown.rsplit_once('/') {
+        None => justlang::tr("Inizio").into_owned(),
+        Some((d, _)) => {
+            let (first, rest) = d.split_once('/').map_or((d, ""), |(a, b)| (a, b));
+            let first = super::files::shown_name("sys:/home", first, true);
+            if rest.is_empty() {
+                first
+            } else {
+                alloc::format!("{first}/{rest}")
+            }
+        }
+    }
 }
 
 /// Is the search inside files still going on? (The launcher then calls
@@ -425,7 +439,7 @@ pub fn calculate(s: &str) -> Option<String> {
     if chars.is_empty() || !chars.iter().any(|c| c.is_ascii_digit()) || !chars.iter().any(|c| "+-*/%^×÷(".contains(*c)) {
         return None;
     }
-    let mut p = Parser { s: &chars, i: 0 };
+    let mut p = Parser { s: &chars, i: 0, depth: 0 };
     let v = p.sum()?;
     if p.i != chars.len() || !v.is_finite() {
         return None;
@@ -446,6 +460,7 @@ fn show(v: f64) -> String {
 struct Parser<'a> {
     s: &'a [char],
     i: usize,
+    depth: usize,
 }
 
 impl Parser<'_> {
@@ -478,36 +493,52 @@ impl Parser<'_> {
     }
 
     fn power(&mut self) -> Option<f64> {
-        let base = self.unary()?;
-        if self.peek() == Some('^') {
-            self.i += 1;
-            let e = self.power()?;
-            return Some(pow(base, e));
+        if self.depth > 64 {
+            return None;
         }
-        Some(base)
+        self.depth += 1;
+        let res = (|| {
+            let base = self.unary()?;
+            if self.peek() == Some('^') {
+                self.i += 1;
+                let e = self.power()?;
+                return Some(pow(base, e));
+            }
+            Some(base)
+        })();
+        self.depth -= 1;
+        res
     }
 
     fn unary(&mut self) -> Option<f64> {
-        match self.peek()? {
-            '-' => {
+        if self.depth > 64 {
+            return None;
+        }
+        self.depth += 1;
+        let res = match self.peek() {
+            Some('-') => {
                 self.i += 1;
-                Some(-self.unary()?)
+                self.unary().map(|v| -v)
             }
-            '+' => {
+            Some('+') => {
                 self.i += 1;
                 self.unary()
             }
-            '(' => {
+            Some('(') => {
                 self.i += 1;
-                let v = self.sum()?;
-                if self.peek() != Some(')') {
-                    return None;
-                }
-                self.i += 1;
-                Some(v)
+                self.sum().and_then(|v| {
+                    if self.peek() != Some(')') {
+                        return None;
+                    }
+                    self.i += 1;
+                    Some(v)
+                })
             }
-            _ => self.number(),
-        }
+            Some(_) => self.number(),
+            None => None,
+        };
+        self.depth -= 1;
+        res
     }
 
     fn number(&mut self) -> Option<f64> {

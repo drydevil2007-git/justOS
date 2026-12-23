@@ -1,0 +1,149 @@
+--- a/dlls/d2d1/bitmap.c
++++ b/dlls/d2d1/bitmap.c
+@@ -569,6 +569,73 @@
+     return options;
+ }
+ 
++/* The pixel format of a WIC format; NULL if Direct2D has none. */
++static const D2D1_PIXEL_FORMAT *format_from_wic(const WICPixelFormatGUID *wic)
++{
++    static const struct
++    {
++        const WICPixelFormatGUID *wic;
++        D2D1_PIXEL_FORMAT d2d;
++    }
++    format_lookup[] =
++    {
++        {&GUID_WICPixelFormat32bppPBGRA, {DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED}},
++        {&GUID_WICPixelFormat32bppPRGBA, {DXGI_FORMAT_R8G8B8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED}},
++        {&GUID_WICPixelFormat32bppBGR,   {DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE}},
++        {&GUID_WICPixelFormat32bppRGB,   {DXGI_FORMAT_R8G8B8A8_UNORM, D2D1_ALPHA_MODE_IGNORE}},
++        {&GUID_WICPixelFormat8bppAlpha,  {DXGI_FORMAT_A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED}},
++        {&GUID_WICPixelFormat64bppPRGBA, {DXGI_FORMAT_R16G16B16A16_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED}},
++        {&GUID_WICPixelFormat64bppRGB,   {DXGI_FORMAT_R16G16B16A16_UNORM, D2D1_ALPHA_MODE_IGNORE}},
++        {&GUID_WICPixelFormat64bppPRGBAHalf,  {DXGI_FORMAT_R16G16B16A16_FLOAT, D2D1_ALPHA_MODE_PREMULTIPLIED}},
++        {&GUID_WICPixelFormat64bppRGBHalf,    {DXGI_FORMAT_R16G16B16A16_FLOAT, D2D1_ALPHA_MODE_IGNORE}},
++        {&GUID_WICPixelFormat128bppPRGBAFloat, {DXGI_FORMAT_R32G32B32A32_FLOAT, D2D1_ALPHA_MODE_PREMULTIPLIED}},
++        {&GUID_WICPixelFormat128bppRGBFloat,  {DXGI_FORMAT_R32G32B32A32_FLOAT, D2D1_ALPHA_MODE_IGNORE}},
++    };
++    unsigned int i;
++
++    for (i = 0; i < ARRAY_SIZE(format_lookup); ++i)
++        if (IsEqualGUID(wic, format_lookup[i].wic)) return &format_lookup[i].d2d;
++    return NULL;
++}
++
++/* A program's locked pixels. They are shared on Windows when it draws in
++ * memory; here they are copied, as they are now. */
++static HRESULT bitmap_create_from_lock(struct d2d_device_context *context, IWICBitmapLock *lock,
++        const D2D1_BITMAP_PROPERTIES1 *desc, struct d2d_bitmap **bitmap)
++{
++    const D2D1_PIXEL_FORMAT *format;
++    WICPixelFormatGUID wic_format;
++    D2D1_BITMAP_PROPERTIES1 d;
++    UINT32 stride, data_size;
++    D2D1_SIZE_U size;
++    BYTE *data;
++    HRESULT hr;
++
++    if (FAILED(hr = IWICBitmapLock_GetSize(lock, &size.width, &size.height))
++            || FAILED(hr = IWICBitmapLock_GetPixelFormat(lock, &wic_format))
++            || FAILED(hr = IWICBitmapLock_GetStride(lock, &stride))
++            || FAILED(hr = IWICBitmapLock_GetDataPointer(lock, &data_size, &data)))
++    {
++        WARN("Failed to read the lock, hr %#lx.\n", hr);
++        return hr;
++    }
++
++    if (desc) d = *desc;
++    else memset(&d, 0, sizeof(d));
++    d.bitmapOptions = D2D1_BITMAP_OPTIONS_NONE;
++
++    format = format_from_wic(&wic_format);
++    if (!format && (d.pixelFormat.format == DXGI_FORMAT_UNKNOWN || d.pixelFormat.alphaMode == D2D1_ALPHA_MODE_UNKNOWN))
++    {
++        WARN("Unsupported WIC bitmap format %s.\n", debugstr_guid(&wic_format));
++        return D2DERR_UNSUPPORTED_PIXEL_FORMAT;
++    }
++    if (d.pixelFormat.format == DXGI_FORMAT_UNKNOWN) d.pixelFormat.format = format->format;
++    if (d.pixelFormat.alphaMode == D2D1_ALPHA_MODE_UNKNOWN) d.pixelFormat.alphaMode = format->alphaMode;
++
++    return d2d_bitmap_create(context, size, data, stride, &d, bitmap);
++}
++
+ HRESULT d2d_bitmap_create_shared(struct d2d_device_context *context, REFIID iid, void *data,
+         const D2D1_BITMAP_PROPERTIES1 *desc, struct d2d_bitmap **bitmap)
+ {
+@@ -700,6 +767,9 @@
+         return S_OK;
+     }
+ 
++    if (IsEqualGUID(iid, &IID_IWICBitmapLock))
++        return bitmap_create_from_lock(context, data, desc, bitmap);
++
+     WARN("Unhandled interface %s.\n", debugstr_guid(iid));
+ 
+     return E_INVALIDARG;
+@@ -713,25 +783,11 @@
+     WICPixelFormatGUID wic_format;
+     unsigned int bpp, data_size;
+     D2D1_SIZE_U size;
+-    unsigned int i;
+     WICRect rect;
+     UINT32 pitch;
+     HRESULT hr;
+     void *data;
+ 
+-    static const struct
+-    {
+-        const WICPixelFormatGUID *wic;
+-        D2D1_PIXEL_FORMAT d2d;
+-    }
+-    format_lookup[] =
+-    {
+-        {&GUID_WICPixelFormat32bppPBGRA, {DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED}},
+-        {&GUID_WICPixelFormat32bppPRGBA, {DXGI_FORMAT_R8G8B8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED}},
+-        {&GUID_WICPixelFormat32bppBGR,   {DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE}},
+-        {&GUID_WICPixelFormat32bppRGB,   {DXGI_FORMAT_R8G8B8A8_UNORM, D2D1_ALPHA_MODE_IGNORE}},
+-    };
+-
+     if (FAILED(hr = IWICBitmapSource_GetSize(bitmap_source, &size.width, &size.height)))
+     {
+         WARN("Failed to get bitmap size, hr %#lx.\n", hr);
+@@ -758,15 +814,7 @@
+         return hr;
+     }
+ 
+-    for (i = 0, d2d_format = NULL; i < ARRAY_SIZE(format_lookup); ++i)
+-    {
+-        if (IsEqualGUID(&wic_format, format_lookup[i].wic))
+-        {
+-            d2d_format = &format_lookup[i].d2d;
+-            break;
+-        }
+-    }
+-
++    d2d_format = format_from_wic(&wic_format);
+     if (!d2d_format)
+     {
+         WARN("Unsupported WIC bitmap format %s.\n", debugstr_guid(&wic_format));
+@@ -785,6 +833,19 @@
+             bpp = 4;
+             break;
+ 
++        case DXGI_FORMAT_A8_UNORM:
++            bpp = 1;
++            break;
++
++        case DXGI_FORMAT_R16G16B16A16_UNORM:
++        case DXGI_FORMAT_R16G16B16A16_FLOAT:
++            bpp = 8;
++            break;
++
++        case DXGI_FORMAT_R32G32B32A32_FLOAT:
++            bpp = 16;
++            break;
++
+         default:
+             FIXME("Unhandled format %#x.\n", bitmap_desc.pixelFormat.format);
+             return D2DERR_UNSUPPORTED_PIXEL_FORMAT;

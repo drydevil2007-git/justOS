@@ -20,7 +20,7 @@
 //! hears of it with SIGCHLD and wait4's WUNTRACED/WCONTINUED), or
 //! nothing.
 
-use super::{err, try_state, user_bytes, with_state, with_state_of, LinuxState};
+use super::{err, try_state, user_bytes, user_bytes_mut, with_state, with_state_of, LinuxState};
 use crate::arch::{cpu, idt::TrapFrame};
 use crate::task::{self, Tid};
 use crate::user;
@@ -98,7 +98,7 @@ impl AltStack {
     }
 
     fn contains(&self, sp: u64) -> bool {
-        self.enabled() && sp > self.sp && sp <= self.sp + self.size
+        self.enabled() && sp > self.sp && self.sp.checked_add(self.size).is_some_and(|end| sp <= end)
     }
 }
 
@@ -714,11 +714,14 @@ pub fn min_frame() -> u64 {
 
 /// Builds the frame of `p`'s handler and points the registers at it.
 fn setup_frame(frame: &mut TrapFrame, p: &Pending, a: &Act, restore: u64, alt: AltStack, trap: Option<(u64, u64, u64)>) -> Result<(), i64> {
+    if a.handler >= user::USER_TOP {
+        return Err(-err::EFAULT);
+    }
     let on_alt = alt.contains(frame.rsp);
     let top = if a.flags & SA_ONSTACK != 0 && alt.enabled() && !on_alt {
-        alt.sp + alt.size
+        alt.sp.checked_add(alt.size).ok_or(-err::EFAULT)?
     } else {
-        frame.rsp.wrapping_sub(128) // below the red zone
+        frame.rsp.checked_sub(128).ok_or(-err::EFAULT)? // below the red zone
     };
     let fpu_len = fpu_frame_size();
     let fp = top.checked_sub(fpu_len).ok_or(-err::EFAULT)? & !63;
@@ -726,7 +729,7 @@ fn setup_frame(frame: &mut TrapFrame, p: &Pending, a: &Act, restore: u64, alt: A
     let base = (fp.checked_sub(FRAME + 8).ok_or(-err::EFAULT)? & !15) + 8;
     let len = fp + fpu_len - base;
     super::mm::populate(base, len);
-    let b = user_bytes(base, len)?;
+    let b = user_bytes_mut(base, len)?;
     b.fill(0);
     let put = |b: &mut [u8], at: u64, v: u64| b[at as usize..at as usize + 8].copy_from_slice(&v.to_le_bytes());
     put(b, 0, a.restorer);
@@ -758,14 +761,15 @@ fn setup_frame(frame: &mut TrapFrame, p: &Pending, a: &Act, restore: u64, alt: A
     put(b, MC + 184, fp); // fpstate
     put(b, UC + 296, restore); // uc_sigmask
     b[INFO as usize..INFO as usize + 32].copy_from_slice(&p.info);
-    // SAFETY: `fp` is 64-byte aligned and its bytes are mapped user memory
-    // (checked above), zeroed, so an XSAVE header's reserved part is clear.
-    // The FPU holds this thread's user state: the kernel does not use it.
-    unsafe { crate::arch::cpu::fpu_save(fp as *mut u8, false) };
+    let mut area = crate::arch::cpu::FpuArea::new();
+    // SAFETY: `area` is 64-byte aligned kernel memory, zeroed, so an XSAVE
+    // header's reserved part is clear. The FPU holds this thread's user state.
+    unsafe { crate::arch::cpu::fpu_save(area.as_mut_ptr(), false) };
+    let size = crate::arch::cpu::fpu_size();
+    let f = &mut b[(fp - base) as usize..];
+    f[..size].copy_from_slice(&area.bytes_mut()[..size]);
     let xcr0 = crate::arch::cpu::xcr0();
     if xcr0 != 0 {
-        let size = crate::arch::cpu::fpu_size();
-        let f = &mut b[(fp - base) as usize..];
         // XSAVE leaves out what is in its initial state. Written out, so a
         // handler finds every register in the frame: zeros are the initial
         // state of all of them but the x87 control word.
@@ -890,7 +894,7 @@ pub fn sys_rt_sigaction(sig: u64, new: u64, old: u64, size: u64) -> i64 {
     }
     let prev = with_state(|st| st.sigactions[sig as usize]);
     if old != 0 {
-        match user_bytes(old, 32) {
+        match user_bytes_mut(old, 32) {
             Ok(b) => b.copy_from_slice(&prev),
             Err(e) => return e,
         }
@@ -915,7 +919,7 @@ pub fn sys_rt_sigprocmask(how: u64, set: u64, old: u64) -> i64 {
     let me = task::current_tid();
     let prev = with_state(|st| mask_of(st, me));
     if old != 0 {
-        match user_bytes(old, 8) {
+        match user_bytes_mut(old, 8) {
             Ok(b) => b.copy_from_slice(&prev.to_le_bytes()),
             Err(e) => return e,
         }
@@ -940,7 +944,7 @@ pub fn sys_rt_sigprocmask(how: u64, set: u64, old: u64) -> i64 {
 pub fn sys_rt_sigpending(set: u64) -> i64 {
     let me = task::current_tid();
     let bits = with_state(|st| st.pending.iter().filter(|p| p.tid.is_none_or(|t| t == me)).fold(0, |m, p| m | bit(p.sig)));
-    match user_bytes(set, 8) {
+    match user_bytes_mut(set, 8) {
         Ok(b) => {
             b.copy_from_slice(&bits.to_le_bytes());
             0
@@ -1002,7 +1006,7 @@ pub fn sys_rt_sigtimedwait(set: u64, info_ptr: u64, ts: u64) -> i64 {
         .flatten();
         if let Some(p) = got {
             if info_ptr != 0 {
-                if let Ok(b) = user_bytes(info_ptr, 128) {
+                if let Ok(b) = user_bytes_mut(info_ptr, 128) {
                     b.fill(0);
                     b[..32].copy_from_slice(&p.info);
                 }
@@ -1023,7 +1027,7 @@ pub fn sys_sigaltstack(ss: u64, old: u64) -> i64 {
     let me = task::current_tid();
     let cur = with_state(|st| thread(st, me).altstack);
     if old != 0 {
-        let Ok(b) = user_bytes(old, 24) else { return -err::EFAULT };
+        let Ok(b) = user_bytes_mut(old, 24) else { return -err::EFAULT };
         b.fill(0);
         b[0..8].copy_from_slice(&cur.sp.to_le_bytes());
         let flags = if cur.enabled() { 0 } else { SS_DISABLE };
@@ -1039,6 +1043,8 @@ pub fn sys_sigaltstack(ss: u64, old: u64) -> i64 {
             AltStack { sp: 0, flags: SS_DISABLE, size: 0 }
         } else if size < MINSIGSTKSZ {
             return -err::ENOMEM;
+        } else if sp == 0 || sp.checked_add(size).is_none_or(|e| e > user::USER_TOP) {
+            return -err::EFAULT;
         } else {
             AltStack { sp, flags: 0, size }
         };

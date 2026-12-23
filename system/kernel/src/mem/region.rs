@@ -48,10 +48,20 @@ pub static STACKS: IrqLock<Region> = IrqLock::new(Region::new(super::STACK_BASE,
 /// [`paging::WRITE_COMBINE`].
 pub fn map_device(phys: u64, size: u64, flags: u64) -> Option<u64> {
     let base = super::align_down(phys, PAGE_SIZE);
-    let pages = (super::align_up(phys + size, PAGE_SIZE) - base) / PAGE_SIZE;
+    let end = phys.checked_add(size)?;
+    let pages = (super::align_up(end, PAGE_SIZE) - base) / PAGE_SIZE;
     let virt = MMIO.lock().take(pages)?;
     for i in 0..pages {
-        paging::map(virt + i * PAGE_SIZE, base + i * PAGE_SIZE, paging::WRITE | flags)?;
+        if paging::map(virt + i * PAGE_SIZE, base + i * PAGE_SIZE, paging::WRITE | flags).is_none() {
+            for j in 0..i {
+                let _ = paging::unmap(virt + j * PAGE_SIZE);
+            }
+            if i > 0 {
+                crate::arch::smp::shootdown();
+            }
+            MMIO.lock().give_back(virt, pages);
+            return None;
+        }
     }
     Some(virt + (phys - base))
 }
@@ -59,14 +69,33 @@ pub fn map_device(phys: u64, size: u64, flags: u64) -> Option<u64> {
 /// Maps `pages` fresh zeroed pages in `region`, preceded by `guard` unmapped
 /// pages (a stack overflow then faults instead of corrupting memory).
 pub fn alloc_pages(region: &IrqLock<Region>, pages: u64, guard: u64) -> Option<u64> {
-    let start = region.lock().take(pages + guard)?;
+    let total = pages.checked_add(guard)?;
+    let start = region.lock().take(total)?;
     let virt = start + guard * PAGE_SIZE;
     for i in 0..pages {
         let Some(phys) = frame::alloc() else {
-            free_pages(region, virt, i, guard);
+            let frames: Vec<u64> = (0..i).filter_map(|j| paging::unmap(virt + j * PAGE_SIZE)).collect();
+            if !frames.is_empty() {
+                crate::arch::smp::shootdown();
+                for p in frames {
+                    frame::free(p);
+                }
+            }
+            region.lock().give_back(start, total);
             return None;
         };
-        paging::map(virt + i * PAGE_SIZE, phys, paging::WRITE)?;
+        if paging::map(virt + i * PAGE_SIZE, phys, paging::WRITE).is_none() {
+            frame::free(phys);
+            let frames: Vec<u64> = (0..i).filter_map(|j| paging::unmap(virt + j * PAGE_SIZE)).collect();
+            if !frames.is_empty() {
+                crate::arch::smp::shootdown();
+                for p in frames {
+                    frame::free(p);
+                }
+            }
+            region.lock().give_back(start, total);
+            return None;
+        }
     }
     Some(virt)
 }

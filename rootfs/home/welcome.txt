@@ -4,10 +4,11 @@ Per cominciare:
 
   - Il dock in basso apre le app: File, Editor di testo, Note, Calendario,
     Foto, Musica, Calcolatrice, il Negozio e le Impostazioni.
-  - Ctrl+Spazio (o l'icona Applicazioni) mostra tutte le app, con la ricerca.
+  - Just+Spazio (o l'icona Applicazioni) mostra tutte le app, con la ricerca.
   - Nel Negozio trovi giochi e app da installare con un clic.
-  - Il volume e la rete sono nel centro di controllo, in alto a destra.
-  - Alt+Tab passa da una finestra all'altra, Ctrl+Q chiude quella davanti.
+  - Il volume e la rete sono nel centro di controllo, in basso a destra.
+  - Alt+Tab passa da una finestra all'altra, Just+Q chiude quella davanti.
+  - Just+K mostra tutte le scorciatoie.
 
 Le tue cose stanno nella home: Documenti, Immagini, Musica, Note...
 La cartella Musica ha già tre brani da ascoltare.

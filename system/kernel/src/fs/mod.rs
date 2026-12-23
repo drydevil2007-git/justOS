@@ -163,6 +163,11 @@ impl Volume {
         self.fs.lock().space()
     }
 
+    /// It is on a disk, not in memory.
+    pub fn on_disk(&self) -> bool {
+        self.disk.is_some()
+    }
+
     /// It is on a disk that can be taken out (a USB stick, a card).
     pub fn removable(&self) -> bool {
         self.disk.as_ref().is_some_and(|d| d.removable || d.parent.as_ref().is_some_and(|(p, _)| p.removable))
@@ -357,9 +362,16 @@ pub fn is_mounted_on(disk: &str) -> bool {
 
 /// Unmounts a volume (flushing it first).
 pub fn unmount(name: &str) -> Result<()> {
-    let v = volume(name).ok_or(Error::NotFound)?;
-    v.fs.lock().sync()?;
-    VOLUMES.lock().retain(|x| !Arc::ptr_eq(x, &v));
+    let v = {
+        let mut vols = VOLUMES.lock();
+        let i = vols.iter().position(|v| v.name.eq_ignore_ascii_case(name)).ok_or(Error::NotFound)?;
+        vols.remove(i)
+    };
+    let res = v.fs.lock().sync();
+    if let Err(e) = res {
+        VOLUMES.lock().push(v);
+        return Err(e);
+    }
     Ok(())
 }
 
@@ -375,7 +387,10 @@ pub fn disk_gone(disk: &str) {
 
 /// Formats a disk or partition with JustFS and mounts it.
 pub fn format(disk: &Arc<Disk>, label: &str) -> Result<String> {
-    if is_mounted_on(&disk.name) {
+    // Not a disk with a volume in use on it, nor a partition of one: the
+    // whole disk under the system (disk0, its volumes on disk0p1...) is in
+    // use too.
+    if is_mounted_on(&disk.name) || VOLUMES.lock().iter().any(|v| v.disk.as_ref().is_some_and(|d| d.overlaps(disk))) {
         return Err(Error::Exists);
     }
     let dev = DiskBlocks::new(disk.clone());
@@ -875,13 +890,22 @@ pub fn list_dir(path: &Path) -> Result<Vec<(DirEntry, Stat)>> {
     for e in fs.read_dir(id)? {
         // A link is listed as what it points to (a dangling one as a link),
         // hidden if the link itself is.
-        let hidden = fs.node(e.node)?.flags & justfs::FLAG_HIDDEN != 0;
+        // An entry whose node cannot be read (left by a removal cut short
+        // by a power cut) is skipped: the rest of the folder still lists.
+        let own = match fs.node(e.node) {
+            Err(Error::NotFound) => continue,
+            r => r?,
+        };
+        let hidden = own.flags & justfs::FLAG_HIDDEN != 0;
         let mut node = e.node;
         if e.kind == Kind::Link {
             let full = alloc::format!("{}/{}", path.inner.trim_end_matches('/'), e.name);
             node = find(&v, &mut fs, &full, Follow::Yes).unwrap_or(e.node);
         }
-        let n = fs.node(node)?;
+        let n = match fs.node(node) {
+            Err(Error::NotFound) => continue,
+            r => r?,
+        };
         out.push((e, Stat { kind: n.kind, size: n.size, modified: n.modified, node, hidden, mode: n.mode }));
     }
     out.sort_by(|a, b| (a.1.kind != Kind::Dir).cmp(&(b.1.kind != Kind::Dir)).then(a.0.name.to_lowercase().cmp(&b.0.name.to_lowercase())));

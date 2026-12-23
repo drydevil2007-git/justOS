@@ -9,6 +9,7 @@ authors.workspace = true
 [dependencies]
 justgfx.workspace = true
 justzip.workspace = true
+justlang.workspace = true
 
 [lints]
 workspace = true

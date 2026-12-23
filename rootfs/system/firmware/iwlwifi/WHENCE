@@ -1,4 +1,5 @@
-Firmware for Intel Wi-Fi 6 and 6E cards (AX200, AX201, AX210, AX211),
+Firmware for Intel Wi-Fi 5, 6, 6E and 7 cards (9260, 9461, 9462, 9560, AX200, AX201, AX210,
+AX211, BE200),
 loaded by the iwlwifi driver (system/drivers/iwlwifi).
 
 Source: linux-firmware, https://gitlab.com/kernel-firmware/linux-firmware
@@ -22,5 +23,41 @@ File: intel/iwlwifi/iwlwifi-ty-a0-gf-a0-89.ucode
 File: intel/iwlwifi/iwlwifi-ty-a0-gf-a0.pnvm
   sha256 9ec7f36114c68d518f6c34212c3e7959ff60be0d1fae8e774a70cf6d9b7159fd
 
+Added later, from linux-firmware main (fetched 2026-12-16):
+File: intel/iwlwifi/iwlwifi-gl-c0-fm-c0-92.ucode
+  sha256 c7092f1f78676f9e9c2c4d12716401db2116b009c5d7c464e8387c5b1c645d6f
+File: intel/iwlwifi/iwlwifi-gl-c0-fm-c0.pnvm
+  sha256 f481e3b0403ca43a0a444b01c04fa4d1582868afcb026b1e697905f0039ccfa3
+
+Added later, from linux-firmware main (fetched 2026-12-17):
+File: intel/iwlwifi/iwlwifi-9260-th-b0-jf-b0-46.ucode
+  sha256 05f4c12514fddfd56fea660b3d2eb6b6e6f4a87a324d5d40464050312ddca911
+File: intel/iwlwifi/iwlwifi-9000-pu-b0-jf-b0-46.ucode
+  sha256 9a0c5d938646942f9798e6212579c25771e4bb44301cd409b82abe361ca2c3e0
+File: intel/iwlwifi/iwlwifi-Qu-b0-jf-b0-77.ucode
+  sha256 c7fb1927e212139f866caeea7994b6ca201c28f70164b37add9072a0ba1be131
+File: intel/iwlwifi/iwlwifi-Qu-c0-jf-b0-77.ucode
+  sha256 e4a8cd2e56a522187ee151c1ced152a5e705fd9a138423ad202ff75ba4062b43
+File: intel/iwlwifi/iwlwifi-QuZ-a0-jf-b0-77.ucode
+  sha256 6b9013d1c9987042ad6a62e28a8e142c8a1f0348d783176a290be549d8902262
+File: intel/iwlwifi/iwlwifi-so-a0-jf-b0-77.ucode
+  sha256 ae917df64eb5b155cbefff3c147c6f8fa9a30c9ab523fa31782234337be3bad0
+
 Licence: Redistributable. See LICENCE.iwlwifi_firmware for details
 (the same entry of linux-firmware's WHENCE). Unmodified.
+
+Added later, from linux-firmware main (fetched 2026-12-17), 7000 and 8000 families:
+File: intel/iwlwifi/iwlwifi-7260-17.ucode
+  sha256 5d81a6003df0228a497ad27f916ba2c979614b4c439b0f45a5f2873dc0607fe8
+File: intel/iwlwifi/iwlwifi-3160-17.ucode
+  sha256 0e893c1ed74c3186047508e93442b2d71a07dd5fac00d9dbdb68f34407d7be14
+File: intel/iwlwifi/iwlwifi-7265-17.ucode
+  sha256 91f699308f102a9ed90217d813bfdb355464ece958a4f8ac96bba5e9d77fe870
+File: intel/iwlwifi/iwlwifi-7265D-29.ucode
+  sha256 c52bcaa0595f64d5fb32b7db3dd4b832ea7bf78f1037bcafc19d9c0f5c5c617e
+File: intel/iwlwifi/iwlwifi-3168-29.ucode
+  sha256 3afae7bf4bb5fbb83a895ec7ad097b9fd20b7d8794f405c2823cbea5284e65c3
+File: intel/iwlwifi/iwlwifi-8000C-36.ucode
+  sha256 479931721f5e168d69d67c297c11738acd75da390adb94f96030a1055f4cf57a
+File: intel/iwlwifi/iwlwifi-8265-36.ucode
+  sha256 1336afcd028ed094d1fe33893c84c273bb5711be52970040344a75a12f276d56

@@ -4,7 +4,8 @@
 # xdg-shell and xdg-decoration code wayland-scanner makes from Debian's
 # wayland-protocols) opens a window on the desktop. The GUI is driven with
 # scripts/gui-shots.py: through the setup, the client started from the
-# serial console, then clicks, a right click (a popup), typing (with the
+# serial console, then clicks, the wheel down and sideways, a right click
+# (a popup), typing (with the
 # Italian layout the setup picks: an accented letter too), full screen and
 # back (F11), and Just+Q.
 # The client's lines in the serial log and the colours in the screenshots
@@ -92,6 +93,12 @@ move @150 @150
 wait 0.5
 click @150 @150
 wait 0.5
+wheel down 2
+mouse PS/2
+wheel right 1
+wheel left 1
+mouse Tablet
+wait 0.5
 right @150 @150
 wait 1.5
 shot popup
@@ -129,6 +136,9 @@ wl: frame done 1 released 2
 wl: pointer enter window
 wl: keyboard enter
 wl: button 0x110
+wl: scroll 10
+wl: hscroll 10
+wl: hscroll -10
 wl: button 0x111
 wl: popup at 201,100 80x50
 wl: popup done

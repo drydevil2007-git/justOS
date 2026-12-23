@@ -1,0 +1,20 @@
+[package]
+name = "aq"
+description = "justOS driver: Aquantia/Marvell AQtion multi-gigabit Ethernet (AQC1xx)"
+version = "1.0.0"
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "aq"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+justdrv.workspace = true
+justnic.workspace = true
+
+[lints]
+workspace = true

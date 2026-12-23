@@ -5,6 +5,12 @@
 //! handled the way the specification asks: a stalled endpoint is cleared,
 //! a failed command is followed by REQUEST SENSE (and retried once after a
 //! "unit attention"), and a confused device gets a bulk-only reset.
+//!
+//! Many USB Wi-Fi adapters first show up as a CD drive with their Windows
+//! driver on it, and become a Wi-Fi adapter once that "CD" is ejected (what
+//! usb_modeswitch's StandardEject does on Linux). Those in [`MODESWITCH`]
+//! get the eject at once, and come back with another product id for their
+//! Wi-Fi driver.
 
 #![no_std]
 #![no_main]
@@ -42,6 +48,17 @@ const SYNC_CACHE_10: u8 = 0x35;
 const READ_16: u8 = 0x88;
 const WRITE_16: u8 = 0x8A;
 const SERVICE_ACTION_16: u8 = 0x9E;
+const START_STOP_UNIT: u8 = 0x1B;
+const PREVENT_ALLOW_REMOVAL: u8 = 0x1E;
+
+/// Wi-Fi adapters in their driver-CD mode, ejected to switch them to
+/// Wi-Fi (usb_modeswitch's data, StandardEject): (vendor, product, what).
+const MODESWITCH: &[(u16, u16, &str)] = &[
+    (0x0BDA, 0x1A2B, "Realtek Wi-Fi (RTL8811CU, RTL8821CU, RTL8822BU/CU...)"),
+    (0x0BDA, 0xA192, "Realtek Wi-Fi 6 (RTL8852BU, RTL8832BU...)"),
+    (0x0BDA, 0x1A2C, "Realtek Wi-Fi 6 (RTL8852AU...)"),
+    (0x0E8D, 0x2870, "MediaTek Wi-Fi (MT7921AU...)"),
+];
 
 const IO_TIMEOUT: u32 = 20_000;
 
@@ -200,12 +217,12 @@ impl Lun {
         m.busy.fetch_add(1, Ordering::AcqRel);
         let st = if m.gone.load(Ordering::Acquire) {
             E_GONE
-        } else if count == 0 || lba + count as u64 > self.blocks {
+        } else if count == 0 || lba.checked_add(count as u64).is_none_or(|e| e > self.blocks) {
             E_INVAL
         } else {
             // SAFETY: the kernel passes a buffer of `count` blocks.
             let data = unsafe { core::slice::from_raw_parts_mut(buf, count as usize * self.block_size as usize) };
-            let cb: Vec<u8> = if lba + count as u64 > u32::MAX as u64 {
+            let cb: Vec<u8> = if count > u16::MAX as u32 || lba + count as u64 > u32::MAX as u64 {
                 let mut c = alloc::vec![if write { WRITE_16 } else { READ_16 }, 0];
                 c.extend_from_slice(&lba.to_be_bytes());
                 c.extend_from_slice(&count.to_be_bytes());
@@ -240,14 +257,16 @@ unsafe extern "C" fn flush(ctx: *mut c_void) -> Status {
     // SAFETY: as in read.
     let l = unsafe { &*(ctx as *const Lun) };
     let m = l.msd;
-    if m.gone.load(Ordering::Acquire) {
-        return E_GONE;
-    }
     m.busy.fetch_add(1, Ordering::AcqRel);
-    // Many flash drives do not know the command: that is fine.
-    let _ = m.command(l.lun, &[SYNC_CACHE_10, 0, 0, 0, 0, 0, 0, 0, 0, 0], &mut [], false, IO_TIMEOUT);
+    let st = if m.gone.load(Ordering::Acquire) {
+        E_GONE
+    } else {
+        // Many flash drives do not know the command: that is fine.
+        let _ = m.command(l.lun, &[SYNC_CACHE_10, 0, 0, 0, 0, 0, 0, 0, 0, 0], &mut [], false, IO_TIMEOUT);
+        OK
+    };
     m.busy.fetch_sub(1, Ordering::AcqRel);
-    OK
+    st
 }
 
 fn text(b: &[u8]) -> String {
@@ -361,6 +380,19 @@ fn probe(dev: &DeviceInfo) -> Status {
     let (Some(bulk_in), Some(bulk_out)) = (bulk(true), bulk(false)) else { return E_NODEV };
     let m: &'static Msd =
         Box::leak(Box::new(Msd { iface, bulk_in, bulk_out, lock: Mutex::new(0), gone: AtomicBool::new(false), busy: AtomicU32::new(0) }));
+    if let Some(&(_, _, what)) = MODESWITCH.iter().find(|&&(v, p, _)| v == dev.vendor && p == dev.device) {
+        // Allow the removal, then eject (start/stop unit, LoEj): the
+        // device answers, drops off the bus and comes back as Wi-Fi.
+        let _ = m.command(0, &[PREVENT_ALLOW_REMOVAL, 0, 0, 0, 0, 0], &mut [], false, 2000);
+        let r = m.command(0, &[START_STOP_UNIT, 0, 0, 0, 0x02, 0], &mut [], false, 5000);
+        match r {
+            Ok(_) | Err(Fail::Error(E_GONE)) => {
+                justdrv::info!("{:04x}:{:04x} is a {what} in its driver-CD mode: ejected, it comes back as Wi-Fi", dev.vendor, dev.device)
+            }
+            Err(e) => justdrv::warn!("{:04x}:{:04x} ({what}) refused the eject: {e:?}", dev.vendor, dev.device),
+        }
+        return OK;
+    }
     // Devices with one unit may stall this request.
     let mut max = [0u8; 1];
     let setup = Setup::new(DIR_IN | TYPE_CLASS | RECIP_INTERFACE, REQ_GET_MAX_LUN, 0, iface.number as u16, 1);

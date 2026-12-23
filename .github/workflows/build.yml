@@ -7,6 +7,10 @@ on:
     branches: ["**"]
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     # Not ubuntu-latest: on 26.04 the packages are built for x86-64-v3, and

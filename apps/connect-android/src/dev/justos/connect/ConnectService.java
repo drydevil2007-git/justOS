@@ -79,6 +79,7 @@ public final class ConnectService extends Service {
     private static final int ID_SERVICE = 1;
     private static final int ID_TRANSFER = 2;
     private static final int ID_RING = 3;
+    private static final int ID_LINK = 4;
     private static int nextFileNotification = 100;
 
     enum State { IDLE, CONNECTING, PAIRING, CONNECTED, RECONNECTING }
@@ -551,6 +552,13 @@ public final class ConnectService extends Service {
             case Protocol.RING:
                 main.post(this::startRing);
                 break;
+            case Protocol.OPEN: {
+                // A link from the computer: Android lets a service open
+                // nothing by itself, so a notification opens it with a tap.
+                String url = Protocol.utf8(p).trim();
+                if (url.startsWith("http://") || url.startsWith("https://")) main.post(() -> linkNotification(url));
+                break;
+            }
             case Protocol.FILE_BEGIN:
                 fileBegin(p);
                 break;
@@ -1040,6 +1048,19 @@ public final class ConnectService extends Service {
 
     private void cancelProgress() {
         getSystemService(NotificationManager.class).cancel(ID_TRANSFER);
+    }
+
+    private void linkNotification(String url) {
+        Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Notification n = new Notification.Builder(this, CH_FILES)
+                .setSmallIcon(R.drawable.ic_notify)
+                .setColor(Ui.ACCENT)
+                .setContentTitle(getString(R.string.link_from_pc))
+                .setContentText(url)
+                .setAutoCancel(true)
+                .setContentIntent(PendingIntent.getActivity(this, ID_LINK, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
+                .build();
+        getSystemService(NotificationManager.class).notify(ID_LINK, n);
     }
 
     private void fileNotification(int id, String text, boolean openDownloads) {

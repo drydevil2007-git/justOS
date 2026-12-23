@@ -24,9 +24,11 @@
 //! Completed Packets.
 
 mod a2dp;
+mod avrcp;
 mod classic;
 mod crypto;
 mod gatt;
+mod hfp;
 mod hid;
 mod l2cap;
 mod sdp;
@@ -38,7 +40,7 @@ use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use justdk::{HciDesc, Status, E_GONE, HCI_ACL, HCI_COMMAND, HCI_EVENT, OK};
+use justdk::{HciDesc, Status, E_GONE, HCI_ACL, HCI_COMMAND, HCI_EVENT, HCI_SCO, OK};
 use justjson::Value;
 
 /// A device address, least significant byte first as HCI carries it.
@@ -56,6 +58,7 @@ pub(crate) const EV_ENCRYPT_CHANGE: u8 = 0x08;
 const EV_COMMAND_COMPLETE: u8 = 0x0E;
 const EV_COMMAND_STATUS: u8 = 0x0F;
 const EV_NUM_COMPLETED: u8 = 0x13;
+const EV_SYNC_CONN_COMPLETE: u8 = 0x2C;
 pub(crate) const EV_LE_META: u8 = 0x3E;
 
 /// What a device is: for input, or for sound.
@@ -456,6 +459,8 @@ pub fn remove_device(device: u32) {
     }
     drop(st);
     a2dp::link_gone(None);
+    avrcp::link_gone(None);
+    hfp::link_gone(None);
     changed();
     DONE_WAKE.notify_all();
     TX_WAKE.signal();
@@ -476,6 +481,15 @@ fn send_to(desc: *const HciDesc, kind: u32, data: &[u8]) -> Status {
     let d = unsafe { &*desc };
     // SAFETY: as above; `data` is valid for its length.
     unsafe { (d.send)(d.ctx, kind, data.as_ptr(), data.len()) }
+}
+
+/// A SCO packet (header included) for the controller; SCO has no flow
+/// control here: the sender keeps to the sound's pace.
+pub(crate) fn send_sco(data: &[u8]) -> Status {
+    match active_desc() {
+        Some(d) => send_to(d, HCI_SCO, data),
+        None => E_GONE,
+    }
 }
 
 fn send_acl_raw(data: &[u8]) -> Status {
@@ -637,6 +651,7 @@ fn rx_thread() {
                     _ => {}
                 },
                 HCI_ACL if mine => l2cap::receive(&p),
+                HCI_SCO if mine => hfp::sco_data(&p),
                 _ => {}
             }
         }
@@ -687,8 +702,13 @@ fn event(ev: &[u8]) {
                 drop(st);
                 TX_WAKE.signal();
                 a2dp::link_gone(Some(handle));
+                avrcp::link_gone(Some(handle));
+                hfp::link_gone(Some(handle));
                 hid::release(c.hid);
                 crate::info!("bt", "{} disconnected (reason {:02x})", addr_text(&a), p[3]);
+            } else {
+                drop(st);
+                hfp::sco_gone(handle);
             }
             changed();
         }
@@ -703,6 +723,7 @@ fn event(ev: &[u8]) {
             changed();
         }
         EV_LE_META if !p.is_empty() => smp::le_event(p),
+        EV_SYNC_CONN_COMPLETE => hfp::sco_complete(p),
         _ => classic::event(ev[0], p),
     }
 }
@@ -746,6 +767,7 @@ fn setup(n: usize) {
     let _ = c(0x0C45, &[2]); // inquiry results with RSSI and EIR
     let _ = c(0x0C6D, &[1, 0]); // LE host
     let _ = c(0x0C7A, &[1]); // Secure Connections host (if the chip has it)
+    let _ = c(0x0C26, &[0x60, 0x00]); // voice: CVSD, 16-bit samples
     let _ = c(0x0C24, &[0x0C, 0x01, 0x00]); // computer, laptop
     let mut name = [0u8; 248];
     name[..6].copy_from_slice(b"justOS");

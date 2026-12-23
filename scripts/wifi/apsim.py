@@ -15,7 +15,7 @@ the ciphers come from Python's hashlib and the 'cryptography' package
 (AES-CCM, AES key wrap, AES-CMAC); the elliptic curve and SAE are plain
 Python integers.
 
-Usage: apsim.py --listen PORT --peer PORT [--rekey S] [--log FILE]
+Usage: apsim.py --listen PORT --peer PORT [--rekey S] [--lease-seconds S] [--drop-unicast-renewals]
 Every event is a line on stdout: "ap <ssid>: ...".
 """
 
@@ -894,6 +894,8 @@ class Bss:
             return
         xid = d[4:8]
         chaddr = d[28:34]
+        renewal = d[12:16] != bytes(4)
+        rebinding = renewal and bool(d[10] & 0x80)
         kind = None
         i = 240
         while i < len(d) and d[i] != 255:
@@ -907,6 +909,9 @@ class Bss:
         reply_kind = {1: 2, 3: 5}.get(kind)
         if not reply_kind:
             return
+        if renewal and not rebinding and self.sim.drop_unicast_renewals:
+            self.log("DHCP unicast renewal withheld")
+            return
         r = bytearray(240)
         r[0], r[1], r[2] = 2, 1, 6
         r[4:8] = xid
@@ -915,12 +920,13 @@ class Bss:
         r[20:24] = self.gw_ip
         r[28:34] = chaddr
         r[236:240] = bytes([99, 130, 83, 99])
-        opts = bytes([53, 1, reply_kind, 54, 4]) + self.gw_ip + bytes([51, 4]) + struct.pack("!I", 3600)
+        opts = bytes([53, 1, reply_kind, 54, 4]) + self.gw_ip + bytes([51, 4]) + struct.pack("!I", self.sim.lease_s)
         opts += bytes([1, 4, 255, 255, 255, 0, 3, 4]) + self.gw_ip + bytes([6, 4]) + self.gw_ip + b"\xff"
         packet = ipv4(self.gw_ip, b"\xff" * 4, 17, udp(67, 68, bytes(r) + opts))
         if reply_kind == 5:
             sta.ip = yiaddr
-            self.log("DHCP: %s for %s" % (socket.inet_ntoa(yiaddr), mac_str(sta.mac)))
+            event = "DHCP rebinding" if rebinding else "DHCP renewal" if renewal else "DHCP"
+            self.log("%s: %s for %s" % (event, socket.inet_ntoa(yiaddr), mac_str(sta.mac)))
         # Broadcast: sent under the group key.
         self.send_data(sta, self.gw_mac, 0x0800, packet, broadcast=True)
 
@@ -940,11 +946,13 @@ def iter_ies(b):
         i += 2 + n
 
 class Sim:
-    def __init__(self, listen, peer, rekey):
+    def __init__(self, listen, peer, rekey, lease_s, drop_unicast_renewals):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(("127.0.0.1", listen))
         self.peer = ("127.0.0.1", peer)
         self.rekey = rekey
+        self.lease_s = lease_s
+        self.drop_unicast_renewals = drop_unicast_renewals
         self.bss = []
         self.src = bytes([0x02, 0xA0, 0, 0, 0, 0])
 
@@ -1012,9 +1020,11 @@ def main():
     ap.add_argument("--listen", type=int, required=True)
     ap.add_argument("--peer", type=int, required=True)
     ap.add_argument("--rekey", type=float, default=0, help="new group key this many seconds after joining")
+    ap.add_argument("--lease-seconds", type=int, default=3600, help="DHCP lease duration advertised to clients")
+    ap.add_argument("--drop-unicast-renewals", action="store_true", help="withhold T1 requests to test T2 rebinding")
     ap.add_argument("--bss", action="append", help="ssid,channel,security,password,rssi")
     args = ap.parse_args()
-    sim = Sim(args.listen, args.peer, args.rekey)
+    sim = Sim(args.listen, args.peer, args.rekey, args.lease_seconds, args.drop_unicast_renewals)
     specs = args.bss or [
         "justOS-aperta,1,open,,-48",
         "justOS-wpa2,6,wpa2,password-wpa2,-61",

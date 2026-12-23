@@ -33,8 +33,8 @@ const LOADERS: &str = "LOADERS.BIN";
 /// partition.
 pub fn boot_files_of(disk: &Arc<Disk>) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>, Vec<Vec<u8>>), String> {
     let gpt = Gpt::read(disk)?;
-    let (_, lba, sectors, _) = gpt.esp().ok_or("il disco di avvio non ha la partizione EFI")?;
-    let esp = block::view(disk, lba, sectors).ok_or("la partizione EFI esce dal disco")?;
+    let (_, lba, sectors, _) = gpt.esp_units(disk).ok_or("il disco di avvio non ha la partizione EFI")?;
+    let esp = view(disk, lba, sectors).ok_or("la partizione EFI esce dal disco")?;
     let mut fat = Fat32::open(EspIo(esp.clone()), sectors, fat_stamp())?;
     let mut read = |path: &str| -> Result<Vec<u8>, String> {
         let e = fat.lookup(path)?.ok_or_else(|| format!("nella partizione EFI manca {path}"))?;
@@ -71,8 +71,11 @@ fn le64(b: &[u8], at: usize) -> u64 {
 impl Gpt {
     fn read(disk: &Arc<Disk>) -> Result<Gpt, String> {
         let bad = || String::from("la tabella delle partizioni (GPT) del disco non è integra: non la tocco");
+        // The table counts in the disk's sectors; rd and wr in units of
+        // 512 bytes.
+        let per = disk.units_per_sector();
         let mut primary = vec![0u8; SECTOR];
-        rd(disk, 1, &mut primary)?;
+        rd(disk, per, &mut primary)?;
         let header_ok = |h: &[u8]| {
             let size = get32(h, 12) as usize;
             if &h[..8] != b"EFI PART" || !(92..=SECTOR).contains(&size) {
@@ -92,7 +95,7 @@ impl Gpt {
         }
         let bytes = (count * esize).div_ceil(SECTOR) * SECTOR;
         let mut table = vec![0u8; bytes];
-        rd(disk, le64(&primary, 72), &mut table)?;
+        rd(disk, le64(&primary, 72).checked_mul(per).ok_or_else(bad)?, &mut table)?;
         if justzip::crc32(&table[..count * esize]) != get32(&primary, 88) {
             return Err(bad());
         }
@@ -101,7 +104,7 @@ impl Gpt {
             return Err(bad());
         }
         let mut backup = vec![0u8; SECTOR];
-        rd(disk, backup_lba, &mut backup)?;
+        rd(disk, backup_lba * per, &mut backup)?;
         if !header_ok(&backup) || get32(&backup, 88) != get32(&primary, 88) || le64(&backup, 24) != backup_lba {
             return Err(String::from("la copia di riserva della GPT non corrisponde: sistemala prima con Windows (o con un programma per le partizioni)"));
         }
@@ -120,12 +123,19 @@ impl Gpt {
         })
     }
 
+    /// The same with its place in units of 512 bytes.
+    fn esp_units(&self, disk: &Disk) -> Option<(usize, u64, u64, [u8; 16])> {
+        let per = disk.units_per_sector();
+        self.esp().and_then(|(i, first, n, guid)| Some((i, first.checked_mul(per)?, n.checked_mul(per)?, guid)))
+    }
+
     fn free_entry(&self) -> Option<usize> {
         (0..self.count).find(|&i| self.entry(i)[..16].iter().all(|&b| b == 0))
     }
 
     /// Writes both copies with the table changed: the backup first.
     fn write(&mut self, disk: &Arc<Disk>) -> Result<(), String> {
+        let per = disk.units_per_sector();
         let crc = justzip::crc32(&self.table[..self.count * self.esize]);
         for h in [&mut self.backup, &mut self.primary] {
             put32(h, 88, crc);
@@ -134,11 +144,11 @@ impl Gpt {
             let c = justzip::crc32(&h[..size]);
             put32(h, 16, c);
         }
-        wr(disk, le64(&self.backup, 72), &self.table)?;
-        wr(disk, self.backup_lba, &self.backup)?;
+        wr(disk, le64(&self.backup, 72) * per, &self.table)?;
+        wr(disk, self.backup_lba * per, &self.backup)?;
         flush(disk)?;
-        wr(disk, le64(&self.primary, 72), &self.table)?;
-        wr(disk, 1, &self.primary)?;
+        wr(disk, le64(&self.primary, 72) * per, &self.table)?;
+        wr(disk, per, &self.primary)?;
         flush(disk)?;
         let again = Gpt::read(disk)?;
         if again.table != self.table {
@@ -169,12 +179,13 @@ fn fat_stamp() -> (u16, u16) {
 }
 
 /// What the installation next to Windows needs on this disk, checked
-/// without writing: the free space it goes in, or why not.
+/// without writing: the free space it goes in (in units of 512 bytes), or
+/// why not.
 pub fn check(t: &Target) -> Result<(u64, u64), String> {
     if t.disk.readonly {
         return Err(String::from("il disco è protetto da scrittura"));
     }
-    if t.disk.sector_size as usize != SECTOR {
+    if t.disk.sector_size as usize != SECTOR && t.disk.sector_size != 4096 {
         return Err(format!("il disco ha settori da {} byte", t.disk.sector_size));
     }
     let gpt = Gpt::read(&t.disk)?;
@@ -219,13 +230,17 @@ pub fn run(name: &str, code: &str, report: &mut dyn FnMut(&Progress)) -> Result<
     loaders.extend_from_slice(&boot.stage2);
     let mut items = walk().map_err(early)?;
     let disk = t.disk.clone();
+    let per = disk.units_per_sector();
 
     // The EFI partition: planned in memory, so that too little room there
     // stops everything before anything is written.
     let mut gpt = Gpt::read(&disk).map_err(early)?;
-    let (esp_index, esp_lba, esp_sectors, esp_guid) = gpt.esp().ok_or_else(|| early(String::from("la partizione EFI è sparita")))?;
+    let (esp_index, esp_lba, esp_sectors, esp_guid) = gpt.esp_units(&disk).ok_or_else(|| early(String::from("la partizione EFI è sparita")))?;
+    if !esp_lba.checked_add(esp_sectors).is_some_and(|e| e <= u32::MAX as u64) {
+        return Err(early(String::from("la partizione EFI supera il limite LBA a 32 bit")));
+    }
     let slot_bytes = boot.slot_sectors * SECTOR as u64;
-    let esp = block::view(&disk, esp_lba, esp_sectors).ok_or_else(|| early(String::from("la partizione EFI esce dal disco")))?;
+    let esp = view(&disk, esp_lba, esp_sectors).ok_or_else(|| early(String::from("la partizione EFI esce dal disco")))?;
     let mut fat = Fat32::open(EspIo(esp.clone()), esp_sectors, fat_stamp()).map_err(early)?;
     let root = fat.root;
     let plan = (|| -> Result<_, String> {
@@ -261,7 +276,7 @@ pub fn run(name: &str, code: &str, report: &mut dyn FnMut(&Progress)) -> Result<
         sig = crate::rand::u64() as u32;
     }
 
-    let part = block::view(&disk, part_lba, part_sectors).ok_or_else(|| early(String::from("lo spazio libero esce dal disco")))?;
+    let part = view(&disk, part_lba, part_sectors).ok_or_else(|| early(String::from("lo spazio libero esce dal disco")))?;
     let blocks = part_sectors * SECTOR as u64 / BLOCK_SIZE as u64;
     let (nodes_from, nodes_to) = node_table(blocks);
     let sys_bytes: u64 = items.iter().filter(|i| i.kind == Kind::File && !i.apps).map(|i| i.size).sum();
@@ -361,8 +376,8 @@ pub fn run(name: &str, code: &str, report: &mut dyn FnMut(&Progress)) -> Result<
         e.fill(0);
         e[..16].copy_from_slice(&JUSTFS_TYPE);
         e[16..32].copy_from_slice(&guid);
-        e[32..40].copy_from_slice(&part_lba.to_le_bytes());
-        e[40..48].copy_from_slice(&(part_lba + part_sectors - 1).to_le_bytes());
+        e[32..40].copy_from_slice(&(part_lba / per).to_le_bytes());
+        e[40..48].copy_from_slice(&((part_lba + part_sectors) / per - 1).to_le_bytes());
         for (i, w) in "justOS".encode_utf16().enumerate() {
             e[56 + 2 * i..58 + 2 * i].copy_from_slice(&w.to_le_bytes());
         }
@@ -387,11 +402,12 @@ pub fn run(name: &str, code: &str, report: &mut dyn FnMut(&Progress)) -> Result<
 
         // The firmware's boot entry.
         m.item("voce di avvio");
-        let option = efi::load_option(ENTRY, esp_index as u32 + 1, esp_lba, esp_sectors, &esp_guid, LOADER_PATH);
+        let option = efi::load_option(ENTRY, esp_index as u32 + 1, esp_lba / per, esp_sectors / per, &esp_guid, LOADER_PATH);
         efi::add_boot_entry(ENTRY, &option).map_err(|e| {
             format!("justOS è installato, ma il firmware non ha accettato la voce di avvio ({e}): avvialo dal menu di avvio del computer scegliendo il file {LOADER_PATH}")
         })
     })();
+    super::extra::close();
     match result {
         Ok(n) => {
             // The next start (the restart the installer offers) opens

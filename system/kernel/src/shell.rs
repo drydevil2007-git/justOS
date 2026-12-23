@@ -39,6 +39,15 @@ pub fn banner(boot: &crate::boot::BootInfo) {
     println!();
 }
 
+/// Said once the system is up in the debug console (Esc or D at power-on).
+pub fn debug_console_banner() {
+    println!();
+    println!("  {WARN}Console di debug{RESET}: l'interfaccia grafica non parte, il registro resta a schermo.");
+    println!("  {DIM}log [righe] · ps · mem · sysinfo · acpi · verbose off · reboot{RESET}");
+    println!("  {DIM}Per il desktop riavvia senza premere Esc o D.{RESET}");
+    println!();
+}
+
 struct Shell {
     cwd: Path,
     history: Vec<String>,
@@ -92,11 +101,14 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("fetch", "<url> [file]", "scarica dal web (http e https)"),
     ("sha256", "<file>", "la somma SHA-256 di un file"),
     ("sysinfo", "", "informazioni su questo computer"),
+    ("fastfetch", "", "il logo di justOS e le informazioni del sistema (anche: neofetch)"),
+    ("kbdlight", "[livello | on | off | up | down]", "la retroilluminazione della tastiera, se il firmware la fa regolare"),
     ("acpi", "[tree [percorso] | eval <percorso> [n...] | sim <percento> [charging] | off]", "batteria, temperature e firmware (ACPI); sim: una batteria finta per provare l'interfaccia"),
     ("date", "", "data e ora"),
     ("tz", "[list | set <zona> | sync | test]", "il fuso orario e l'ora dalla rete"),
     ("uptime", "", "da quanto tempo il computer è acceso"),
-    ("log", "[righe]", "il giornale di sistema"),
+    ("gpu", "[intel-prova [ID]|amd-prova]", "le schede grafiche; le prove sono GPU finte che non disegnano, per provare i driver di Mesa"),
+    ("log", "[previous | crash] [righe] | save", "il giornale di sistema, anche dell'ultima sessione o di un blocco; save lo scrive sulle chiavette USB"),
     ("verbose", "[on|off]", "mostra sullo schermo i messaggi di debug"),
     ("strace", "[on|off] [failed] [n,n…] [t<tid>]", "scrive nel giornale le chiamate di sistema dei programmi Linux: solo quelle fallite, solo alcune, solo quelle di un thread"),
     ("export", "[NOME=valore | NOME=]", "l'ambiente dei programmi Linux avviati da adesso in poi"),
@@ -111,17 +123,20 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("shutdown", "", "spegne il computer (anche: off)"),
     ("suspend", "[idle | ram] [secondi] | check", "sospende con la memoria accesa (anche: sleep): in RAM (S3) o a corrente accesa (s2idle); si risveglia con un tasto, con il pulsante o dopo i secondi dati"),
     ("install", "[nome]", "installa un programma dal Negozio (anche: pkg); un .deb lo passa a dpkg"),
-    ("deb", "[list | install [-y] <file.deb> | get [-y] <nome> | update | remove <nome>]", "i pacchetti Debian: installa un .deb con quello che gli serve dall'archivio di Debian (come apt), o un pacchetto per nome; il doppio clic su un .deb fa lo stesso, con una finestra"),
+    ("deb", "[list | install [-y] <file.deb> | get [-y] <nome> | update | upgrade [-y] | remove <nome>]", "i pacchetti Debian: installa un .deb con quello che gli serve dall'archivio di Debian (come apt), o un pacchetto per nome; il doppio clic su un .deb fa lo stesso, con una finestra"),
     ("uninstall", "<nome>", "rimuove un programma installato dal Negozio"),
-    ("play", "<file.wav> | stop", "riproduce un file audio"),
+    ("play", "<file> | stop", "riproduce un file audio"),
     ("tone", "[hz] [ms]", "suona una nota (senza valori: 440 Hz per 500 ms)"),
     ("volume", "[0-100]", "mostra o cambia il volume"),
+    ("mic", "[ms]", "gli ingressi audio (microfoni); con una durata registra e dice livello e frequenza"),
     ("output", "[numero]", "le uscite audio (casse, cuffie Bluetooth): le elenca o sceglie dove suona il sistema"),
+    ("share", "[on | off | send <dispositivo> <file> | text <dispositivo> <testo> | accept | decline]", "JustShare: i dispositivi vicini, file e testi verso di loro, accetta o rifiuta ciò che arriva"),
     ("connect", "[on | off | code | send <file> | ring | forget <telefono>]", "JustOS Connect: i telefoni connessi e abbinati, il codice per abbinarne uno, file e squilli verso il telefono"),
     ("hostname", "[nome | check]", "il nome del computer: lo mostra, lo cambia o controlla il pacchetto DHCP che lo manda"),
+    ("lang", "[misses | clear]", "i testi disegnati che il catalogo della lingua dell'interfaccia non ha (per il test delle traduzioni)"),
     ("setup", "[skip]", "la configurazione del primo avvio: a che punto è, o la segna come fatta senza chiedere (per i test automatici)"),
     ("profiles", "[add <profilo> | retry]", "i profili (Base, Studio, Dev Kit): quali ci sono e quali sono scelti, a che punto è l'installazione dei loro programmi; ne aggiunge uno o riprova i programmi non riusciti"),
-    ("display", "[LxA | scale auto|100|125|150|175|200 | primary N | mirror on|off | order N,N...]", "elenca le risoluzioni dello schermo, passa a una di loro, cambia la dimensione dell'interfaccia o la disposizione dei monitor"),
+    ("display", "[LxA | scale auto|100|125|150|175|200 | primary N | mirror on|off | order N,N... | size N LxA|auto]", "elenca le risoluzioni dello schermo, passa a una di loro, cambia la dimensione dell'interfaccia, la disposizione dei monitor o la risoluzione di uno di loro"),
     ("fps", "[auto|60|120|144|240]", "quanti fotogrammi l'interfaccia ha disegnato nell'ultimo secondo; o ne imposta il massimo al secondo"),
 ];
 
@@ -598,7 +613,7 @@ impl Shell {
                     let names: Vec<&str> = dev::keymap::Layout::ALL.iter().map(|l| l.name()).collect();
                     println!("layout: {} (available: {})", input::layout().name(), names.join(", "));
                     if let Some(p) = input::pointer() {
-                        println!("mouse:  moved {}, {}  wheel {}  buttons {:03b}", p.x, p.y, p.wheel, p.buttons);
+                        println!("mouse:  moved {}, {}  wheel {}  buttons {:03b}  sideways {}", p.x, p.y, p.wheel, p.buttons, p.hwheel);
                     }
                 }
                 Some(name) => match dev::keymap::Layout::from_name(name) {
@@ -776,7 +791,14 @@ impl Shell {
                 }
                 ("auto", _, _, _) => crate::gui::settings::update(|x| x.ip_manual.clear()),
                 ("test", _, _, _) => {
-                    println!("{}", if crate::net::manual_self_test() { "net: ok" } else { "\x1b[91mnet: manual address parser wrong\x1b[0m" })
+                    println!(
+                        "{}",
+                        if crate::net::manual_self_test() && crate::net::ipv4_self_test() {
+                            "net: ok"
+                        } else {
+                            "\x1b[91mnet: self-test failed\x1b[0m"
+                        }
+                    )
                 }
                 _ => println!("usage: net | net manual <address>/<prefix> <router> [dns] | net auto | net test"),
             },
@@ -924,6 +946,28 @@ impl Shell {
                 }
             }
             "sysinfo" => self.sysinfo(),
+            "fastfetch" | "neofetch" => crate::fetch::print(),
+            "kbdlight" => {
+                use crate::acpi::kbdlight as kb;
+                match kb::max() {
+                    None => println!("{ERR}nessuna retroilluminazione regolabile (o la regola il firmware da solo con Fn){RESET}"),
+                    Some(max) => {
+                        let now = kb::level();
+                        let want = match rest.first().copied() {
+                            None => None,
+                            Some("on") => Some(max),
+                            Some("off") => Some(0),
+                            Some("up") => Some((now + 1).min(max)),
+                            Some("down") => Some(now.saturating_sub(1)),
+                            Some(n) => n.parse::<u8>().ok().map(|n| n.min(max)),
+                        };
+                        match want {
+                            Some(l) if !kb::set(l) => println!("{ERR}il firmware non ha accettato il livello {l}{RESET}"),
+                            _ => println!("livello {} di {max}", kb::level()),
+                        }
+                    }
+                }
+            }
             "acpi" => self.acpi(&rest),
             "date" => {
                 let t = time::from_epoch(time::now());
@@ -1208,10 +1252,74 @@ impl Shell {
                 let s = time::uptime_ms() / 1000;
                 println!("up {}h {:02}m {:02}s", s / 3600, s / 60 % 60, s % 60);
             }
-            "log" | "journal" => {
-                let n: usize = rest.first().and_then(|s| s.parse().ok()).unwrap_or(40);
+            "gpu" => match rest.first().copied() {
+                Some("intel-prova") => {
+                    let list = &crate::linux::i915::TEST_DEVICES;
+                    let id = rest.get(1).and_then(|s| u16::from_str_radix(s, 16).ok()).unwrap_or(list[0].0);
+                    let Some(which) = list.iter().position(|d| d.0 == id) else {
+                        println!("GPU finte: {}", list.iter().map(|d| alloc::format!("{:04x} {}", d.0, d.1)).collect::<Vec<_>>().join(", "));
+                        return;
+                    };
+                    if crate::linux::i915::register_test_device(which) {
+                        println!("/dev/dri/renderD129: Intel {} (8086:{id:04x}), finta: non disegna", list[which].1);
+                    } else {
+                        println!("c'è già una GPU Intel");
+                    }
+                }
+                Some("amd-prova") => {
+                    if crate::linux::amdgpu::register_test_device() {
+                        println!("/dev/dri/renderD130: AMD Navi 21 (1002:73bf), finta: non disegna");
+                    } else {
+                        println!("c'è già una GPU AMD");
+                    }
+                }
+                None => {
+                    if let Some(g) = crate::dev::gpu::get() {
+                        println!("/dev/dri/renderD128: virtio-gpu {:04x}:{:04x}", g.info.vendor, g.info.device);
+                    }
+                    if let Some(d) = crate::linux::i915::device() {
+                        println!("/dev/dri/renderD129: Intel {:04x}", d.info.device);
+                    }
+                    if let Some(d) = crate::linux::amdgpu::device() {
+                        println!("/dev/dri/renderD130: AMD {:04x}", d.ids.device);
+                    }
+                }
+                _ => println!("usage: gpu [intel-prova|amd-prova]"),
+            },
+            "log" | "journal" if rest.first() == Some(&"save") => {
                 let j = crate::console::journal();
-                let text = String::from_utf8_lossy(&j);
+                let mut saved = 0;
+                for v in fs::volumes() {
+                    if !v.removable() || v.read_only() {
+                        continue;
+                    }
+                    let path = fs::Path::root(&v.name).join("justos-log.txt");
+                    match fs::write_file(&path, &j) {
+                        Ok(()) => {
+                            fs::sync_all();
+                            println!("saved {path} ({} KiB)", j.len() / 1024);
+                            saved += 1;
+                        }
+                        Err(e) => println!("{path}: {e}"),
+                    }
+                }
+                if saved == 0 {
+                    println!("no USB stick to write to");
+                }
+            }
+            "log" | "journal" => {
+                let old = rest.first().copied().filter(|s| matches!(*s, "previous" | "crash"));
+                let n: usize = rest.get(old.is_some() as usize).and_then(|s| s.parse().ok()).unwrap_or(40);
+                let text = match old {
+                    Some(which) => match crate::syslog::old(which) {
+                        Some(t) => t,
+                        None => {
+                            println!("log: there is no {which} log");
+                            return;
+                        }
+                    },
+                    None => String::from_utf8_lossy(&crate::console::journal()).into_owned(),
+                };
                 let lines: Vec<&str> = text.lines().collect();
                 for l in &lines[lines.len().saturating_sub(n)..] {
                     println!("{l}");
@@ -1271,6 +1379,28 @@ impl Shell {
                     println!("a test camera is on");
                 }
                 ["off"] => crate::dev::camera::remove(u32::MAX),
+                // Watches a camera until a picture comes (at most 15 s):
+                // its size and the colour of four points across its middle.
+                ["grab", id] => {
+                    let Ok(id) = id.parse::<u32>() else {
+                        println!("{ERR}usage: camera grab <id>{RESET}");
+                        return;
+                    };
+                    let until = crate::time::uptime_ms() + 15_000;
+                    loop {
+                        if let Some((w, h, px, _)) = crate::dev::camera::latest(id, 0) {
+                            let row = (h / 2 * w) as usize;
+                            let at = |x: u32| px[row + (x * w / 8) as usize] & 0xFF_FFFF;
+                            println!("camera {id}: {w}x{h}, #{:06x} #{:06x} #{:06x} #{:06x}", at(1), at(3), at(5), at(7));
+                            break;
+                        }
+                        if crate::time::uptime_ms() >= until {
+                            println!("{ERR}camera {id}: no picture{RESET}");
+                            break;
+                        }
+                        crate::task::sleep_ms(100);
+                    }
+                }
                 _ => {
                     for c in crate::dev::camera::list() {
                         println!("{} {}", c.id, c.name);
@@ -1329,28 +1459,12 @@ impl Shell {
             "uninstall" => self.uninstall(rest.first().copied()),
             "kpanic" => panic!("stopped on purpose (kpanic)"),
             "play" => {
-                if need(1, "<file.wav> | stop") {
+                if need(1, "<file> | stop") {
                     if rest[0] == "stop" {
                         crate::dev::audio::stop();
-                        return;
-                    }
-                    let Some(p) = self.path(rest[0]) else { return };
-                    let sound = fs::read_file(&p).map_err(|e| alloc::format!("{e}"));
-                    match sound.and_then(|b| crate::dev::audio::parse_wav(&b).map_err(String::from)) {
-                        Ok(s) => {
-                            let (rate, ch, len) = (s.rate, s.channels, s.seconds_x10());
-                            match crate::dev::audio::play(s) {
-                                Ok(()) => println!(
-                                    "playing {}: {rate} Hz, {ch} channel{}, {}.{} s",
-                                    rest[0],
-                                    if ch == 1 { "" } else { "s" },
-                                    len / 10,
-                                    len % 10
-                                ),
-                                Err(e) => println!("{ERR}{e}{RESET}"),
-                            }
-                        }
-                        Err(e) => println!("{ERR}{}: {e}{RESET}", rest[0]),
+                        crate::player::console(None);
+                    } else if let Some(p) = self.path(rest[0]) {
+                        crate::player::console(Some(&alloc::format!("{p}")));
                     }
                 }
             }
@@ -1359,6 +1473,31 @@ impl Shell {
                 let ms = rest.get(1).and_then(|v| v.parse().ok()).unwrap_or(500u32).min(10_000);
                 if let Err(e) = crate::dev::audio::play(crate::dev::audio::tone(hz, ms)) {
                     println!("{ERR}{e}{RESET}");
+                }
+            }
+            "mic" => {
+                let ins = crate::dev::capture::list();
+                if ins.is_empty() {
+                    println!("no sound input");
+                }
+                for i in &ins {
+                    println!("  mic{} {}, {} Hz, {} channels", i.index, i.name, i.rate, i.channels);
+                }
+                if let Some(ms) = rest.first().and_then(|v| v.parse::<u64>().ok()) {
+                    // A recording of the microphone: how loud, and the
+                    // pitch of the loud part (rising zero crossings).
+                    let rate = 48_000u64;
+                    let rec = crate::dev::capture::open_recording(crate::dev::capture::Source::Mic, rate as u32, false);
+                    task::sleep_ms(ms.min(4000));
+                    let frames = rec.take(usize::MAX);
+                    rec.close();
+                    let peak = frames.iter().map(|f| f[0].unsigned_abs()).max().unwrap_or(0);
+                    let first = frames.iter().position(|f| f[0].unsigned_abs() > 300).unwrap_or(frames.len());
+                    let last = frames.iter().rposition(|f| f[0].unsigned_abs() > 300).map_or(first, |i| i + 1);
+                    let loud = &frames[first..last.max(first)];
+                    let crossings = loud.windows(2).filter(|w| w[0][0] < 0 && w[1][0] >= 0).count() as u64;
+                    let hz = crossings * rate / (loud.len() as u64).max(1);
+                    println!("recorded {} frames: peak {peak}, {} ms loud, about {hz} Hz", frames.len(), loud.len() as u64 * 1000 / rate);
                 }
             }
             "output" => match rest.first() {
@@ -1435,6 +1574,54 @@ impl Shell {
                 }
                 _ => println!("uso: connect [on | off | code | send <file> | ring | forget <telefono>]"),
             },
+            "share" => {
+                // A device by name or id, or an address (ip[:port]).
+                let target = |who: &str| -> Option<(crate::net::Ip, u16, String)> {
+                    if let Some(d) = crate::share::devices().into_iter().find(|d| d.name == who || d.id == who) {
+                        return Some((d.ip, d.port, d.name));
+                    }
+                    let (ip, port) = who.split_once(':').map_or((who, None), |(a, p)| (a, p.parse().ok()));
+                    crate::net::Ip::parse(ip).map(|ip| (ip, port.unwrap_or(crate::share::PORT), String::from(who)))
+                };
+                match rest.first().copied() {
+                    None | Some("status") => {
+                        let ip = crate::net::address().map(|ip| alloc::format!("{ip}")).unwrap_or_else(|| "-".into());
+                        println!("JustShare: {} ({ip}, porta {})", if crate::share::visible() { "visibile" } else { "nascosto" }, crate::share::PORT);
+                        for d in crate::share::devices() {
+                            println!("  vicino: {} ({}, {}:{})", d.name, d.kind, d.ip, d.port);
+                        }
+                        if let Some(o) = crate::share::offer() {
+                            println!("  {} vuole inviare {} file, codice {:06}: share accept | share decline", o.from, o.files.len(), o.code);
+                        }
+                        for t in crate::share::transfers() {
+                            println!("  {} {} {}: {}/{} {:?} codice {:06}", if t.out { "->" } else { "<-" }, t.peer, t.what, t.done, t.size, t.state, t.code);
+                        }
+                    }
+                    Some("on") => crate::share::set_visible(true),
+                    Some("off") => crate::share::set_visible(false),
+                    Some(a @ ("accept" | "decline")) => match crate::share::offer() {
+                        Some(o) => crate::share::answer(o.id, a == "accept"),
+                        None => println!("{ERR}nessuna richiesta{RESET}"),
+                    },
+                    Some(kind @ ("send" | "text")) if rest.len() >= 3 => match target(rest[1]) {
+                        Some((ip, port, name)) => {
+                            let arg = rest[2..].join(" ");
+                            let r = if kind == "send" {
+                                let path = Path::parse(&arg, &self.cwd).map(|p| alloc::format!("{p}")).unwrap_or(arg);
+                                crate::share::send_to(ip, port, &name, alloc::vec![path], None)
+                            } else {
+                                crate::share::send_to(ip, port, &name, Vec::new(), Some(arg))
+                            };
+                            match r {
+                                Ok(()) => println!("invio a {name}: share per vedere come va"),
+                                Err(e) => println!("{ERR}{e}{RESET}"),
+                            }
+                        }
+                        None => println!("{ERR}dispositivo non trovato{RESET}"),
+                    },
+                    _ => println!("uso: share [on | off | send <dispositivo> <file> | text <dispositivo> <testo> | accept | decline]"),
+                }
+            }
             "hostname" => match rest.first().copied() {
                 None => println!("{} ({})", crate::host::hostname(), crate::host::name()),
                 Some("check") => {
@@ -1455,6 +1642,16 @@ impl Shell {
                         println!("{} ({})", crate::host::hostname(), crate::host::name());
                     }
                 },
+            },
+            "lang" => match rest.first().copied() {
+                Some("misses") => {
+                    for t in justlang::misses() {
+                        println!("MISS {}", t.replace('\n', "\\n"));
+                    }
+                    println!("MISS-END");
+                }
+                Some("clear") => justlang::clear_misses(),
+                _ => println!("{ERR}usage: lang misses|clear{RESET}"),
             },
             "setup" => match rest.first().copied() {
                 None => println!("first-start setup: {}", if crate::gui::setup_done() { "done" } else { "not done yet" }),
@@ -1489,8 +1686,19 @@ impl Shell {
                 }
                 _ => println!("{ERR}usage: profiles [add <profilo> | retry]{RESET}"),
             },
+            "display" if rest.first() == Some(&"size") => self.monitor_size(rest.get(1).copied(), rest.get(2).copied()),
             "display" => self.display(rest.first().copied(), rest.get(1).copied()),
             "fps" => self.fps(rest.first().copied()),
+            // Where the pointer is, to try mice, tablets and touch screens
+            // from the serial console.
+            "pointer" => match crate::dev::input::pointer() {
+                Some(p) => {
+                    let (w, h) = crate::console::pixel_size().unwrap_or((justdk::ABS_MAX as usize + 1, justdk::ABS_MAX as usize + 1));
+                    let how = if p.touch { "touch" } else if p.absolute { "absolute" } else { "relative" };
+                    println!("pointer: {} {} of {w}x{h}, buttons {}, {how}", p.x, p.y, p.buttons);
+                }
+                None => println!("pointer: none yet"),
+            },
             "gesture" => match (rest.first().copied(), rest.get(1).and_then(|v| v.parse::<i32>().ok())) {
                 (Some("end"), None) => crate::dev::input::inject_swipe(crate::dev::input::Swipe::End),
                 (Some(x), Some(y)) if x.parse::<i32>().is_ok() => {
@@ -1691,8 +1899,9 @@ impl Shell {
                 if list.is_empty() {
                     println!("no packages installed from .deb files");
                 }
+                let width = list.iter().map(|(n, _, _)| n.len()).max().unwrap_or(0) + 2;
                 for (name, version, about) in list {
-                    println!("  {BOLD}{name:<24}{RESET}{DIM}{version} · {about}{RESET}");
+                    println!("  {BOLD}{name:<width$}{RESET}{DIM}{version} · {about}{RESET}");
                 }
             }
             (Some("install"), Some(file)) => {
@@ -1713,11 +1922,24 @@ impl Shell {
                     Err(e) => println!("{ERR}{e}{RESET}"),
                 }
             }
+            (Some("upgrade"), _) => {
+                let mut shown = String::new();
+                match debinst::prepare_upgrade(&mut |s| Self::index_step(&mut shown, &s)) {
+                    Ok(None) => println!("{OK}tutti i pacchetti sono aggiornati{RESET}"),
+                    Ok(Some((p, list))) => {
+                        for (name, old, new) in &list {
+                            println!("  {BOLD}{name}{RESET} {DIM}{old} → {new}{RESET}");
+                        }
+                        self.deb_install("upgrade", Ok(p), yes);
+                    }
+                    Err(e) => println!("{ERR}{e}{RESET}"),
+                }
+            }
             (Some("remove"), Some(name)) => match debinst::remove(name) {
                 Ok(log) => println!("{log}"),
                 Err(e) => println!("{ERR}{name}: {e}{RESET}"),
             },
-            _ => println!("usage: deb [list | install [-y] <file.deb> | get [-y] <name> | update | remove <name>]"),
+            _ => println!("usage: deb [list | install [-y] <file.deb> | get [-y] <name> | update | upgrade [-y] | remove <name>]"),
         }
     }
 
@@ -1822,7 +2044,7 @@ impl Shell {
         if name.to_ascii_lowercase().ends_with(".deb") {
             return self.deb(&["install", name]);
         }
-        // A package file (.tar.gz, .zip, .pkg...).
+        // A package file (.tar.gz, .zip...).
         if crate::store::is_package(name) {
             let Some(p) = self.path(name) else { return };
             match crate::store::install_file(&alloc::format!("{p}")) {
@@ -2025,11 +2247,26 @@ impl Shell {
         }
         let mode = arg.split_once('x').and_then(|(w, h)| Some(justdk::DisplayMode { width: w.parse().ok()?, height: h.parse().ok()? }));
         let Some(mode) = mode else {
-            println!("{ERR}usage: display [WxH | scale auto|100|125|150|175|200 | theme dark|light|auto | accent RRGGBB|none | primary N | mirror on|off | order N,N...]{RESET}");
+            println!("{ERR}usage: display [WxH | scale auto|100|125|150|175|200 | theme dark|light|auto | accent RRGGBB|none | primary N | mirror on|off | order N,N... | size N WxH|auto]{RESET}");
             return;
         };
         match crate::gui::change_resolution(mode) {
             Ok(()) => println!("screen {}x{}", mode.width, mode.height),
+            Err(e) => println!("{ERR}{e}{RESET}"),
+        }
+    }
+
+    /// `display size N WxH|auto`: the resolution of one monitor side by
+    /// side (auto: the one it prefers).
+    fn monitor_size(&self, output: Option<&str>, size: Option<&str>) {
+        let output = output.and_then(|o| o.parse::<u32>().ok());
+        let mode = size.and_then(|s| s.split_once('x')).and_then(|(w, h)| Some(justdk::DisplayMode { width: w.parse().ok()?, height: h.parse().ok()? }));
+        let (Some(output), Some(size)) = (output, size.filter(|s| *s == "auto" || mode.is_some())) else {
+            println!("{ERR}usage: display size N WxH|auto{RESET}");
+            return;
+        };
+        match crate::gui::change_monitor_size(output, mode) {
+            Ok(()) => println!("output {output}: {size}"),
             Err(e) => println!("{ERR}{e}{RESET}"),
         }
     }

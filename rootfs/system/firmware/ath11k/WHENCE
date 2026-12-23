@@ -1,0 +1,21 @@
+Firmware for Qualcomm Wi-Fi 6 cards (QCA6390, WCN6855), loaded by the
+ath11k driver (system/drivers/ath11k).
+
+Source: linux-firmware, https://gitlab.com/kernel-firmware/linux-firmware
+Branch: main, fetched 2026-12-21. Files not modified.
+Licence: LICENSE.QualcommAtheros-ath10k
+
+File: ath11k/QCA6390/hw2.0/amss.bin
+  sha256 8ab2a06422e3989012df423bb6a156fde2c3feb4cd5db4c5d3588f674dc872ff
+File: ath11k/QCA6390/hw2.0/board-2.bin
+  sha256 4aa9f0fe15e9e2b6f9bb13b7187ed8ce035d9d46fb65fac5d5eba2c4e7edc091
+File: ath11k/QCA6390/hw2.0/m3.bin
+  sha256 1921d25edb52f90a7a0acc7275861e14399f904d579aae9f7ab1c4d28533fad6
+File: ath11k/WCN6855/hw2.0/amss.bin
+  sha256 3557a7dd8bc800dd844f06d7b24e31c091d9d7ea0e3bb96161adf0862a755de3
+File: ath11k/WCN6855/hw2.0/board-2.bin
+  sha256 3a92de58509ee13d417241a6b17be446fa3b0fa938c4cbd8492b1be25ae0f4a7
+File: ath11k/WCN6855/hw2.0/m3.bin
+  sha256 0c590881870d0e6e98fc7d393ce05690e09287933b1b535e935bf5d98b77713f
+File: ath11k/WCN6855/hw2.0/regdb.bin
+  sha256 e1b774b1feda4cab01f5a26089124059539fc31544ac34129dce45c8ff26d645

@@ -4,15 +4,19 @@
 //! from a running system matches a disk image; and a reader for one file,
 //! to take the UEFI loader from the disk the system started from and to
 //! read back what was written.
+//!
+//! On a disk with sectors of 4096 bytes the volume has those too (the
+//! firmware reads it in the disk's sectors), and clusters of one sector.
 
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
+/// The unit the reader counts in, whatever the volume's sectors are.
 const SECTOR: usize = 512;
-const SECTORS_PER_CLUSTER: usize = 4;
-const CLUSTER: usize = SECTOR * SECTORS_PER_CLUSTER;
+/// A cluster, unless the disk's sectors are bigger.
+const CLUSTER: usize = 2048;
 const RESERVED_SECTORS: usize = 4;
 const FATS: usize = 2;
 const ROOT_ENTRIES: usize = 512;
@@ -105,12 +109,14 @@ struct Writer {
     fat: Vec<u16>,
     next: usize,
     data_start: usize,
+    /// Bytes.
+    cluster: usize,
     out: Layout,
 }
 
 impl Writer {
     fn alloc(&mut self, bytes: u64) -> Result<u16, String> {
-        let count = (bytes as usize).div_ceil(CLUSTER).max(1);
+        let count = (bytes as usize).div_ceil(self.cluster).max(1);
         if self.next + count > self.fat.len() {
             return Err("la partizione di avvio è piena".to_string());
         }
@@ -123,7 +129,7 @@ impl Writer {
     }
 
     fn offset(&self, cluster: u16) -> u64 {
-        (self.data_start + (cluster as usize - 2) * CLUSTER) as u64
+        (self.data_start + (cluster as usize - 2) * self.cluster) as u64
     }
 
     fn write_dir(&mut self, dir: &Dir, own: u16, parent: u16, path: &str) -> Result<Vec<u8>, String> {
@@ -148,7 +154,7 @@ impl Writer {
             let mut contents = self.write_dir(sub, cluster, own, &format!("{path}{name}/"))?;
             // Whole clusters: what the disk held there before must not
             // read as more entries.
-            contents.resize((bytes as usize).div_ceil(CLUSTER).max(1) * CLUSTER, 0);
+            contents.resize((bytes as usize).div_ceil(self.cluster).max(1) * self.cluster, 0);
             let at = self.offset(cluster);
             self.out.dirs.push((at, contents));
             table.extend_from_slice(&dir_entry(short_name(name)?, ATTR_DIR, cluster, 0));
@@ -158,16 +164,19 @@ impl Writer {
 }
 
 /// Lays out a FAT16 volume of `size` bytes holding `files` (paths with
-/// '/', and sizes); `hidden` is the partition's first sector on the disk.
-pub fn build(size: u64, hidden: u64, files: &[(&str, u64)]) -> Result<Layout, String> {
-    let total = (size as usize) / SECTOR;
-    let root_sectors = ROOT_ENTRIES * 32 / SECTOR;
-    let clusters_estimate = (total - RESERVED_SECTORS - root_sectors) / SECTORS_PER_CLUSTER;
-    let fat_sectors = ((clusters_estimate + 2) * 2).div_ceil(SECTOR);
+/// '/', and sizes) on a disk with sectors of `sector` bytes; `hidden` is
+/// the partition's first sector on the disk.
+pub fn build(size: u64, sector: usize, hidden: u64, files: &[(&str, u64)]) -> Result<Layout, String> {
+    let cluster = CLUSTER.max(sector);
+    let per_cluster = cluster / sector;
+    let total = (size as usize) / sector;
+    let root_sectors = ROOT_ENTRIES * 32 / sector;
+    let clusters_estimate = (total - RESERVED_SECTORS - root_sectors) / per_cluster;
+    let fat_sectors = ((clusters_estimate + 2) * 2).div_ceil(sector);
     let unaligned = RESERVED_SECTORS + FATS * fat_sectors + root_sectors;
-    let reserved = RESERVED_SECTORS + unaligned.next_multiple_of(SECTORS_PER_CLUSTER) - unaligned;
+    let reserved = RESERVED_SECTORS + unaligned.next_multiple_of(per_cluster) - unaligned;
     let data_start = reserved + FATS * fat_sectors + root_sectors;
-    let clusters = (total - data_start) / SECTORS_PER_CLUSTER;
+    let clusters = (total - data_start) / per_cluster;
     if !(4085..65525).contains(&clusters) {
         return Err(format!("una partizione di avvio di {} MiB non può essere FAT16", size >> 20));
     }
@@ -181,21 +190,22 @@ pub fn build(size: u64, hidden: u64, files: &[(&str, u64)]) -> Result<Layout, St
     let mut w = Writer {
         fat: vec![0; clusters + 2],
         next: 2,
-        data_start: data_start * SECTOR,
-        out: Layout { head: vec![0; data_start * SECTOR], dirs: Vec::new(), files: Vec::new() },
+        data_start: data_start * sector,
+        cluster,
+        out: Layout { head: vec![0; data_start * sector], dirs: Vec::new(), files: Vec::new() },
     };
     w.fat[0] = 0xFFF8;
     w.fat[1] = 0xFFFF;
     let root_table = w.write_dir(&root, 0, 0, "")?;
     let mut out = w.out;
-    let root_at = (reserved + FATS * fat_sectors) * SECTOR;
+    let root_at = (reserved + FATS * fat_sectors) * sector;
     out.head[root_at..root_at + root_table.len()].copy_from_slice(&root_table);
 
-    let b = &mut out.head[..SECTOR];
+    let b = &mut out.head[..sector];
     b[0..3].copy_from_slice(&[0xEB, 0x3C, 0x90]);
     b[3..11].copy_from_slice(b"JUSTOS  ");
-    b[11..13].copy_from_slice(&(SECTOR as u16).to_le_bytes());
-    b[13] = SECTORS_PER_CLUSTER as u8;
+    b[11..13].copy_from_slice(&(sector as u16).to_le_bytes());
+    b[13] = per_cluster as u8;
     b[14..16].copy_from_slice(&(reserved as u16).to_le_bytes());
     b[16] = FATS as u8;
     b[17..19].copy_from_slice(&(ROOT_ENTRIES as u16).to_le_bytes());
@@ -219,16 +229,16 @@ pub fn build(size: u64, hidden: u64, files: &[(&str, u64)]) -> Result<Layout, St
 
     let fat_bytes: Vec<u8> = w.fat.iter().flat_map(|e| e.to_le_bytes()).collect();
     for i in 0..FATS {
-        let at = (reserved + i * fat_sectors) * SECTOR;
+        let at = (reserved + i * fat_sectors) * sector;
         out.head[at..at + fat_bytes.len()].copy_from_slice(&fat_bytes);
     }
     Ok(out)
 }
 
-/// Reads whole sectors of a partition: (first sector, buffer).
+/// Reads a partition in units of 512 bytes: (first unit, buffer).
 pub type ReadFn<'a> = dyn FnMut(u64, &mut [u8]) -> Result<(), String> + 'a;
 
-/// A FAT16 volume being read.
+/// A FAT16 volume being read; numbers in units of 512 bytes.
 struct Volume {
     per_cluster: u64,
     data_lba: u64,
@@ -241,23 +251,25 @@ impl Volume {
         let mut b = vec![0u8; SECTOR];
         read(0, &mut b)?;
         let get16 = |at: usize| u16::from_le_bytes([b[at], b[at + 1]]) as u64;
-        if b[510] != 0x55 || b[511] != 0xAA || get16(11) != SECTOR as u64 || b[13] == 0 || b[16] == 0 {
+        if b[510] != 0x55 || b[511] != 0xAA || ![512, 1024, 2048, 4096].contains(&get16(11)) || b[13] == 0 || b[16] == 0 {
             return Err("la partizione di avvio non è FAT".to_string());
         }
-        let per_cluster = b[13] as u64;
-        let reserved = get16(14);
+        // Units in a sector of the volume.
+        let per = get16(11) / SECTOR as u64;
+        let per_cluster = b[13] as u64 * per;
+        let reserved = get16(14) * per;
         let fats = b[16] as u64;
         let root_entries = get16(17);
-        let fat_sectors = get16(22);
+        let fat_sectors = get16(22) * per;
         if fat_sectors == 0 || root_entries == 0 {
             return Err("la partizione di avvio non è FAT16".to_string());
         }
         let total = match get16(19) {
             0 => u32::from_le_bytes([b[32], b[33], b[34], b[35]]) as u64,
             n => n,
-        };
+        } * per;
         let root_lba = reserved + fats * fat_sectors;
-        let root_sectors = (root_entries * 32).div_ceil(SECTOR as u64);
+        let root_sectors = (root_entries * 32).div_ceil(get16(11)) * per;
         let data_lba = root_lba + root_sectors;
         let clusters = total.saturating_sub(data_lba) / per_cluster;
         let mut fat = vec![0u8; fat_sectors as usize * SECTOR];

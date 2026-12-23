@@ -1,0 +1,19 @@
+# live cd
+# Debian's programs from the live CD, whose disk is in memory: a small one
+# goes in, Firefox says how much room it wants or goes in too (#17).
+wait 40
+shot live
+serial deb get hello
+wait 60
+serial cd sys:/usr/bin
+serial ./hello
+wait 3
+serial cd sys:/
+serial deb get firefox-esr
+wait 150
+serial deb list
+serial mem
+wait 3
+shot after
+serial shutdown
+wait 10

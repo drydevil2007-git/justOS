@@ -17,12 +17,14 @@ mod arch;
 mod boot;
 mod bt;
 mod connect;
+mod share;
 mod console;
 mod dev;
 mod driver;
 mod efi;
 mod dropzone;
 mod freeze;
+mod fetch;
 mod fs;
 mod gui;
 mod host;
@@ -31,6 +33,7 @@ mod ipc;
 mod linux;
 mod mem;
 mod net;
+mod player;
 mod profiles;
 mod rand;
 mod sandbox;
@@ -39,6 +42,7 @@ mod shell;
 mod sleep;
 mod store;
 mod sync;
+mod syslog;
 mod sysupdate;
 mod task;
 mod time;
@@ -116,6 +120,13 @@ extern "C" fn kmain(boot_phys: u64) -> ! {
         efi::init(boot.efi_system_table);
     }
 
+    // Esc or D at power-on (the loader saw it): the debug console.
+    let debug_console = boot.flags & boot::FLAG_DEBUG_CONSOLE != 0;
+    if debug_console {
+        console::set_debug_boot();
+        console::early("debug console: the log and the shell, no desktop\n");
+    }
+
     cpu::enable_sse();
     cpu::detect_emulation();
     gdt::init();
@@ -126,7 +137,9 @@ extern "C" fn kmain(boot_phys: u64) -> ! {
     pit::init();
     mem::init(&boot);
     console::init_screen(&boot);
-    gui::boot_start();
+    if !debug_console {
+        gui::boot_start();
+    }
     time::init();
     task::init();
     gui::boot_progress(8);
@@ -134,8 +147,7 @@ extern "C" fn kmain(boot_phys: u64) -> ! {
 
     dev::irq::attach_kernel(4, console::serial::irq_handler);
     console::serial::enable_rx_irq();
-    pic::unmask(0);
-    cpu::enable_irq();
+    arch::tick::start();
 
     let (free, usable) = mem::frame::stats();
     info!("kernel", "{} of memory, {} free", util::Size(usable), util::Size(free));
@@ -180,15 +192,21 @@ extern "C" fn kmain(boot_phys: u64) -> ! {
     driver::process_inbox();
     driver::start_monitor();
     host::load();
+    syslog::start();
     net::start();
     net::wifi::start();
     ipc::start_services();
     connect::start();
+    share::start();
     appupdate::start();
     profiles::resume();
     gui::boot_progress(82);
 
-    gui::start();
+    if debug_console {
+        shell::debug_console_banner();
+    } else {
+        gui::start();
+    }
     linux::pulse::start();
     sysupdate::start();
     if gui::active() {
@@ -199,5 +217,6 @@ extern "C" fn kmain(boot_phys: u64) -> ! {
 
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
-    console::panic_screen(format_args!("kernel panic: {info}"));
+    let irq = arch::cpu::irq_save();
+    console::panic_screen(irq, format_args!("kernel panic: {info}"));
 }

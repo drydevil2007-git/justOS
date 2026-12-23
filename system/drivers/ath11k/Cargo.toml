@@ -1,0 +1,26 @@
+[package]
+name = "ath11k"
+description = "justOS driver: Qualcomm Wi-Fi 6 cards (QCA6390, WCN6855)"
+version = "0.2.0"
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+license = "BSD-3-Clause-Clear"
+
+# The protocol encoders are plain Rust, tested on the build machine.
+[lib]
+name = "ath11k_fw"
+path = "src/fw.rs"
+test = true
+
+[[bin]]
+name = "ath11k"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+justdrv.workspace = true
+
+[lints]
+workspace = true

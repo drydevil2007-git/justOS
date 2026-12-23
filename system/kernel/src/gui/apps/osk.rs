@@ -216,7 +216,7 @@ pub struct Osk {
 impl Osk {
     pub fn new() -> Osk {
         Osk {
-            us: input::layout() == Layout::Us,
+            us: input::layout() != Layout::It,
             shift: false,
             caps: false,
             ctrl: false,

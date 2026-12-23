@@ -1,0 +1,655 @@
+//! Registers, start-up values and clear state of GC 10.3 (RDNA2), generated from
+//! AMD's register headers (GC 10.1 for the engine, 10.3 for its memory hub),
+//! `clearstate_gfx10.h` and the golden register tables of `gfx_v10_0.c`, which
+//! carry this notice:
+//!
+//! Copyright 2019 Advanced Micro Devices, Inc.
+//!
+//! Permission is hereby granted, free of charge, to any person obtaining a
+//! copy of this software and associated documentation files (the "Software"),
+//! to deal in the Software without restriction, including without limitation
+//! the rights to use, copy, modify, merge, publish, distribute, sublicense,
+//! and/or sell copies of the Software, and to permit persons to whom the
+//! Software is furnished to do so, subject to the following conditions:
+//!
+//! The above copyright notice and this permission notice shall be included in
+//! all copies or substantial portions of the Software.
+//!
+//! THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+//! IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+//! FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+//! THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
+//! OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+//! ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+//! OTHER DEALINGS IN THE SOFTWARE.
+
+/// A register of the GC block: `(segment, offset in dwords)`.
+pub type Reg = (usize, u32);
+
+/// The registers the driver names.
+pub mod r {
+    use super::Reg;
+    pub const GRBM_CNTL: Reg = (0, 0xda0);
+    pub const GRBM_STATUS: Reg = (0, 0xda4);
+    pub const GRBM_GFX_CNTL: Reg = (0, 0xdc2);
+    pub const GRBM_GFX_INDEX: Reg = (1, 0x2200);
+    pub const GRBM_CAM_INDEX: Reg = (1, 0x5a04);
+    pub const GRBM_CAM_DATA: Reg = (1, 0x5a05);
+    pub const GRBM_CAM_DATA_UPPER: Reg = (1, 0x5a06);
+    pub const SCRATCH_REG0: Reg = (1, 0x2040);
+    pub const RLC_CSIB_ADDR_HI: Reg = (1, 0x4ca3);
+    pub const RLC_CSIB_ADDR_LO: Reg = (1, 0x4ca2);
+    pub const RLC_CSIB_LENGTH: Reg = (1, 0x4ca4);
+    pub const RLC_SRM_CNTL: Reg = (1, 0x4c80);
+    pub const RLC_SPM_MC_CNTL: Reg = (1, 0x4c71);
+    pub const RLC_RLCS_BOOTLOAD_STATUS: Reg = (1, 0x4e8d);
+    pub const RLC_CNTL: Reg = (1, 0x4c00);
+    pub const CP_STAT: Reg = (0, 0xf40);
+    pub const CP_BUSY_STAT: Reg = (0, 0xf3f);
+    pub const CP_STALLED_STAT1: Reg = (0, 0xf3d);
+    pub const CP_CPF_STATUS: Reg = (0, 0xe27);
+    pub const CP_ME_CNTL: Reg = (0, 0xf56);
+    pub const CP_MAX_CONTEXT: Reg = (0, 0x1e4e);
+    pub const CP_DEVICE_ID: Reg = (0, 0x1deb);
+    pub const CP_RB_WPTR_DELAY: Reg = (0, 0xf61);
+    pub const CP_RB_VMID: Reg = (0, 0x1df1);
+    pub const CP_RB0_CNTL: Reg = (0, 0x1de1);
+    pub const CP_RB0_WPTR: Reg = (0, 0x1df4);
+    pub const CP_RB0_WPTR_HI: Reg = (0, 0x1df5);
+    pub const CP_RB0_RPTR: Reg = (0, 0xf60);
+    pub const CP_RB0_RPTR_ADDR: Reg = (0, 0x1de3);
+    pub const CP_RB0_RPTR_ADDR_HI: Reg = (0, 0x1de4);
+    pub const CP_RB_WPTR_POLL_ADDR_LO: Reg = (0, 0x1e8b);
+    pub const CP_RB_WPTR_POLL_ADDR_HI: Reg = (0, 0x1e8c);
+    pub const CP_RB0_BASE: Reg = (0, 0x1de0);
+    pub const CP_RB0_BASE_HI: Reg = (0, 0x1e51);
+    pub const CP_RB_ACTIVE: Reg = (0, 0x1f40);
+    pub const CP_RB_DOORBELL_CONTROL: Reg = (0, 0x1e8d);
+    pub const CP_RB_DOORBELL_RANGE_LOWER: Reg = (0, 0x1dfa);
+    pub const CP_RB_DOORBELL_RANGE_UPPER: Reg = (0, 0x1dfb);
+    pub const DB_RING_CONTROL: Reg = (0, 0x13bb);
+    pub const SH_MEM_CONFIG: Reg = (0, 0x10ad);
+    pub const SH_MEM_BASES: Reg = (0, 0x10aa);
+    pub const GDS_VMID0_BASE: Reg = (0, 0x20a0);
+    pub const GDS_VMID0_SIZE: Reg = (0, 0x20a1);
+    pub const GDS_GWS_VMID0: Reg = (0, 0x20c0);
+    pub const GDS_OA_VMID0: Reg = (0, 0x20d0);
+    pub const CC_RB_BACKEND_DISABLE: Reg = (0, 0x13dd);
+    pub const GC_USER_RB_BACKEND_DISABLE: Reg = (0, 0x147f);
+    pub const CC_GC_SHADER_ARRAY_CONFIG: Reg = (0, 0x100f);
+    pub const GC_USER_SHADER_ARRAY_CONFIG: Reg = (0, 0x1010);
+    pub const GB_ADDR_CONFIG: Reg = (0, 0x13de);
+    pub const GC_CAC_IND_INDEX: Reg = (0, 0x203c);
+    pub const GC_CAC_IND_DATA: Reg = (0, 0x203d);
+    pub const DIDT_IND_INDEX: Reg = (0, 0x2020);
+    pub const DIDT_IND_DATA: Reg = (0, 0x2021);
+    pub const PA_SC_TILE_STEERING_OVERRIDE: Reg = (1, 0xd7);
+    pub const VGT_TF_RING_SIZE_UMD: Reg = (1, 0x224e);
+    pub const VGT_TF_MEMORY_BASE_UMD: Reg = (1, 0x2250);
+    pub const VGT_TF_MEMORY_BASE_HI_UMD: Reg = (1, 0x2261);
+    pub const VGT_HS_OFFCHIP_PARAM_UMD: Reg = (1, 0x224f);
+    pub const VGT_ESGS_RING_SIZE_UMD: Reg = (1, 0x2240);
+    pub const VGT_GSVS_RING_SIZE_UMD: Reg = (1, 0x2241);
+    pub const SPI_CONFIG_CNTL_REMAP: Reg = (1, 0x2440);
+    pub const GCVM_L2_CNTL: Reg = (0, 0x15bc);
+    pub const GCVM_L2_CNTL2: Reg = (0, 0x15bd);
+    pub const GCVM_L2_CNTL3: Reg = (0, 0x15be);
+    pub const GCVM_L2_CNTL4: Reg = (0, 0x15d4);
+    pub const GCVM_L2_CNTL5: Reg = (0, 0x15dc);
+    pub const GCVM_CONTEXT0_CNTL: Reg = (0, 0x15fc);
+    pub const GCVM_CONTEXT1_CNTL: Reg = (0, 0x15fd);
+    pub const GCVM_L2_CONTEXT1_IDENTITY_APERTURE_LOW_ADDR_LO32: Reg = (0, 0x15ce);
+    pub const GCVM_L2_CONTEXT1_IDENTITY_APERTURE_LOW_ADDR_HI32: Reg = (0, 0x15cf);
+    pub const GCVM_L2_CONTEXT1_IDENTITY_APERTURE_HIGH_ADDR_LO32: Reg = (0, 0x15d0);
+    pub const GCVM_L2_CONTEXT1_IDENTITY_APERTURE_HIGH_ADDR_HI32: Reg = (0, 0x15d1);
+    pub const GCVM_L2_CONTEXT_IDENTITY_PHYSICAL_OFFSET_LO32: Reg = (0, 0x15d2);
+    pub const GCVM_L2_CONTEXT_IDENTITY_PHYSICAL_OFFSET_HI32: Reg = (0, 0x15d3);
+    pub const GCVM_CONTEXT0_PAGE_TABLE_BASE_ADDR_LO32: Reg = (0, 0x1667);
+    pub const GCVM_CONTEXT0_PAGE_TABLE_BASE_ADDR_HI32: Reg = (0, 0x1668);
+    pub const GCVM_CONTEXT0_PAGE_TABLE_START_ADDR_LO32: Reg = (0, 0x1687);
+    pub const GCVM_CONTEXT0_PAGE_TABLE_START_ADDR_HI32: Reg = (0, 0x1688);
+    pub const GCVM_CONTEXT0_PAGE_TABLE_END_ADDR_LO32: Reg = (0, 0x16a7);
+    pub const GCVM_CONTEXT0_PAGE_TABLE_END_ADDR_HI32: Reg = (0, 0x16a8);
+    pub const GCVM_INVALIDATE_ENG0_SEM: Reg = (0, 0x160d);
+    pub const GCVM_INVALIDATE_ENG0_REQ: Reg = (0, 0x161f);
+    pub const GCVM_INVALIDATE_ENG1_REQ: Reg = (0, 0x1620);
+    pub const GCVM_INVALIDATE_ENG0_ACK: Reg = (0, 0x1631);
+    pub const GCVM_INVALIDATE_ENG0_ADDR_RANGE_LO32: Reg = (0, 0x1643);
+    pub const GCVM_INVALIDATE_ENG0_ADDR_RANGE_HI32: Reg = (0, 0x1644);
+    pub const GCVM_INVALIDATE_ENG1_ADDR_RANGE_LO32: Reg = (0, 0x1645);
+    pub const GCVM_CONTEXT1_PAGE_TABLE_BASE_ADDR_LO32: Reg = (0, 0x1669);
+    pub const GCVM_L2_PROTECTION_FAULT_DEFAULT_ADDR_LO32: Reg = (0, 0x15cb);
+    pub const GCVM_L2_PROTECTION_FAULT_DEFAULT_ADDR_HI32: Reg = (0, 0x15cc);
+    pub const GCVM_L2_PROTECTION_FAULT_CNTL: Reg = (0, 0x15c4);
+    pub const GCVM_L2_PROTECTION_FAULT_CNTL2: Reg = (0, 0x15c5);
+    pub const GCVM_L2_PROTECTION_FAULT_STATUS: Reg = (0, 0x15c8);
+    pub const GCVM_L2_PROTECTION_FAULT_ADDR_LO32: Reg = (0, 0x15c9);
+    pub const GCVM_L2_PROTECTION_FAULT_ADDR_HI32: Reg = (0, 0x15ca);
+    pub const CP_INT_CNTL_RING0: Reg = (0, 0x1e0a);
+    pub const RLC_GPU_CLOCK_COUNT_LSB: Reg = (1, 0x4c24);
+    pub const RLC_GPU_CLOCK_COUNT_MSB: Reg = (1, 0x4c25);
+    pub const RLC_CAPTURE_GPU_CLOCK_COUNT: Reg = (1, 0x4c26);
+    pub const CGTS_TCC_DISABLE: Reg = (1, 0x5006);
+    pub const CGTS_USER_TCC_DISABLE: Reg = (1, 0x5007);
+    pub const GC_THROTTLE_CTRL: Reg = (0, 0x2030);
+    pub const PA_SC_ENHANCE_3: Reg = (0, 0x1085);
+    pub const CC_GC_SA_UNIT_DISABLE: Reg = (0, 0xfe9);
+    /// Only on the chips [`Chip::bypasses`](crate::Chip::bypasses) names.
+    pub const GCUTCL2_HARVEST_BYPASS_GROUPS: Reg = (0, 0x16f8);
+    pub const GC_USER_SA_UNIT_DISABLE: Reg = (0, 0xfea);
+    pub const VGT_TF_RING_SIZE: Reg = (0, 0xfc3);
+    pub const VGT_TF_MEMORY_BASE: Reg = (0, 0xfc5);
+    pub const VGT_TF_MEMORY_BASE_HI: Reg = (0, 0xfc6);
+    pub const VGT_HS_OFFCHIP_PARAM: Reg = (0, 0xfc4);
+    pub const VGT_ESGS_RING_SIZE: Reg = (0, 0xfc1);
+    pub const VGT_GSVS_RING_SIZE: Reg = (0, 0xfc2);
+    pub const SPI_CONFIG_CNTL: Reg = (0, 0x11ec);
+}
+
+/// Register fields, as masks.
+pub mod f {
+    pub const CP_RB0_CNTL_RB_BUFSZ: u32 = 0x0000003f;
+    pub const CP_RB0_CNTL_RB_BLKSZ: u32 = 0x00003f00;
+    pub const CP_ME_CNTL_PFP_HALT: u32 = 0x04000000;
+    pub const CP_ME_CNTL_ME_HALT: u32 = 0x10000000;
+    pub const CP_ME_CNTL_CE_HALT: u32 = 0x01000000;
+    pub const CP_RB_DOORBELL_CONTROL_DOORBELL_EN: u32 = 0x40000000;
+    pub const DB_RING_CONTROL_COUNTER_CONTROL: u32 = 0x00000003;
+    pub const GRBM_CNTL_READ_TIMEOUT: u32 = 0x000000ff;
+    pub const GRBM_GFX_CNTL_PIPEID: u32 = 0x00000003;
+    pub const GRBM_GFX_CNTL_VMID: u32 = 0x000000f0;
+    pub const GRBM_GFX_INDEX_SE_BROADCAST_WRITES: u32 = 0x80000000;
+    pub const GRBM_GFX_INDEX_SA_BROADCAST_WRITES: u32 = 0x20000000;
+    pub const GRBM_GFX_INDEX_INSTANCE_BROADCAST_WRITES: u32 = 0x40000000;
+    pub const GRBM_GFX_INDEX_SE_INDEX: u32 = 0x00ff0000;
+    pub const GRBM_GFX_INDEX_SA_INDEX: u32 = 0x0000ff00;
+    pub const RLC_SRM_CNTL_SRM_ENABLE: u32 = 0x00000001;
+    pub const RLC_SRM_CNTL_AUTO_INCR_ADDR: u32 = 0x00000002;
+    pub const RLC_SPM_MC_CNTL_RLC_SPM_VMID: u32 = 0x0000000f;
+    pub const SH_MEM_BASES_PRIVATE_BASE: u32 = 0x0000ffff;
+    pub const SH_MEM_BASES_SHARED_BASE: u32 = 0xffff0000;
+    pub const SH_MEM_CONFIG_ADDRESS_MODE: u32 = 0x00000001;
+    pub const SH_MEM_CONFIG_ALIGNMENT_MODE: u32 = 0x0000000c;
+    pub const SH_MEM_CONFIG_RETRY_MODE: u32 = 0x00003000;
+    pub const RLC_RLCS_BOOTLOAD_STATUS_BOOTLOAD_COMPLETE: u32 = 0x80000000;
+    pub const SH_MEM_CONFIG_INITIAL_INST_PREFETCH: u32 = 0x0000c000;
+    pub const GRBM_CAM_DATA_CAM_ADDR: u32 = 0x0000ffff;
+    pub const GRBM_CAM_DATA_CAM_REMAPADDR: u32 = 0xffff0000;
+    pub const CC_RB_BACKEND_DISABLE_BACKEND_DISABLE: u32 = 0x00ff0000;
+    pub const GC_USER_RB_BACKEND_DISABLE_BACKEND_DISABLE: u32 = 0x00ff0000;
+    pub const CC_GC_SHADER_ARRAY_CONFIG_INACTIVE_WGPS: u32 = 0xffff0000;
+    pub const GC_USER_SHADER_ARRAY_CONFIG_INACTIVE_WGPS: u32 = 0xffff0000;
+    pub const CGTS_TCC_DISABLE_TCC_DISABLE: u32 = 0xffff0000;
+    pub const CGTS_TCC_DISABLE_HI_TCC_DISABLE: u32 = 0x0000ff00;
+    pub const GCVM_L2_CNTL_ENABLE_L2_CACHE: u32 = 0x00000001;
+    pub const GCVM_L2_CNTL_ENABLE_L2_FRAGMENT_PROCESSING: u32 = 0x00000002;
+    pub const GCVM_L2_CNTL_ENABLE_DEFAULT_PAGE_OUT_TO_SYSTEM_MEMORY: u32 = 0x00000800;
+    pub const GCVM_L2_CNTL_L2_PDE0_CACHE_TAG_GENERATION_MODE: u32 = 0x00000100;
+    pub const GCVM_L2_CNTL_PDE_FAULT_CLASSIFICATION: u32 = 0x00040000;
+    pub const GCVM_L2_CNTL_CONTEXT1_IDENTITY_ACCESS_MODE: u32 = 0x00180000;
+    pub const GCVM_L2_CNTL_IDENTITY_MODE_FRAGMENT_SIZE: u32 = 0x03e00000;
+    pub const GCVM_L2_CNTL2_INVALIDATE_ALL_L1_TLBS: u32 = 0x00000001;
+    pub const GCVM_L2_CNTL2_INVALIDATE_L2_CACHE: u32 = 0x00000002;
+    pub const GCVM_L2_CNTL3_BANK_SELECT: u32 = 0x0000003f;
+    pub const GCVM_L2_CNTL3_L2_CACHE_BIGK_FRAGMENT_SIZE: u32 = 0x000f8000;
+    pub const GCVM_L2_CNTL4_VMC_TAP_PDE_REQUEST_PHYSICAL: u32 = 0x00000040;
+    pub const GCVM_L2_CNTL4_VMC_TAP_PTE_REQUEST_PHYSICAL: u32 = 0x00000080;
+    pub const GCVM_L2_CNTL5_L2_CACHE_SMALLK_FRAGMENT_SIZE: u32 = 0x0000001f;
+    pub const GCVM_CONTEXT0_CNTL_ENABLE_CONTEXT: u32 = 0x00000001;
+    pub const GCVM_CONTEXT0_CNTL_PAGE_TABLE_DEPTH: u32 = 0x00000006;
+    pub const GCVM_CONTEXT0_CNTL_RETRY_PERMISSION_OR_INVALID_PAGE_FAULT: u32 = 0x00000080;
+    pub const GCVM_CONTEXT1_CNTL_PAGE_TABLE_BLOCK_SIZE: u32 = 0x00000078;
+    pub const GCVM_CONTEXT1_CNTL_RANGE_PROTECTION_FAULT_ENABLE_DEFAULT: u32 = 0x00000400;
+    pub const GCVM_CONTEXT1_CNTL_DUMMY_PAGE_PROTECTION_FAULT_ENABLE_DEFAULT: u32 = 0x00001000;
+    pub const GCVM_CONTEXT1_CNTL_PDE0_PROTECTION_FAULT_ENABLE_DEFAULT: u32 = 0x00004000;
+    pub const GCVM_CONTEXT1_CNTL_VALID_PROTECTION_FAULT_ENABLE_DEFAULT: u32 = 0x00010000;
+    pub const GCVM_CONTEXT1_CNTL_READ_PROTECTION_FAULT_ENABLE_DEFAULT: u32 = 0x00040000;
+    pub const GCVM_CONTEXT1_CNTL_WRITE_PROTECTION_FAULT_ENABLE_DEFAULT: u32 = 0x00100000;
+    pub const GCVM_CONTEXT1_CNTL_EXECUTE_PROTECTION_FAULT_ENABLE_DEFAULT: u32 = 0x00400000;
+    pub const GCVM_INVALIDATE_ENG0_REQ_PER_VMID_INVALIDATE_REQ: u32 = 0x0000ffff;
+    pub const GCVM_INVALIDATE_ENG0_REQ_FLUSH_TYPE: u32 = 0x00070000;
+    pub const GCVM_INVALIDATE_ENG0_REQ_INVALIDATE_L2_PTES: u32 = 0x00080000;
+    pub const GCVM_INVALIDATE_ENG0_REQ_INVALIDATE_L2_PDE0: u32 = 0x00100000;
+    pub const GCVM_INVALIDATE_ENG0_REQ_INVALIDATE_L2_PDE1: u32 = 0x00200000;
+    pub const GCVM_INVALIDATE_ENG0_REQ_INVALIDATE_L2_PDE2: u32 = 0x00400000;
+    pub const GCVM_INVALIDATE_ENG0_REQ_INVALIDATE_L1_PTES: u32 = 0x00800000;
+    pub const GCVM_INVALIDATE_ENG0_REQ_CLEAR_PROTECTION_FAULT_STATUS_ADDR: u32 = 0x01000000;
+    pub const GCVM_L2_PROTECTION_FAULT_CNTL2_ACTIVE_PAGE_MIGRATION_PTE_READ_RETRY: u32 = 0x00040000;
+    pub const GCVM_L2_PROTECTION_FAULT_CNTL2_ENABLE_RETRY_FAULT_INTERRUPT: u32 = 0x00080000;
+    pub const GCVM_L2_PROTECTION_FAULT_CNTL_CLEAR_PROTECTION_FAULT_STATUS_ADDR: u32 = 0x00000001;
+    pub const GCVM_L2_PROTECTION_FAULT_STATUS_VMID: u32 = 0x00f00000;
+    pub const GCVM_L2_PROTECTION_FAULT_STATUS_CID: u32 = 0x0003fe00;
+    pub const GCVM_L2_PROTECTION_FAULT_STATUS_RW: u32 = 0x00040000;
+}
+
+/// Reset values the driver starts from.
+pub mod d {
+    pub const GCVM_L2_CNTL3: u32 = 0x80100007;
+    pub const GCVM_L2_CNTL4: u32 = 0x000000c1;
+    pub const GCVM_L2_CNTL5: u32 = 0x00003fe0;
+}
+
+/// One golden setting: the register, the bits it owns and their value.
+pub type Golden = (Reg, u32, u32);
+
+/// AMD's golden settings for Navi 21.
+#[rustfmt::skip]
+pub const GOLDEN_NAVI21: &[Golden] = &[
+    ((1, 0x507c), 0x78000000, 0x78000100), // CGTT_SPI_CS_CLK_CTRL
+    ((1, 0x507d), 0xff7f0fff, 0x78000100), // CGTT_SPI_PS_CLK_CTRL
+    ((1, 0x507a), 0xff7f0fff, 0x30000100), // CGTT_SPI_RA0_CLK_CTRL
+    ((1, 0x507b), 0xff7f0fff, 0x7e000100), // CGTT_SPI_RA1_CLK_CTRL
+    ((0, 0x1f53), 0x0007ffff, 0x0000c000), // CPF_GCR_CNTL
+    ((0, 0x13ae), 0xffffffff, 0x00000280), // DB_DEBUG3
+    ((0, 0x13af), 0xffffffff, 0x00800000), // DB_DEBUG4
+    ((0, 0x13bf), 0x7fff0f1f, 0x00b80000), // DB_EXCEPTION_CONTROL
+    ((0, 0x189b), 0xffffffff, 0x10100100), // GCEA_SDP_TAG_RESERVE0
+    ((0, 0x189c), 0xffffffff, 0x17000088), // GCEA_SDP_TAG_RESERVE1
+    ((0, 0x1580), 0x1ff1ffff, 0x00000500), // GCR_GENERAL_CNTL_Sienna_Cichlid
+    ((0, 0x16f3), 0xff000000, 0xff008080), // GCUTCL2_CGTT_CLK_CTRL_Sienna_Cichlid
+    ((0, 0x15db), 0xff000000, 0xff008080), // GCVM_L2_CGTT_CLK_CTRL_Sienna_Cichlid
+    ((0, 0x0fe5), 0x003fffff, 0x00280400), // GE_PC_CNTL
+    ((1, 0x2e21), 0xffffffff, 0xffffffcf), // GL2A_ADDR_MATCH_MASK
+    ((1, 0x2e03), 0xffffffff, 0xffffffcf), // GL2C_ADDR_MATCH_MASK
+    ((1, 0x2e08), 0xff8fff0f, 0x580f1008), // GL2C_CM_CTRL1
+    ((1, 0x2e0c), 0xf7ffffff, 0x10f80988), // GL2C_CTRL3
+    ((0, 0x10a2), 0x00000020, 0x00000020), // LDS_CONFIG
+    ((0, 0x1025), 0xf17fffff, 0x01200007), // PA_CL_ENHANCE
+    ((0, 0x1070), 0xffffffff, 0x00000800), // PA_SC_BINNER_TIMEOUT_COUNTER
+    ((0, 0x107c), 0xffffffbf, 0x00000820), // PA_SC_ENHANCE_2
+    ((0, 0x11ef), 0xffffffff, 0x00070104), // SPI_CONFIG_CNTL_1
+    ((0, 0x10a0), 0xe07df47f, 0x00180070), // SQ_CONFIG
+    ((1, 0x39c0), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER0_SELECT
+    ((1, 0x39c1), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER1_SELECT
+    ((1, 0x39ca), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER10_SELECT
+    ((1, 0x39cb), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER11_SELECT
+    ((1, 0x39cc), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER12_SELECT
+    ((1, 0x39cd), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER13_SELECT
+    ((1, 0x39ce), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER14_SELECT
+    ((1, 0x39cf), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER15_SELECT
+    ((1, 0x39c2), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER2_SELECT
+    ((1, 0x39c3), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER3_SELECT
+    ((1, 0x39c4), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER4_SELECT
+    ((1, 0x39c5), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER5_SELECT
+    ((1, 0x39c6), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER6_SELECT
+    ((1, 0x39c7), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER7_SELECT
+    ((1, 0x39c8), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER8_SELECT
+    ((1, 0x39c9), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER9_SELECT
+    ((0, 0x11b8), 0x00010000, 0x00010020), // SX_DEBUG_1
+    ((0, 0x12e2), 0xfff7ffff, 0x01030000), // TA_CNTL_AUX
+    ((0, 0x1588), 0xffbfffff, 0x00a00000), // UTCL1_CTRL
+];
+
+/// AMD's golden settings for Navi 22.
+#[rustfmt::skip]
+pub const GOLDEN_NAVI22: &[Golden] = &[
+    ((1, 0x507c), 0xff7f0fff, 0x78000100), // CGTT_SPI_CS_CLK_CTRL
+    ((1, 0x507d), 0xff7f0fff, 0x78000100), // CGTT_SPI_PS_CLK_CTRL
+    ((1, 0x507a), 0xff7f0fff, 0x30000100), // CGTT_SPI_RA0_CLK_CTRL
+    ((1, 0x507b), 0xff7f0fff, 0x7e000100), // CGTT_SPI_RA1_CLK_CTRL
+    ((0, 0x1f53), 0x0007ffff, 0x0000c000), // CPF_GCR_CNTL
+    ((0, 0x13ae), 0xffffffff, 0x00000280), // DB_DEBUG3
+    ((0, 0x13af), 0xffffffff, 0x00800000), // DB_DEBUG4
+    ((0, 0x13bf), 0x7fff0f1f, 0x00b80000), // DB_EXCEPTION_CONTROL
+    ((0, 0x1580), 0x1ff1ffff, 0x00000500), // GCR_GENERAL_CNTL_Sienna_Cichlid
+    ((0, 0x16f3), 0xffffffff, 0xff008080), // GCUTCL2_CGTT_CLK_CTRL_Sienna_Cichlid
+    ((0, 0x15db), 0xffff8fff, 0xff008080), // GCVM_L2_CGTT_CLK_CTRL_Sienna_Cichlid
+    ((0, 0x0fe5), 0x003fffff, 0x00280400), // GE_PC_CNTL
+    ((1, 0x2e21), 0xffffffff, 0xffffffcf), // GL2A_ADDR_MATCH_MASK
+    ((1, 0x2e03), 0xffffffff, 0xffffffcf), // GL2C_ADDR_MATCH_MASK
+    ((1, 0x2e08), 0xff8fff0f, 0x580f1008), // GL2C_CM_CTRL1
+    ((1, 0x2e0c), 0xf7ffffff, 0x00f80988), // GL2C_CTRL3
+    ((0, 0x1025), 0xf17fffff, 0x01200007), // PA_CL_ENHANCE
+    ((0, 0x1070), 0xffffffff, 0x00000800), // PA_SC_BINNER_TIMEOUT_COUNTER
+    ((0, 0x107c), 0xffffffbf, 0x00000820), // PA_SC_ENHANCE_2
+    ((0, 0x11ef), 0xffffffff, 0x00070104), // SPI_CONFIG_CNTL_1
+    ((0, 0x11db), 0x000000ff, 0x00000004), // SPI_START_PHASE
+    ((0, 0x10a0), 0xe07df47f, 0x00180070), // SQ_CONFIG
+    ((1, 0x39c0), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER0_SELECT
+    ((1, 0x39c1), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER1_SELECT
+    ((1, 0x39ca), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER10_SELECT
+    ((1, 0x39cb), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER11_SELECT
+    ((1, 0x39cc), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER12_SELECT
+    ((1, 0x39cd), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER13_SELECT
+    ((1, 0x39ce), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER14_SELECT
+    ((1, 0x39cf), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER15_SELECT
+    ((1, 0x39c2), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER2_SELECT
+    ((1, 0x39c3), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER3_SELECT
+    ((1, 0x39c4), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER4_SELECT
+    ((1, 0x39c5), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER5_SELECT
+    ((1, 0x39c6), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER6_SELECT
+    ((1, 0x39c7), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER7_SELECT
+    ((1, 0x39c8), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER8_SELECT
+    ((1, 0x39c9), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER9_SELECT
+    ((0, 0x12e2), 0xfff7ffff, 0x01030000), // TA_CNTL_AUX
+    ((0, 0x1588), 0xffbfffff, 0x00a00000), // UTCL1_CTRL
+    ((0, 0x1009), 0x00000fff, 0x000003ff), // VGT_GS_MAX_WAVE_ID
+    ((0, 0x10a2), 0x00000020, 0x00000020), // LDS_CONFIG
+];
+
+/// AMD's golden settings for Navi 23.
+#[rustfmt::skip]
+pub const GOLDEN_NAVI23: &[Golden] = &[
+    ((1, 0x507c), 0x78000000, 0x78000100), // CGTT_SPI_CS_CLK_CTRL
+    ((1, 0x507a), 0x30000000, 0x30000100), // CGTT_SPI_RA0_CLK_CTRL
+    ((1, 0x507b), 0x7e000000, 0x7e000100), // CGTT_SPI_RA1_CLK_CTRL
+    ((0, 0x1f53), 0x0007ffff, 0x0000c000), // CPF_GCR_CNTL
+    ((0, 0x13ae), 0x00000280, 0x00000280), // DB_DEBUG3
+    ((0, 0x13af), 0x07800000, 0x00800000), // DB_DEBUG4
+    ((0, 0x1580), 0x00001d00, 0x00000500), // GCR_GENERAL_CNTL_Sienna_Cichlid
+    ((0, 0x0fe5), 0x003c0000, 0x00280400), // GE_PC_CNTL
+    ((1, 0x2e21), 0xffffffff, 0xffffffcf), // GL2A_ADDR_MATCH_MASK
+    ((1, 0x2e03), 0xffffffff, 0xffffffcf), // GL2C_ADDR_MATCH_MASK
+    ((1, 0x2e08), 0x40000000, 0x580f1008), // GL2C_CM_CTRL1
+    ((1, 0x2e0c), 0x00040000, 0x00f80988), // GL2C_CTRL3
+    ((0, 0x1025), 0x01000000, 0x01200007), // PA_CL_ENHANCE
+    ((0, 0x1070), 0xffffffff, 0x00000800), // PA_SC_BINNER_TIMEOUT_COUNTER
+    ((0, 0x107c), 0x00000800, 0x00000820), // PA_SC_ENHANCE_2
+    ((0, 0x10a0), 0x0000001f, 0x00180070), // SQ_CONFIG
+    ((1, 0x39c0), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER0_SELECT
+    ((1, 0x39c1), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER1_SELECT
+    ((1, 0x39ca), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER10_SELECT
+    ((1, 0x39cb), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER11_SELECT
+    ((1, 0x39cc), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER12_SELECT
+    ((1, 0x39cd), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER13_SELECT
+    ((1, 0x39ce), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER14_SELECT
+    ((1, 0x39cf), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER15_SELECT
+    ((1, 0x39c2), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER2_SELECT
+    ((1, 0x39c3), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER3_SELECT
+    ((1, 0x39c4), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER4_SELECT
+    ((1, 0x39c5), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER5_SELECT
+    ((1, 0x39c6), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER6_SELECT
+    ((1, 0x39c7), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER7_SELECT
+    ((1, 0x39c8), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER8_SELECT
+    ((1, 0x39c9), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER9_SELECT
+    ((0, 0x11b8), 0x00010000, 0x00010020), // SX_DEBUG_1
+    ((0, 0x12e2), 0x01030000, 0x01030000), // TA_CNTL_AUX
+    ((0, 0x1588), 0x03a00000, 0x00a00000), // UTCL1_CTRL
+    ((0, 0x10a2), 0x00000020, 0x00000020), // LDS_CONFIG
+];
+
+/// AMD's golden settings for Navi 24.
+#[rustfmt::skip]
+pub const GOLDEN_NAVI24: &[Golden] = &[
+    ((1, 0x507c), 0x78000000, 0x78000100), // CGTT_SPI_CS_CLK_CTRL
+    ((1, 0x507a), 0xb0000ff0, 0x30000100), // CGTT_SPI_RA0_CLK_CTRL
+    ((1, 0x507b), 0xff000000, 0x7e000100), // CGTT_SPI_RA1_CLK_CTRL
+    ((0, 0x1f53), 0x0007ffff, 0x0000c000), // CPF_GCR_CNTL
+    ((0, 0x13ae), 0xffffffff, 0x00000280), // DB_DEBUG3
+    ((0, 0x13af), 0xffffffff, 0x00800000), // DB_DEBUG4
+    ((0, 0x1580), 0x1ff1ffff, 0x00000500), // GCR_GENERAL_CNTL_Sienna_Cichlid
+    ((1, 0x2e21), 0xffffffff, 0xffffffcf), // GL2A_ADDR_MATCH_MASK
+    ((1, 0x2e03), 0xffffffff, 0xffffffcf), // GL2C_ADDR_MATCH_MASK
+    ((1, 0x2e08), 0xff8fff0f, 0x580f1008), // GL2C_CM_CTRL1
+    ((1, 0x2e0c), 0xf7ffffff, 0x00f80988), // GL2C_CTRL3
+    ((0, 0x10a2), 0x000001ff, 0x00000020), // LDS_CONFIG
+    ((0, 0x1025), 0xf17fffff, 0x01200007), // PA_CL_ENHANCE
+    ((0, 0x10a0), 0xe07df47f, 0x00180070), // SQ_CONFIG
+    ((1, 0x39c0), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER0_SELECT
+    ((1, 0x39c1), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER1_SELECT
+    ((1, 0x39ca), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER10_SELECT
+    ((1, 0x39cb), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER11_SELECT
+    ((1, 0x39cc), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER12_SELECT
+    ((1, 0x39cd), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER13_SELECT
+    ((1, 0x39ce), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER14_SELECT
+    ((1, 0x39cf), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER15_SELECT
+    ((1, 0x39c2), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER2_SELECT
+    ((1, 0x39c3), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER3_SELECT
+    ((1, 0x39c4), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER4_SELECT
+    ((1, 0x39c5), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER5_SELECT
+    ((1, 0x39c6), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER6_SELECT
+    ((1, 0x39c7), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER7_SELECT
+    ((1, 0x39c8), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER8_SELECT
+    ((1, 0x39c9), 0xf0f001ff, 0x00000000), // SQ_PERFCOUNTER9_SELECT
+    ((0, 0x12e2), 0xfff7ffff, 0x01030000), // TA_CNTL_AUX
+    ((0, 0x1588), 0xffbfffff, 0x00a00000), // UTCL1_CTRL
+];
+
+/// AMD's golden settings for Van Gogh.
+#[rustfmt::skip]
+pub const GOLDEN_VAN_GOGH: &[Golden] = &[
+    ((1, 0x507a), 0xff7f0fff, 0x30000100), // CGTT_SPI_RA0_CLK_CTRL
+    ((1, 0x507b), 0xff7f0fff, 0x7e000100), // CGTT_SPI_RA1_CLK_CTRL
+    ((1, 0x2d90), 0x000000ff, 0x000000e4), // CH_PIPE_STEER
+    ((0, 0x13ae), 0xffffffff, 0x00000200), // DB_DEBUG3
+    ((0, 0x13af), 0xffffffff, 0x00800000), // DB_DEBUG4
+    ((0, 0x13bf), 0x7fff0f1f, 0x00b80000), // DB_EXCEPTION_CONTROL
+    ((0, 0x13de), 0x0c1807ff, 0x00000142), // GB_ADDR_CONFIG
+    ((0, 0x1580), 0x1ff1ffff, 0x00000500), // GCR_GENERAL_CNTL_Vangogh
+    ((1, 0x2d10), 0x000000ff, 0x000000e4), // GL1_PIPE_STEER
+    ((1, 0x2e25), 0x77777777, 0x32103210), // GL2_PIPE_STEER_0
+    ((1, 0x2e26), 0x77777777, 0x32103210), // GL2_PIPE_STEER_1
+    ((1, 0x2e21), 0xffffffff, 0xfffffff3), // GL2A_ADDR_MATCH_MASK
+    ((1, 0x2e03), 0xffffffff, 0xfffffff3), // GL2C_ADDR_MATCH_MASK
+    ((1, 0x2e08), 0xff8fff0f, 0x580f1008), // GL2C_CM_CTRL1
+    ((1, 0x2e0c), 0xf7ffffff, 0x00f80988), // GL2C_CTRL3
+    ((0, 0x1025), 0xf17fffff, 0x01200007), // PA_CL_ENHANCE
+    ((0, 0x1070), 0xffffffff, 0x00000800), // PA_SC_BINNER_TIMEOUT_COUNTER
+    ((0, 0x107c), 0xffffffbf, 0x00000020), // PA_SC_ENHANCE_2
+    ((1, 0x2441), 0xffffffff, 0x00070103), // SPI_CONFIG_CNTL_1_Vangogh
+    ((0, 0x10ba), 0x000017ff, 0x00001000), // SQG_CONFIG
+    ((0, 0x11b8), 0x00010000, 0x00010020), // SX_DEBUG_1
+    ((0, 0x12e2), 0xfff7ffff, 0x01030000), // TA_CNTL_AUX
+    ((0, 0x1588), 0xffffffff, 0x00400000), // UTCL1_CTRL
+    ((0, 0x1009), 0x00000fff, 0x000000ff), // VGT_GS_MAX_WAVE_ID
+    ((0, 0x10a2), 0x00000020, 0x00000020), // LDS_CONFIG
+];
+
+/// AMD's golden settings for Rembrandt.
+#[rustfmt::skip]
+pub const GOLDEN_REMBRANDT: &[Golden] = &[
+    ((1, 0x507c), 0xff7f0fff, 0x78000100), // CGTT_SPI_CS_CLK_CTRL
+    ((1, 0x2d90), 0x000000ff, 0x000000e4), // CH_PIPE_STEER
+    ((0, 0x1f53), 0x0007ffff, 0x0000c200), // CPF_GCR_CNTL
+    ((0, 0x13ae), 0xffffffff, 0x00000280), // DB_DEBUG3
+    ((0, 0x13af), 0xffffffff, 0x00800000), // DB_DEBUG4
+    ((0, 0x13de), 0x0c1807ff, 0x00000242), // GB_ADDR_CONFIG
+    ((0, 0x1580), 0x1ff1ffff, 0x00000500), // GCR_GENERAL_CNTL_Vangogh
+    ((1, 0x2d10), 0x000000ff, 0x000000e4), // GL1_PIPE_STEER
+    ((1, 0x2e25), 0x77777777, 0x32103210), // GL2_PIPE_STEER_0
+    ((1, 0x2e26), 0x77777777, 0x32103210), // GL2_PIPE_STEER_1
+    ((1, 0x2e21), 0xffffffff, 0xfffffff3), // GL2A_ADDR_MATCH_MASK
+    ((1, 0x2e03), 0xffffffff, 0xfffffff3), // GL2C_ADDR_MATCH_MASK
+    ((1, 0x2e08), 0xff8fff0f, 0x580f1008), // GL2C_CM_CTRL1
+    ((1, 0x2e0c), 0xf7ffffff, 0x00f80988), // GL2C_CTRL3
+    ((0, 0x10a2), 0x000001ff, 0x00000020), // LDS_CONFIG
+    ((0, 0x1025), 0xf17fffff, 0x01200007), // PA_CL_ENHANCE
+    ((0, 0x1070), 0xffffffff, 0x00000800), // PA_SC_BINNER_TIMEOUT_COUNTER
+    ((0, 0x107c), 0xffffffbf, 0x00000820), // PA_SC_ENHANCE_2
+    ((0, 0x12e2), 0xfff7ffff, 0x01030000), // TA_CNTL_AUX
+    ((0, 0x1588), 0xffffffff, 0x00100000), // UTCL1_CTRL
+];
+
+/// AMD's golden settings for Raphael.
+#[rustfmt::skip]
+pub const GOLDEN_RAPHAEL: &[Golden] = &[
+    ((1, 0x507c), 0xff7f0fff, 0x78000100), // CGTT_SPI_CS_CLK_CTRL
+    ((1, 0x2d90), 0x000000ff, 0x00000044), // CH_PIPE_STEER
+    ((0, 0x1f53), 0x0007ffff, 0x0000c200), // CPF_GCR_CNTL
+    ((0, 0x13ae), 0xffffffff, 0x00000280), // DB_DEBUG3
+    ((0, 0x13af), 0xffffffff, 0x00800000), // DB_DEBUG4
+    ((0, 0x13de), 0x0c1807ff, 0x00000042), // GB_ADDR_CONFIG
+    ((0, 0x1580), 0x1ff1ffff, 0x00000500), // GCR_GENERAL_CNTL_Vangogh
+    ((1, 0x2d10), 0x000000ff, 0x00000044), // GL1_PIPE_STEER
+    ((1, 0x2e25), 0x77777777, 0x32103210), // GL2_PIPE_STEER_0
+    ((1, 0x2e26), 0x77777777, 0x32103210), // GL2_PIPE_STEER_1
+    ((1, 0x2e21), 0xffffffff, 0xfffffff3), // GL2A_ADDR_MATCH_MASK
+    ((1, 0x2e03), 0xffffffff, 0xfffffff3), // GL2C_ADDR_MATCH_MASK
+    ((1, 0x2e08), 0xff8fff0f, 0x580f1008), // GL2C_CM_CTRL1
+    ((1, 0x2e0c), 0xf7ffffff, 0x00f80988), // GL2C_CTRL3
+    ((0, 0x10a2), 0x000001ff, 0x00000020), // LDS_CONFIG
+    ((0, 0x1025), 0xf17fffff, 0x01200007), // PA_CL_ENHANCE
+    ((0, 0x1070), 0xffffffff, 0x00000800), // PA_SC_BINNER_TIMEOUT_COUNTER
+    ((0, 0x107c), 0xffffffbf, 0x00000820), // PA_SC_ENHANCE_2
+    ((0, 0x10ba), 0x000017ff, 0x00001000), // SQG_CONFIG
+    ((0, 0x11b8), 0xffffff7f, 0x00010020), // SX_DEBUG_1
+    ((0, 0x12e2), 0xfff7ffff, 0x01030000), // TA_CNTL_AUX
+    ((0, 0x1588), 0xffffffff, 0x00100000), // UTCL1_CTRL
+];
+
+/// AMD's golden settings for Mendocino.
+#[rustfmt::skip]
+pub const GOLDEN_MENDOCINO: &[Golden] = &[
+    ((1, 0x507c), 0xff7f0fff, 0x78000100), // CGTT_SPI_CS_CLK_CTRL
+    ((1, 0x2d90), 0x000000ff, 0x000000e4), // CH_PIPE_STEER
+    ((0, 0x1f53), 0x0007ffff, 0x0000c200), // CPF_GCR_CNTL
+    ((0, 0x13ae), 0xffffffff, 0x00000280), // DB_DEBUG3
+    ((0, 0x13af), 0xffffffff, 0x00800000), // DB_DEBUG4
+    ((0, 0x13de), 0x0c1807ff, 0x00000041), // GB_ADDR_CONFIG
+    ((0, 0x1580), 0x1ff1ffff, 0x00000500), // GCR_GENERAL_CNTL_Vangogh
+    ((1, 0x2d10), 0x000000ff, 0x000000e4), // GL1_PIPE_STEER
+    ((1, 0x2e25), 0x77777777, 0x32103210), // GL2_PIPE_STEER_0
+    ((1, 0x2e26), 0x77777777, 0x32103210), // GL2_PIPE_STEER_1
+    ((1, 0x2e21), 0xffffffff, 0xffffffff), // GL2A_ADDR_MATCH_MASK
+    ((1, 0x2e03), 0xffffffff, 0xffffffff), // GL2C_ADDR_MATCH_MASK
+    ((1, 0x2e08), 0xff8fff0f, 0x580f1008), // GL2C_CM_CTRL1
+    ((1, 0x2e0c), 0xf7ffffff, 0x00f80988), // GL2C_CTRL3
+    ((0, 0x10a2), 0x000001ff, 0x00000020), // LDS_CONFIG
+    ((0, 0x1025), 0xf000003f, 0x01200007), // PA_CL_ENHANCE
+    ((0, 0x1070), 0xffffffff, 0x00000800), // PA_SC_BINNER_TIMEOUT_COUNTER
+    ((0, 0x107c), 0xffffffbf, 0x00000820), // PA_SC_ENHANCE_2
+    ((0, 0x10ba), 0x000017ff, 0x00001000), // SQG_CONFIG
+    ((0, 0x11b8), 0xffffff7f, 0x00010020), // SX_DEBUG_1
+    ((0, 0x12e2), 0xfff7ffff, 0x01030000), // TA_CNTL_AUX
+    ((0, 0x1588), 0xffffffff, 0x00100000), // UTCL1_CTRL
+];
+
+/// The context registers' clear state: first register (dword) and values.
+#[rustfmt::skip]
+pub const CLEAR_STATE: &[(u32, &[u32])] = &[
+    (0xa000, &[
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x40004000, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x150055,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x80000000, 0x40004000, 0xffff, 0x0, 0x40004000, 0x0, 0x40004000,
+        0x0, 0x40004000, 0x0, 0x40004000, 0xaa99aaaa, 0x0, 0xffffffff, 0xffffffff,
+        0x80000000, 0x40004000, 0x0, 0x0, 0x80000000, 0x40004000, 0x80000000, 0x40004000,
+        0x80000000, 0x40004000, 0x80000000, 0x40004000, 0x80000000, 0x40004000, 0x80000000, 0x40004000,
+        0x80000000, 0x40004000, 0x80000000, 0x40004000, 0x80000000, 0x40004000, 0x80000000, 0x40004000,
+        0x80000000, 0x40004000, 0x80000000, 0x40004000, 0x80000000, 0x40004000, 0x80000000, 0x40004000,
+        0x80000000, 0x40004000, 0x80000000, 0x40004000, 0x0, 0x3f800000, 0x0, 0x3f800000,
+        0x0, 0x3f800000, 0x0, 0x3f800000, 0x0, 0x3f800000, 0x0, 0x3f800000,
+        0x0, 0x3f800000, 0x0, 0x3f800000, 0x0, 0x3f800000, 0x0, 0x3f800000,
+        0x0, 0x3f800000, 0x0, 0x3f800000, 0x0, 0x3f800000, 0x0, 0x3f800000,
+        0x0, 0x3f800000, 0x0, 0x3f800000, 0x0, 0x0, 0x0,
+    ]),
+    (0xa0d8, &[
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0xffffffff, 0x0, 0x0, 0x0, 0x550055, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x1000000, 0x1000000, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x2, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+    ]),
+    (0xa1f5, &[
+        0x0, 0x0, 0x0, 0x0,
+    ]),
+    (0xa1ff, &[
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x90000, 0x4, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x100, 0x80,
+        0x2, 0x0, 0x0, 0x0, 0x0, 0x0,
+    ]),
+    (0xa2a0, &[
+        0x0, 0x0,
+    ]),
+    (0xa2a3, &[
+        0x0,
+    ]),
+    (0xa2a5, &[
+        0x0, 0x0, 0x0, 0x0, 0x0, 0xff, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0,
+    ]),
+    (0xa2f5, &[
+        0x0, 0x0, 0x1000, 0x0, 0x5, 0x3f800000, 0x3f800000, 0x3f800000,
+        0x3f800000, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0xffffffff, 0xffffffff, 0x0, 0x3, 0x0, 0x100000, 0x0,
+        0x0, 0x1e, 0x20, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+        0x0, 0x0, 0x0,
+    ]),
+];

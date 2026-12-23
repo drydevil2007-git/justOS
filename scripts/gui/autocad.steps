@@ -16,8 +16,15 @@ wait 360
 shot ui0
 wait 120
 shot ui1
-# First page: "This installation includes the following update" -> Next.
-click 1275 671
+# The installer's own logs (ODIS) in the serial log: artifacts cannot be
+# read from everywhere.
+serial cd sys:/usr/bin
+serial ./sh -c "for f in $(find /home/.wine/drive_c/users/root/AppData/Local/Autodesk /home/.wine/drive_c/users/root/AppData/Local/Temp -name '*.log' ! -name '*LangPack*' 2>/dev/null); do echo == $f; grep -v ChannelWin::Listen $f | tail -n 8 | cut -c1-300; done"
+wait 30
+serial cd sys:/usr/lib/wine
+# First page: "This installation includes the following update" -> Next
+# (the window is 720x560 at 442,100: Next sits at its bottom right).
+click 1086 606
 wait 30
 shot ui2
 wait 60
@@ -26,7 +33,7 @@ shot ui3
 # The installer then downloads and installs the product (about 50 minutes
 # on the runner's VM): a shot every 10 minutes, the free space of C: in the
 # serial log, and at the end whether acad.exe is there.
-click 1269 671
+click 1086 606
 wait 60
 shot inst0
 # The installer's own packages (as cer.msi, the CER service) are kept in
@@ -47,8 +54,66 @@ shot inst4
 wait 600
 serial ./wine64 cmd /c dir c:
 shot inst5
-serial ./wine64 cmd /c dir "c:\Program Files\Autodesk\AutoCAD 2027\acad.exe"
+# It slows down past 80% (4, 35, 59, 67, 74, 80% in the first 50
+# minutes): another hour to finish, then AutoCAD itself.
+wait 600
+shot inst6
+wait 600
+shot inst7
+wait 600
+shot inst8
+# The install takes 80 to 120 minutes. AutoCAD starts only once the
+# Visual C++ runtime it imports (mfc140u.dll) is in system32: an
+# "installer exit" line can be written by a helper long before the
+# install is done (it was there at 88% once). Until then, every 10
+# minutes, the processes that are still running. What acad.exe writes
+# goes to /home/acad.txt.
+serial ./wine64 tasklist
+serial cd sys:/usr/bin
+serial ./sh -c "n=0; until [ -f /home/.wine/drive_c/windows/system32/mfc140u.dll ]; do n=$((n+1)); [ $n -gt 240 ] && break; [ $((n % 20)) -eq 0 ] && (cd /usr/lib/wine && ./wine64 tasklist); sleep 30; done; echo mfc n=$n; n=0; until grep -rqs 'installer exit' /home/.wine/drive_c/users/root/AppData/Local/Temp /home/.wine/drive_c/users/root/AppData/Local/Autodesk; do n=$((n+1)); [ $n -gt 240 ] && break; sleep 30; done; echo acad-start n=$n; sleep 60; cd /usr/lib/wine && WINEDEBUG=err+all,fixme-all ./wine64 '/home/.wine/drive_c/Program Files/Autodesk/AutoCAD 2027/acad.exe' >/home/acad.txt 2>&1; echo acad-exit=$?" &
+serial cd sys:/usr/lib/wine
+wait 300
+shot acad0
+wait 300
+shot acad1
+wait 300
+shot acad2
+wait 300
+shot acad3
+wait 300
+shot acad4
+wait 300
+shot acad5
+wait 300
+shot acad6
+wait 300
+shot acad7
+wait 300
+shot acad8
+wait 300
+shot acad9
+wait 300
+shot acad10
+wait 300
+shot acad11
+serial cd sys:/usr/bin
+serial ./sh -c "ls -la '/home/.wine/drive_c/Program Files/Autodesk/AutoCAD 2027/acad.exe'; echo == acad.txt; grep -v -e ':fixme:' -e 'trace:' /home/acad.txt | tail -n 60 | cut -c1-300; for f in $(find /home/.wine/drive_c/users/root/AppData/Local/Temp -name '*nhandledException*' 2>/dev/null); do echo == $f; head -c 3000 $f; echo; done"
+serial cd sys:/usr/lib/wine
+serial ./wine64 tasklist
 # Off, so that what the installer wrote is on the disk (its logs, for the
 # workflow's collect input).
+# The installer's own logs (ODIS) in the serial log: artifacts cannot be
+# read from everywhere.
+serial cd sys:/usr/bin
+serial ./sh -c "for f in $(find /home/.wine/drive_c/users/root/AppData/Local/Autodesk /home/.wine/drive_c/users/root/AppData/Local/Temp -name '*.log' ! -name '*LangPack*' 2>/dev/null); do echo == $f; grep -v ChannelWin::Listen $f | tail -n 8 | cut -c1-300; done"
+# Where an MSI package failed (1603): the lines before the custom action
+# that returned 3, and every error line.
+serial ./sh -c "for f in $(find /home/.wine/drive_c/users/root/AppData/Local/Temp -name '*_install.log' 2>/dev/null); do echo == $f; grep -a -n -B25 'Return value 3' $f | cut -c1-260 | tail -n 60; grep -a -n -i -e 'error [0-9]' -e 'CustomAction.*returned' -e '1603' $f | head -n 20 | cut -c1-260; done"
+wait 20
+# Wine's msi logs no 'Return value 3': the private package's last actions
+# before the rollback started, and every line that names a failure.
+serial ./sh -c "f=/home/.wine/drive_c/users/root/AppData/Local/Temp/Autodesk_AutoCAD_Private_2027_install.log; wc -l $f; grep -a -n -m1 -i -B60 rollback $f | cut -c1-240; grep -a -n -i -e fail -e 'error' -e 'returned' $f | head -n 40 | cut -c1-240; grep -a -n '^Action' $f | tail -n 40 | cut -c1-200"
+wait 30
+serial cd sys:/usr/lib/wine
 serial shutdown
 wait 20

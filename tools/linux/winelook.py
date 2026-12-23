@@ -162,6 +162,12 @@ def section(metric: bool = False, fonts: list[str] = (), names: dict[str, str] |
               for exe in OFFICE_PROGRAMS]
     # Wine's light visual style would paint over these colours.
     lines += ['HKCU,"Software\\Microsoft\\Windows\\CurrentVersion\\ThemeManager","ThemeActive",,"0"']
+    # Windows 10's dark mode, which programs that draw themselves look at
+    # (WPF's and .NET's, Qt's, Electron's): without it they took their light
+    # look and, where they use Windows's colours in it, wrote white on white
+    # (HandBrake). Kept when there (0x10003): the program or user chose.
+    lines += [f'HKCU,"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize","{name}",0x10003,0'
+              for name in ("AppsUseLightTheme", "SystemUsesLightTheme")]
     # A Windows service has 3 minutes (Wine's default is 10 seconds) to
     # start and reach services.exe: big ones, as AutoCAD's CER service, take
     # longer than 10 seconds to load here, and their installer then fails

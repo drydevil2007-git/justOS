@@ -1,0 +1,30 @@
+description: Windows 10 is 22H2 (build 19045), not 21H1 (19043)
+
+Wine 10.0 says Windows 10 build 19043 (21H1). Paint.NET 5 asks for 21H2
+(19044) or later and stops with "Windows 10 (version 21H2), Windows 11,
+or newer is required"; other recent programs ask for 22H2, the last
+Windows 10. wine.inf's CurrentBuild, which ntdll reads first, is set to
+the same by winentdll.sh.
+
+--- a/dlls/ntdll/version.c
++++ b/dlls/ntdll/version.c
+@@ -168,7 +168,7 @@
+     },
+     /* WIN10 */
+     {
+-        sizeof(RTL_OSVERSIONINFOEXW), 10, 0, 19043, VER_PLATFORM_WIN32_NT,
++        sizeof(RTL_OSVERSIONINFOEXW), 10, 0, 19045, VER_PLATFORM_WIN32_NT,
+         L"", 0, 0, VER_SUITE_SINGLEUSERTS, VER_NT_WORKSTATION, 0
+     },
+     /* WIN11 */
+--- a/dlls/kernelbase/version.c
++++ b/dlls/kernelbase/version.c
+@@ -154,7 +154,7 @@
+     },
+     /* Windows 10 */
+     {
+-        { 10, 0, 19043 },
++        { 10, 0, 19045 },
+         {0x8e0f7a12,0xbfb3,0x4fe8,{0xb9,0xa5,0x48,0xfd,0x50,0xa1,0x5a,0x9a}}
+     }
+ };

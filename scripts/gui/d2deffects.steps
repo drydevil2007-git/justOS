@@ -1,0 +1,34 @@
+# What Direct2D draws, checked by its pixels (scripts/gui/src/d2deffects.cpp):
+# the built-in effects, a program's own, command lists, layers and blends.
+# Then Windows's animations, by the values they give (scripts/gui/src/uianimation.cpp),
+# its JSON classes (scripts/gui/src/winjson.c) and its wait completion
+# packets (scripts/gui/src/waitpacket.c).
+# download d2deffects.exe cc:scripts/gui/src/d2deffects.cpp
+# download uianimation.exe cc:scripts/gui/src/uianimation.cpp
+# download winjson.exe cc:scripts/gui/src/winjson.c
+# download waitpacket.exe cc:scripts/gui/src/waitpacket.c
+# download winuismall.exe cc:scripts/gui/src/winuismall.c
+serial export WAYLAND_DISPLAY=
+serial export XDG_RUNTIME_DIR=
+serial export WINEDEBUG=-all
+serial cd sys:/usr/lib/wine
+serial ./wine64 wineboot --init
+wait 120
+serial export WAYLAND_DISPLAY=wayland-0
+serial export XDG_RUNTIME_DIR=/home/tmp
+serial export WINEDEBUG=err+all,fixme+all,warn+d2d
+serial cd sys:/usr/bin
+serial ./sh -c "cd /usr/lib/wine && ./wine64 'Z:\home\d2deffects.exe' 2>/home/d2d.log >/home/d2d.txt; cat /home/d2d.txt; grep -a -E 'd2d|d3dcompiler|hlsl|err:' /home/d2d.log | sed 's/fixme/fxm/' | cut -c1-240 | sort | uniq -c | sort -rn | head -n 60; echo d2d-finished"
+until 200 d2d-finished
+serial ./sh -c "cd /usr/lib/wine && ./wine64 'Z:\home\uianimation.exe' 2>/home/uia.log >/home/uia.txt; cat /home/uia.txt; grep -a -E 'uianim|err:' /home/uia.log | sed 's/fixme/fxm/' | cut -c1-240 | sort | uniq -c | head -n 40; echo uia-finished"
+until 100 uia-finished
+serial ./sh -c "cd /usr/lib/wine && ./wine64 'Z:\home\winjson.exe' 2>/home/json.log; grep -a -E 'web|combase|err:' /home/json.log | sed 's/fixme/fxm/' | cut -c1-240 | sort | uniq -c | head -n 40; echo json-finished"
+serial ./sh -c "cd /usr/lib/wine && ./wine64 'Z:\home\waitpacket.exe' 2>/home/wp.log; tail -n 20 /home/wp.log | cut -c1-240; echo packets-finished"
+serial ./sh -c "cd /usr/lib/wine && ./wine64 'Z:\home\winuismall.exe' 2>/home/ws.log; tail -n 20 /home/ws.log | cut -c1-240; echo small-finished"
+until 100 json-finished
+until 100 packets-finished
+until 100 small-finished
+wait 25
+shot d2deffects
+serial shutdown
+wait 30

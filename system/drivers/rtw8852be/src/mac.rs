@@ -13,7 +13,10 @@ use crate::{
     bit, Chip, Fail, AFC_AFEDIG, CMAC_FUNC_EN, DMAC_FUNC_EN, FEN_BBRSTB, FEN_BB_GLB_RSTN, SPS_DIG_ON_CTRL0, SYS_FUNC_EN, WLRF_CTRL,
     XTAL_SI_WL_RFC_S0, XTAL_SI_WL_RFC_S1,
 };
-use rtw8852b_fw::quota::{hfc_ch_reg, hfc_ch_unused, hfc_ctrl_mix, HFC_CH, HFC_PREC, HFC_PUB, SCC};
+use rtw8852b_fw::quota::{
+    hfc_ch_reg, hfc_ch_unused, hfc_ctrl_mix, Dle, HFC_CH, HFC_CH_A, HFC_CH_C, HFC_PREC, HFC_PUB, HFC_PUB_A, HFC_PUB_C, SCC, SCC_A,
+    SCC_C,
+};
 
 const DMAC_CLK_EN: usize = 0x8404;
 const PHYREG_SET: usize = 0x8040;
@@ -23,15 +26,19 @@ const INDIR_ACCESS_ENTRY: usize = 0x40000;
 const DMAC_TBL_BASE: u32 = 0x1880_0000;
 const CMAC_TBL_BASE: u32 = 0x1884_0000;
 
-const HCI_FC_CTRL: usize = 0x8A00;
-const CH_PAGE_CTRL: usize = 0x8A04;
-const ACH0_PAGE_CTRL: usize = 0x8A10;
-const ACH0_PAGE_INFO: usize = 0x8A50;
-const PUB_PAGE_CTRL1: usize = 0x8A90;
-const PUB_PAGE_CTRL2: usize = 0x8A94;
-const PUB_PAGE_INFO1: usize = 0x8A98;
-const WP_PAGE_CTRL1: usize = 0x8AA0;
-const WP_PAGE_CTRL2: usize = 0x8AA4;
+/// Flow control registers, as offsets from HCI_FC_CTRL (0x8A00 on the
+/// 8852B, 0x1700 on the 8852C).
+const HCI_FC_CTRL: usize = 0x00;
+const CH_PAGE_CTRL: usize = 0x04;
+const ACH0_PAGE_CTRL: usize = 0x10;
+const ACH0_PAGE_INFO: usize = 0x50;
+const PUB_PAGE_CTRL1: usize = 0x90;
+const PUB_PAGE_CTRL2: usize = 0x94;
+const PUB_PAGE_INFO1: usize = 0x98;
+const WP_PAGE_CTRL1: usize = 0xA0;
+const WP_PAGE_CTRL2: usize = 0xA4;
+const SEC_DEBUG2: usize = 0x9D1C;
+const AFE_CTRL1: usize = 0x0444;
 const HCI_FC_EN: u32 = bit(0);
 const HCI_FC_CH12_EN: u32 = bit(3);
 
@@ -91,8 +98,28 @@ const A_BCN_CHK_EN: u32 = bit(7);
 const DEFAULT_RX_FLTR: u32 = bit(1) | bit(2) | bit(3) | bit(4) | bit(5) | bit(10) | bit(14) | 3 << 24 | A_BCN_CHK_EN;
 
 impl Chip {
-    /// __rtw8852bx_mac_enable_bb_rf.
+    /// The buffer share in normal operation.
+    fn scc(&self) -> &'static Dle {
+        if self.a {
+            &SCC_A
+        } else if self.c {
+            &SCC_C
+        } else {
+            &SCC
+        }
+    }
+
+    /// __rtw8852bx_mac_enable_bb_rf; rtw89_mac_enable_bb_rf on the 8852A.
     fn enable_bb_rf(&self) -> Result<(), Fail> {
+        if self.a {
+            self.set8(SYS_FUNC_EN, FEN_BBRSTB | FEN_BB_GLB_RSTN);
+            self.set32(WLRF_CTRL, bit(15) | bit(9) | bit(7) | bit(1));
+            self.set8(PHYREG_SET, 0x8);
+            return Ok(());
+        }
+        if self.c {
+            return self.enable_bb_rf_c();
+        }
         self.set8(SYS_FUNC_EN, FEN_BBRSTB | FEN_BB_GLB_RSTN);
         self.mask32(SPS_DIG_ON_CTRL0, 0x3 << 17, 1);
         self.set32(WLRF_CTRL, AFC_AFEDIG);
@@ -104,42 +131,68 @@ impl Chip {
         Ok(())
     }
 
+    /// rtw8852c_mac_enable_bb_rf.
+    fn enable_bb_rf_c(&self) -> Result<(), Fail> {
+        self.set8(SYS_FUNC_EN, FEN_BBRSTB | FEN_BB_GLB_RSTN);
+        self.set32(WLRF_CTRL, AFC_AFEDIG);
+        self.clr32(WLRF_CTRL, AFC_AFEDIG);
+        self.set32(WLRF_CTRL, AFC_AFEDIG);
+        self.mask32(AFE_CTRL1, 0x3 << 21, 1);
+        self.mask32(AFE_CTRL1, 0x3 << 24, 1);
+        for (off, v) in [(0x00, 0x7), (0x90, 0x6C), (XTAL_SI_WL_RFC_S0, 0xC7), (XTAL_SI_WL_RFC_S1, 0xC7), (0x03, 0xD)] {
+            self.xtal_write(off, v, 0xFF)?;
+        }
+        Ok(())
+    }
+
     /// rtw89_mac_sys_init: every DMAC and CMAC function and clock.
     fn sys_init(&self) {
-        let dmac = [30, 29, 16, 18, 19, 20, 21, 22, 24, 25, 27, 28, 31].iter().fold(0, |a, &b| a | bit(b));
+        let crprt = if self.c { bit(14) } else { 0 };
+        let dmac = [30, 29, 16, 18, 19, 20, 21, 22, 24, 25, 27, 28, 31].iter().fold(crprt, |a, &b| a | bit(b));
         let dclk = [16, 18, 19, 20, 24, 25, 27, 17].iter().fold(0, |a, &b| a | bit(b));
         self.w32(DMAC_FUNC_EN, dmac);
         self.w32(DMAC_CLK_EN, dclk);
         self.set32(CK_EN, bit(30) | 0x3F);
         self.set32(CMAC_FUNC_EN, bit(31) | bit(30) | bit(29) | bit(28) | 0x3F);
-        self.mask32(SPS_DIG_ON_CTRL0, 0x7 << 13, 0x7);
+        if !self.c {
+            self.mask32(SPS_DIG_ON_CTRL0, 0x7 << 13, 0x7);
+        }
     }
 
     /// rtw89_mac_hfc_init(reset, en, h2c_en): every channel's pages, the
     /// public pages, the precedences, flow control on.
     fn hfc_init(&self) -> (u32, u32) {
-        self.clr32(HCI_FC_CTRL, HCI_FC_EN | HCI_FC_CH12_EN);
-        for (ch, c) in HFC_CH.iter().enumerate() {
-            if !hfc_ch_unused(ch) {
-                self.w32(ACH0_PAGE_CTRL + 4 * ch, hfc_ch_reg(*c));
+        let b = if self.c { 0x1700 } else { 0x8A00 };
+        let r = |o: usize| b + o;
+        self.clr32(r(HCI_FC_CTRL), HCI_FC_EN | HCI_FC_CH12_EN);
+        let (chs, publ) = if self.a {
+            (&HFC_CH_A, HFC_PUB_A)
+        } else if self.c {
+            (&HFC_CH_C, HFC_PUB_C)
+        } else {
+            (&HFC_CH, HFC_PUB)
+        };
+        for (ch, c) in chs.iter().enumerate() {
+            if self.c || self.a || !hfc_ch_unused(ch) {
+                self.w32(r(ACH0_PAGE_CTRL + 4 * ch), hfc_ch_reg(*c));
             }
         }
-        let (grp0, grp1, pub_max, wp_thrd) = HFC_PUB;
-        self.w32(PUB_PAGE_CTRL1, (grp0 & 0x1FFF) | (grp1 & 0x1FFF) << 16);
-        self.w32(WP_PAGE_CTRL2, wp_thrd & 0x1FFF);
+        let (grp0, grp1, pub_max, wp_thrd) = publ;
+        self.w32(r(PUB_PAGE_CTRL1), (grp0 & 0x1FFF) | (grp1 & 0x1FFF) << 16);
+        self.w32(r(WP_PAGE_CTRL2), wp_thrd & 0x1FFF);
         let p = &HFC_PREC;
-        self.w32(CH_PAGE_CTRL, (p.ch011 & 0x1FF) | (p.h2c & 0x1FF) << 16);
-        self.w32(PUB_PAGE_CTRL2, pub_max & 0x1FFF);
-        self.w32(WP_PAGE_CTRL1, (p.wp07 & 0x1FFF) | (p.wp811 & 0x1FFF) << 16);
-        self.w32(HCI_FC_CTRL, hfc_ctrl_mix(self.r32(HCI_FC_CTRL), p));
-        self.set32(HCI_FC_CTRL, HCI_FC_EN | HCI_FC_CH12_EN);
+        self.w32(r(CH_PAGE_CTRL), (p.ch011 & 0x1FF) | (p.h2c & 0x1FF) << 16);
+        self.w32(r(PUB_PAGE_CTRL2), pub_max & 0x1FFF);
+        self.w32(r(WP_PAGE_CTRL1), (p.wp07 & 0x1FFF) | (p.wp811 & 0x1FFF) << 16);
+        self.w32(r(HCI_FC_CTRL), hfc_ctrl_mix(self.r32(r(HCI_FC_CTRL)), p));
+        self.set32(r(HCI_FC_CTRL), HCI_FC_EN | HCI_FC_CH12_EN);
         justdrv::sleep_ms(1);
-        (self.r32(ACH0_PAGE_INFO), self.r32(PUB_PAGE_INFO1))
+        (self.r32(r(ACH0_PAGE_INFO)), self.r32(r(PUB_PAGE_INFO1)))
     }
 
     /// rtw89_mac_dmac_init (dle, hfc, sta_sch, mpdu_proc, sec_eng).
     fn dmac_init(&self) -> Result<(u32, u32), Fail> {
-        self.dle_init(&SCC, None)?;
+        self.dle_init(self.scc(), None)?;
         let pages = self.hfc_init();
         // sta_sch_init.
         self.set8(SS_CTRL, 1);
@@ -153,19 +206,30 @@ impl Chip {
         self.set32(MPDU_PROC, bit(0) | bit(1));
         self.w32(CUT_AMSDU_CTRL, 0x010E_05F0);
         // sec_eng_init.
-        let v = self.r32(SEC_ENG_CTRL);
-        self.w32(SEC_ENG_CTRL, (v | bit(10) | bit(9) | bit(8) | bit(3) | bit(2) | bit(1) | bit(0)) & !bit(11));
+        let v = self.r32(SEC_ENG_CTRL) | bit(10) | bit(9) | bit(8) | bit(3) | bit(2) | bit(1) | bit(0);
+        if self.c {
+            self.w32(SEC_ENG_CTRL, v | bit(4));
+        } else {
+            self.w32(SEC_ENG_CTRL, v & !bit(11));
+        }
         self.set32(SEC_MPDU_PROC, bit(1) | bit(0));
+        if self.c {
+            self.mask32(SEC_DEBUG2, 0x3 << 30, 2);
+        }
         Ok(pages)
     }
 
     /// rtw89_mac_cmac_init for MAC 0.
     fn cmac_init(&self) -> Result<(), Fail> {
         // scheduler_init.
-        self.mask32(PREBKF_CFG_1, 0x7F, 0x47);
-        self.set32(SCH_EXT_CTRL, bit(1));
+        self.mask32(PREBKF_CFG_1, 0x7F, if self.c { 0x41 } else { 0x47 });
+        if !self.c && !self.a {
+            self.set32(SCH_EXT_CTRL, bit(1));
+        }
         self.clr32(CCA_CFG_0, bit(5));
-        self.mask32(PREBKF_CFG_0, 0x1F, 0x18);
+        if self.r32(SEC_ENG_CTRL) & bit(11) == 0 {
+            self.mask32(PREBKF_CFG_0, 0x1F, 0x18);
+        }
         // addr_cam_init: clear the whole CAM.
         self.set32(ADDR_CAM_CTRL, 0x7F << 16 | bit(8) | bit(0));
         let start = justdrv::time_ms();
@@ -181,9 +245,16 @@ impl Chip {
         self.w32(DATA_FLTR, RX_FLTR_FRAME_TO_HOST);
         self.w32(RX_FLTR_OPT, DEFAULT_RX_FLTR);
         self.r.write16(PLCP_HDR_FLTR, 0x7F);
-        // cca_ctrl_init, with _patch_dis_resp_chk of the 8852B.
-        self.clr32(RSP_CHK_SIG, bit(19) | bit(20) | bit(21));
-        self.clr32(TRXPTCL_RESP_0, bit(28) | bit(27) | bit(26) | bit(25) | bit(24) | bit(23));
+        // cca_ctrl_init, with _patch_dis_resp_chk (the 8852C sets the bits
+        // the 8852B clears).
+        let resp = bit(28) | bit(27) | bit(26) | bit(25) | bit(24) | bit(23);
+        if self.c {
+            self.set32(RSP_CHK_SIG, bit(19) | bit(20) | bit(21));
+            self.set32(TRXPTCL_RESP_0, resp);
+        } else {
+            self.clr32(RSP_CHK_SIG, bit(19) | bit(20) | bit(21));
+            self.clr32(TRXPTCL_RESP_0, resp);
+        }
         let set = [30, 29, 28, 24, 21, 16, 7, 6, 5, 4, 3, 2, 1, 0].iter().fold(0, |a, &b| a | bit(b));
         let clr = [31, 27, 26, 25, 19, 18, 17, 8, 20].iter().fold(0, |a, &b| a | bit(b));
         self.w32(CCA_CONTROL, (self.r32(CCA_CONTROL) | set) & !clr);
@@ -200,7 +271,8 @@ impl Chip {
         self.mask32(TXD_FIFO_CTRL, 0xF << 8, 7);
         // trxptcl_init.
         self.mask32(TRXPTCL_RESP_0, 0xFF, 0xA);
-        self.mask32(TRXPTCL_RESP_0, 0xFF << 8, 0x11);
+        // The OFDM SIFS: 0x15 on the 8852A, 0x11 on the 8852B.
+        self.mask32(TRXPTCL_RESP_0, 0xFF << 8, if self.a { 0x15 } else { 0x11 });
         self.set32(RXTRIG_TEST_USER_2, bit(20));
         self.clr32(TRXPTCL_RRSR_CTL_0, bit(9));
         self.mask32(TRXPTCL_RRSR_CTL_0, 0x3 << 10, 2);
@@ -212,11 +284,20 @@ impl Chip {
         self.r.write16(DLK_PROTECT_CTL, d | 15 << 4 | 32 << 8);
         let r = self.r.read8(RCR) & !0xF;
         self.r.write8(RCR, r | 1);
-        self.mask32(RX_FLTR_OPT, 0x3F << 16, SCC.rx_mpdu_max_units());
+        if self.a && self.cv == 2 {
+            // The 8852A's cut C: no deadlock CCA time, RCR bit 12.
+            let d = self.r.read16(DLK_PROTECT_CTL) & !(0xFF << 8);
+            self.r.write16(DLK_PROTECT_CTL, d);
+            self.set16(RCR, 1 << 12);
+        }
+        let units = self.scc().rx_mpdu_max_units();
+        self.mask32(RX_FLTR_OPT, 0x3F << 16, units);
         self.clr8(PLCP_HDR_FLTR, 1 << 4);
         // cmac_com_init.
         self.clr32(TX_SUB_CARRIER_VALUE, 0xFFF);
-        self.mask32(PTCL_RRSR1, 0xF << 8, 3);
+        if !self.c {
+            self.mask32(PTCL_RRSR1, 0xF << 8, 3);
+        }
         // ptcl_init.
         self.mask32(SIFS_SETTING, 0xFF << 24, 4);
         self.mask32(SIFS_SETTING, 0x3F << 18, 1);
@@ -227,9 +308,13 @@ impl Chip {
         self.clr8(PTCL_COMMON_SETTING_0, 0x1C);
         let f = self.r.read8(PTCLRPT_FULL_HDL) & !(0x3 << 4);
         self.r.write8(PTCLRPT_FULL_HDL, f | 1 << 4);
-        self.mask32(AGG_LEN_VHT_0, 0xFFFFF, 0x3FF80);
-        // cmac_dma_init.
-        self.clr8(RXDMA_CTRL_0, 0x3F);
+        if !self.c {
+            self.mask32(AGG_LEN_VHT_0, 0xFFFFF, 0x3FF80);
+        }
+        // cmac_dma_init, on the 8852B only.
+        if !self.c && !self.a {
+            self.clr8(RXDMA_CTRL_0, 0x3F);
+        }
         Ok(())
     }
 
@@ -246,6 +331,10 @@ impl Chip {
         self.mask32(RLSRPT0_CFG0, 0xF << 24, 0xF);
         self.mask32(RLSRPT0_CFG1, 0xFF, 30);
         self.mask32(RLSRPT0_CFG1, 0xFF << 16, 255);
+        if self.c {
+            // rtw8852c's B_AX_RSP_CHK_BASIC_NAV off.
+            self.clr32(RSP_CHK_SIG, bit(30));
+        }
         self.pci_post_init();
         Ok(pages)
     }

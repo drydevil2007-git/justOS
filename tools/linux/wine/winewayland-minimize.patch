@@ -1,0 +1,111 @@
+winewayland.drv: Minimized windows minimized on the desktop, and restored.
+
+The driver never asked the compositor to minimize a window: a minimized
+window (WS_MINIMIZE) stayed on the screen as its small iconic caption, an
+empty frame of 160x24 (WinMerge, Paint.NET, any program minimized from its
+own button or that starts minimized). Now a visible window that becomes
+minimized asks xdg_toplevel.set_minimized once. The compositor gives it
+back with a configure that makes it active: the window is restored then
+(SC_RESTORE), and that configure is handled after it.
+
+--- a/dlls/winewayland.drv/wayland_surface.c
++++ b/dlls/winewayland.drv/wayland_surface.c
+@@ -87,6 +87,7 @@
+     uint32_t *state;
+     enum wayland_surface_config_state config_state = 0;
+     struct wayland_win_data *data;
++    BOOL activated = FALSE;
+ 
+     wl_array_for_each(state, states)
+     {
+@@ -107,6 +108,9 @@
+         case XDG_TOPLEVEL_STATE_FULLSCREEN:
+             config_state |= WAYLAND_SURFACE_CONFIG_STATE_FULLSCREEN;
+             break;
++        case XDG_TOPLEVEL_STATE_ACTIVATED:
++            activated = TRUE;
++            break;
+         default:
+             break;
+         }
+@@ -121,6 +125,7 @@
+         surface->pending.width = width;
+         surface->pending.height = height;
+         surface->pending.state = config_state;
++        if (activated && surface->minimized) surface->restore = TRUE;
+     }
+ 
+     wayland_win_data_release(data);
+--- a/dlls/winewayland.drv/waylanddrv.h
++++ b/dlls/winewayland.drv/waylanddrv.h
+@@ -187,6 +187,8 @@
+     double scale;
+     BOOL visible;
+     BOOL managed;
++    /* The window is minimized (WS_MINIMIZE). */
++    BOOL minimized;
+ };
+ 
+ struct wayland_client_surface
+@@ -223,6 +225,9 @@
+ 
+     struct wayland_surface_config pending, requested, processing, current;
+     BOOL resizing;
++    /* The compositor was asked to minimize the surface; it asked for the
++     * window back (a configure that makes it active). */
++    BOOL minimized, restore;
+     struct wayland_window_config window;
+     int content_width, content_height;
+     HCURSOR hcursor;
+--- a/dlls/winewayland.drv/window.c
++++ b/dlls/winewayland.drv/window.c
+@@ -177,6 +177,7 @@
+     conf->scale = NtUserGetSystemDpiForProcess(0) / 96.0;
+     conf->visible = (style & WS_VISIBLE) == WS_VISIBLE;
+     conf->managed = data->managed;
++    conf->minimized = (style & WS_MINIMIZE) == WS_MINIMIZE;
+ }
+ 
+ static void reapply_cursor_clipping(void)
+@@ -249,6 +250,19 @@
+           processing_config ? "processing" : "current",
+           processing_config ? surface->processing.state : surface->current.state);
+ 
++    /* A minimized window is minimized on the desktop too, which takes it
++     * away (else its small iconic caption stays on the screen). */
++    if (surface->window.minimized && !surface->minimized && surface->window.visible)
++    {
++        xdg_toplevel_set_minimized(surface->xdg_toplevel);
++        surface->minimized = TRUE;
++    }
++    else if (!surface->window.minimized)
++    {
++        surface->minimized = FALSE;
++        surface->restore = FALSE;
++    }
++
+     /* If we are not processing a compositor requested config, use the
+      * window state to determine and update the Wayland state. */
+     if (!processing_config)
+@@ -516,6 +530,21 @@
+         return;
+     }
+ 
++    /* Brought back from the desktop: the window is restored first, then
++     * the configure (still requested) is handled. */
++    if (surface->restore)
++    {
++        surface->restore = FALSE;
++        surface->minimized = FALSE;
++        if (NtUserGetWindowLongW(hwnd, GWL_STYLE) & WS_MINIMIZE)
++        {
++            wayland_win_data_release(data);
++            NtUserPostMessage(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
++            NtUserPostMessage(hwnd, WM_WAYLAND_CONFIGURE, 0, 0);
++            return;
++        }
++    }
++
+     surface->processing = surface->requested;
+     memset(&surface->requested, 0, sizeof(surface->requested));
+ 

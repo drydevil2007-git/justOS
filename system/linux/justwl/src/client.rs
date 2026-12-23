@@ -19,7 +19,9 @@
 //! yet), and pointer constraints with relative motion (a game locks the
 //! pointer, a CAD program confines it to its window). A
 //! toplevel's parent (`set_parent`: a dialog's window) goes to the
-//! desktop, which keeps the dialog above it.
+//! desktop, which keeps the dialog above it; so do the owner of a Windows
+//! program's window and its place over it, which Wine tells with a protocol
+//! of ours (`justos_placement_v1`).
 
 use crate::bridge::{self, Inbox, Input};
 use crate::keymap;
@@ -38,6 +40,8 @@ const MAX_W: i32 = 2560;
 const MAX_H: i32 = 1600;
 /// A client whose socket stays full this long is stuck: it is let go.
 const MAX_OUT: usize = 8 << 20;
+/// Most pending incoming file descriptors kept per client.
+const MAX_INFDS: usize = 64;
 
 /// A lock that a panicking thread does not spoil.
 struct Mutex<T>(std::sync::Mutex<T>);
@@ -172,6 +176,7 @@ enum Iface {
     Dmabuf,
     DmabufFeedback,
     DmabufParams,
+    Placement,
 }
 
 /// The globals, by name (index + 1), with the versions offered.
@@ -188,6 +193,9 @@ const GLOBALS: &[(&str, u32, Iface)] = &[
     ("wp_viewporter", 1, Iface::Viewporter),
     ("zwp_pointer_constraints_v1", 1, Iface::Constraints),
     ("zwp_relative_pointer_manager_v1", 1, Iface::RelManager),
+    // Ours: Wine tells which window an owned one belongs to, and where it
+    // goes over it (tools/linux/wine/winewayland-placement.patch).
+    ("justos_placement_v1", 1, Iface::Placement),
     // Only offered with a GPU's render node (render_node()).
     ("zwp_linux_dmabuf_v1", 4, Iface::Dmabuf),
 ];
@@ -318,9 +326,16 @@ struct Top {
     popups: Vec<u32>,
     /// The size last asked for (0: the client chooses).
     asked: (i32, i32),
+    /// When the desktop asked for that, and the size of the window at its
+    /// last commit (see [`grows_itself`]).
+    asked_at: u64,
+    was: (i32, i32),
     /// The program asked to be maximised (a Windows program saved so):
     /// it is told it is, filling the desktop's window.
     maximized: bool,
+    /// Minimised: [`Iconic::Asked`] by the program, [`Iconic::Small`] once
+    /// it drew its iconic caption (Wine's minimised window).
+    iconic: Iconic,
     /// The frame a Windows program drew around its content (left, top,
     /// right, bottom, units): left out, as the desktop frames the window.
     nc: Option<[i32; 4]>,
@@ -329,6 +344,26 @@ struct Top {
     /// The toplevel it belongs to (`set_parent`: a dialog's window; its
     /// wl_surface, 0 for none).
     parent: u32,
+    /// The toplevel that owns it, of a Windows program (0: none), and where
+    /// it goes over it (None: in its middle). Not its `parent`: an owned
+    /// window can draw a title row of its own.
+    owner: u32,
+    at: Option<(i32, i32)>,
+}
+
+/// A toplevel's minimised state ([`Top::iconic`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+enum Iconic {
+    #[default]
+    No,
+    Asked,
+    Small,
+}
+
+/// An iconic caption (Wine's minimised window, 160x24 or so) is this small
+/// at most; a window drawn bigger after it was restored by its program.
+fn iconic_size(w: i32, h: i32) -> bool {
+    w <= 320 && h <= 48
 }
 
 /// Keys for toplevels: never the same twice, across clients, so that the
@@ -549,6 +584,10 @@ pub fn serve(sock: UnixStream) {
         Err(e) => return crate::warn!("client {pid}: {e}"),
     };
     let name = bridge::name_of(pid);
+    client(sock, pid, inbox, &name).run();
+}
+
+fn client(sock: UnixStream, pid: u32, inbox: Arc<Inbox>, name: &str) -> Client {
     let mut objs = BTreeMap::new();
     objs.insert(1, Obj { iface: Iface::Display, version: 1, data: Data::None });
     Client {
@@ -571,12 +610,12 @@ pub fn serve(sock: UnixStream) {
         clip: Clip { told: 0, source: None, own: Arc::new(AtomicU64::new(0)), text: Arc::new(String::new()), next_id: 0xff00_0000 },
         dead: false,
     }
-    .run();
 }
 
 impl Client {
     fn run(mut self) {
         crate::debug!("client {} connected", self.pid);
+        let mut checked = crate::sys::uptime_ms();
         loop {
             let wait = match self.timers.iter().map(|t| t.0).min() {
                 Some(t) => t.saturating_sub(crate::sys::uptime_ms()).clamp(1, 1000),
@@ -588,8 +627,9 @@ impl Client {
                 PollFd { fd: self.inbox.woken.as_raw_fd(), events: sys::POLLIN, revents: 0 },
             ];
             sys::wait(&mut fds, wait as i32);
+            let max_fds = MAX_INFDS.saturating_sub(self.infds.len());
             let mut fds_in = Vec::new();
-            let open = match sys::receive(self.sock.as_raw_fd(), &mut self.inbuf, &mut fds_in) {
+            let open = match sys::receive(self.sock.as_raw_fd(), &mut self.inbuf, &mut fds_in, MAX_OUT, max_fds) {
                 Ok(open) => open,
                 Err(e) => {
                     crate::debug!("client {}: {e}", self.pid);
@@ -597,7 +637,12 @@ impl Client {
                 }
             };
             self.infds.extend(fds_in);
-            self.requests();
+            if self.inbuf.len() > MAX_OUT || self.infds.len() > MAX_INFDS {
+                self.dead = true;
+            }
+            if !self.dead {
+                self.requests();
+            }
             for (id, ev) in self.inbox.take() {
                 self.input(id, ev);
             }
@@ -607,6 +652,17 @@ impl Client {
             self.flush();
             if !open || self.dead {
                 break;
+            }
+            // The process that connected ended, but the socket stayed open:
+            // a descriptor of it still in flight in another socket (Wine's
+            // named pipes pass socket pairs around). Its windows go anyway.
+            let now = crate::sys::uptime_ms();
+            if now >= checked + 2000 {
+                checked = now;
+                if !crate::sys::alive(self.pid) {
+                    crate::debug!("client {}: its process ended", self.pid);
+                    break;
+                }
             }
         }
         // The windows go with the client.
@@ -628,11 +684,8 @@ impl Client {
         for s in self.surfs.values() {
             if let Role::Top(t) = &s.role {
                 if let Some(w) = &t.win {
-                    let p = match self.surfs.get(&t.parent).map(|s| &s.role) {
-                        Some(Role::Top(Top { win: Some(pw), .. })) if t.parent != 0 => pw.lock().handle,
-                        _ => 0,
-                    };
-                    parents.push((w.clone(), p));
+                    let up = if t.parent != 0 { t.parent } else { t.owner };
+                    parents.push((w.clone(), self.handle_of(up)));
                 }
             }
         }
@@ -850,12 +903,12 @@ impl Client {
             (Iface::Positioner, _) => {
                 if let Some(Obj { data: Data::Positioner(p), .. }) = self.objs.get_mut(&obj) {
                     match op {
-                        1 => (p.w, p.h) = (a.int(), a.int()),
+                        1 => (p.w, p.h) = (a.int().clamp(0, MAX_W), a.int().clamp(0, MAX_H)),
                         2 => p.anchor = sane_rect(a.int(), a.int(), a.int(), a.int()),
                         3 => p.edge = a.uint(),
                         4 => p.gravity = a.uint(),
                         5 => p.adjust = a.uint(),
-                        6 => p.off = (a.int(), a.int()),
+                        6 => p.off = (a.int().clamp(-65536, 65536), a.int().clamp(-65536, 65536)),
                         _ => {}
                     }
                 }
@@ -1002,6 +1055,13 @@ impl Client {
                 self.add(id, Iface::RelPointer, 1, Data::None);
             }
             (Iface::RelManager, _) | (Iface::RelPointer, _) => {}
+            // justos_placement_v1: place, center.
+            (Iface::Placement, 0 | 1) => {
+                let (surf, owner) = (a.uint(), a.uint());
+                let at = (op == 0).then(|| (a.int(), a.int()));
+                self.place_owned(surf, owner, at);
+            }
+            (Iface::Placement, _) => {}
             (Iface::DecoManager, 0) => self.destroyed(obj),
             (Iface::DecoManager, 1) => {
                 let (id, top) = (a.uint(), a.uint());
@@ -1250,10 +1310,15 @@ impl Client {
                     max: (0, 0),
                     popups: Vec::new(),
                     asked: (0, 0),
+                    asked_at: 0,
+                    was: (0, 0),
                     maximized: false,
+                    iconic: Iconic::No,
                     nc: None,
                     key: next_key(),
                     parent: 0,
+                    owner: 0,
+                    at: None,
                 });
             }
             2 => {
@@ -1332,7 +1397,7 @@ impl Client {
                 self.set_parent(surf, parent);
             }
             2 => {
-                t.title = a.text();
+                t.title = plain_title(&a.text());
                 if let Some(w) = &t.win {
                     w.lock().title = t.title.clone();
                 }
@@ -1368,7 +1433,19 @@ impl Client {
                     }
                 }
             }
-            // resize, fullscreen, minimize: the desktop's frame does these.
+            // minimise (a Windows program's own button, or one that starts
+            // minimised): the desktop minimises the window, and tells when
+            // it comes back (`Input::Restore`).
+            13 => {
+                crate::debug!("minimise asked ({:?}, window: {})", t.iconic, t.win.is_some());
+                if t.iconic == Iconic::No {
+                    t.iconic = Iconic::Asked;
+                    if let Some(w) = &t.win {
+                        bridge::request_minimize(w.lock().handle, true);
+                    }
+                }
+            }
+            // resize, fullscreen: the desktop's frame does these.
             _ => {}
         }
     }
@@ -1400,6 +1477,47 @@ impl Client {
             t.parent = parent;
         }
         self.update_own_title(surf);
+    }
+
+    /// The window's handle of toplevel `surf`, when it is on the desktop.
+    fn handle_of(&self, surf: u32) -> u64 {
+        match self.surfs.get(&surf).map(|s| &s.role) {
+            Some(Role::Top(t)) => t.win.as_ref().map_or(0, |w| w.lock().handle),
+            _ => 0,
+        }
+    }
+
+    /// Toplevel `surf` of a Windows program is owned by toplevel `owner`,
+    /// and goes to `at` over it.
+    fn place_owned(&mut self, surf: u32, owner: u32, at: Option<(i32, i32)>) {
+        let parent = self.handle_of(owner);
+        let Some(Surface { role: Role::Top(t), .. }) = self.surfs.get_mut(&surf) else { return };
+        if surf == owner {
+            return;
+        }
+        crate::debug!("toplevel {surf} is owned by {owner}, at {at:?}");
+        (t.owner, t.at) = (owner, at);
+        if let Some(w) = t.win.clone().filter(|_| parent != 0) {
+            let mut w = w.lock();
+            (w.parent, w.sent.2) = (parent, parent);
+            bridge::place(w.handle, parent, at);
+        }
+    }
+
+    /// Toplevel `owner` is on the desktop, as window `handle`: the ones it
+    /// owns that are there already (it came later, or was hidden) are told.
+    fn adopt(&mut self, owner: u32, handle: u64) {
+        for s in self.surfs.values() {
+            let Role::Top(Top { win: Some(w), owner: o, at, parent: 0, .. }) = &s.role else { continue };
+            if *o != owner {
+                continue;
+            }
+            let mut w = w.lock();
+            // One that had its place stays there.
+            let at = if w.parent == 0 { *at } else { None };
+            (w.parent, w.sent.2) = (handle, handle);
+            bridge::place(w.handle, handle, at);
+        }
     }
 
     /// Toplevel `surf` went, and `up` was its parent: the toplevels that
@@ -1527,6 +1645,13 @@ impl Client {
         if let Some(up) = up {
             self.orphan(id, up);
         }
+        // Its number may be another surface's next.
+        for s in self.surfs.values_mut() {
+            match &mut s.role {
+                Role::Top(t) if t.owner == id => t.owner = 0,
+                _ => {}
+            }
+        }
         if self.keyboard == Some(id) {
             self.keyboard = None;
         }
@@ -1650,12 +1775,46 @@ impl Client {
     }
 
     fn commit_toplevel(&mut self, id: u32, _changed: bool, _dirty: Option<Rect>) {
+        // Minimised, a Windows program draws its iconic caption; drawn
+        // big again, the program restored the window itself (from its
+        // tray icon): the desktop shows it again.
+        if let Some(s) = self.surfs.get_mut(&id) {
+            let ((w, h), mapped) = (s.size(), s.mapped);
+            match &mut s.role {
+                Role::Top(t) if mapped && t.iconic != Iconic::No && iconic_size(w, h) => t.iconic = Iconic::Small,
+                Role::Top(t) if mapped && t.iconic == Iconic::Small => {
+                    crate::debug!("restored by the program: {w}x{h}");
+                    t.iconic = Iconic::No;
+                    if let Some(win) = &t.win {
+                        bridge::request_minimize(win.lock().handle, false);
+                    }
+                }
+                _ => {}
+            }
+        }
         let Some(Surface { role: Role::Top(t), mapped, .. }) = self.surfs.get(&id) else { return };
         if !t.xdg.sent {
             return self.reconfigure(id);
         }
         if t.win.is_none() && t.xdg.acked && *mapped {
             self.map_window(id);
+        }
+        if self.windows {
+            self.grow(id);
+        }
+    }
+
+    /// Tells the desktop of a Windows program that gave its window another
+    /// size by itself (`SetWindowPos`: a dialog showing its details).
+    fn grow(&mut self, id: u32) {
+        let now = self.window_size(id);
+        let Some(Surface { role: Role::Top(t), mapped: true, .. }) = self.surfs.get_mut(&id) else { return };
+        let Some(win) = &t.win else { return };
+        let was = core::mem::replace(&mut t.was, now);
+        let still = t.iconic == Iconic::No && !t.maximized && !iconic_size(now.0, now.1);
+        if still && grows_itself(was, now, t.asked, crate::sys::uptime_ms().saturating_sub(t.asked_at)) {
+            crate::debug!("the program's own size: {now:?}, was {was:?}");
+            bridge::resize(win.lock().handle, now.0, now.1);
         }
     }
 
@@ -1669,8 +1828,9 @@ impl Client {
     /// Shows a toplevel on the desktop, the first time it has content.
     fn map_window(&mut self, id: u32) {
         let (w, h) = self.window_size(id);
-        let (title, app_id, key, parent) = match self.surfs.get(&id).map(|s| &s.role) {
-            Some(Role::Top(t)) => (t.title.clone(), t.app_id.clone(), t.key, t.parent),
+        let (title, app_id, key, parent, at) = match self.surfs.get(&id).map(|s| &s.role) {
+            Some(Role::Top(t)) if t.parent == 0 => (t.title.clone(), t.app_id.clone(), t.key, t.owner, t.at),
+            Some(Role::Top(t)) => (t.title.clone(), t.app_id.clone(), t.key, t.parent, None),
             _ => return,
         };
         let _ = key;
@@ -1686,19 +1846,21 @@ impl Client {
         if self.windows && title.is_empty() && (w <= 4 || h <= 4) {
             return;
         }
-        let parent = match self.surfs.get(&parent).map(|s| &s.role) {
-            Some(Role::Top(t)) => t.win.as_ref().map_or(0, |w| w.lock().handle),
-            _ => 0,
-        };
+        let parent = self.handle_of(parent);
         // A Windows program installed from the launcher has its own icon.
-        let handle = bridge::create(&self.inbox, id, self.pid, w, h, parent, &title, &app_id);
+        let handle = bridge::create(&self.inbox, id, self.pid, w, h, parent, &title, &app_id, at);
         if handle == 0 {
             return;
         }
         let win = Win::new(title.clone(), w, h, handle, parent);
         if let Some(Surface { role: Role::Top(t), .. }) = self.surfs.get_mut(&id) {
             t.win = Some(win.clone());
+            // It started minimised.
+            if t.iconic != Iconic::No {
+                bridge::request_minimize(handle, true);
+            }
         }
+        self.adopt(id, handle);
         self.update_resizable(id);
         self.update_own_title(id);
         // It is on every monitor, as far as the program knows: they all
@@ -1739,7 +1901,8 @@ impl Client {
         // Sizes are the window's; a Windows program's frame comes on top.
         let (ew, eh) = t.nc.map_or((0, 0), |n| (n[0] + n[2], n[1] + n[3]));
         let asked = if asked == (0, 0) { asked } else { (asked.0 + ew, asked.1 + eh) };
-        let focused = t.win.as_ref().is_some_and(|w| w.lock().focused);
+        // Minimised, it is not active: an active one is restored.
+        let focused = t.iconic == Iconic::No && t.win.as_ref().is_some_and(|w| w.lock().focused);
         let v = self.version(tid);
         if v >= 4 {
             self.out.event(tid, 2).int(largest.0 + ew).int(largest.1 + eh);
@@ -2004,7 +2167,7 @@ impl Client {
                 }
                 self.pointer_frame(&pointers);
             }
-            Input::Scroll(lines) => {
+            Input::Scroll(lines, cols) => {
                 if self.pointer.is_none() {
                     return;
                 }
@@ -2012,9 +2175,17 @@ impl Client {
                 for &(p, v) in &pointers {
                     if v >= 5 {
                         self.out.event(p, 6).uint(0); // a wheel
-                        self.out.event(p, 8).uint(0).int(lines);
                     }
-                    self.out.event(p, 4).uint(time).uint(0).fixed(lines * 10);
+                    // Axis 0 is vertical, 1 horizontal; ten units a notch.
+                    for (axis, n) in [(0, lines), (1, cols)] {
+                        if n == 0 {
+                            continue;
+                        }
+                        if v >= 5 {
+                            self.out.event(p, 8).uint(axis).int(n);
+                        }
+                        self.out.event(p, 4).uint(time).uint(axis).fixed(n * 10);
+                    }
                 }
                 self.pointer_frame(&pointers);
             }
@@ -2045,8 +2216,12 @@ impl Client {
                 }
             }
             Input::Resize(w, h) => {
+                let now = self.window_size(t);
                 let Some(Surface { role: Role::Top(top), .. }) = self.surfs.get_mut(&t) else { return };
                 let before = core::mem::replace(&mut top.asked, (w, h));
+                if (before, now) != ((w, h), (w, h)) {
+                    top.asked_at = crate::sys::uptime_ms();
+                }
                 if let Some(win) = &top.win {
                     win.lock().area = (w, h);
                 }
@@ -2070,6 +2245,19 @@ impl Client {
                 self.pointer_frame(&pointers);
             }
             Input::Drawn => self.drawn(t),
+            // Back from the dock: active, which a Windows program takes
+            // as its restore.
+            Input::Restore => {
+                crate::debug!("restore from the desktop");
+                let Some(Surface { role: Role::Top(top), .. }) = self.surfs.get_mut(&t) else { return };
+                top.iconic = Iconic::No;
+                if let Some(w) = &top.win {
+                    w.lock().focused = true;
+                }
+                if top.xdg.sent {
+                    self.reconfigure(t);
+                }
+            }
             Input::Close => {
                 if let Some(Surface { role: Role::Top(top), .. }) = self.surfs.get(&t) {
                     let id = top.id;
@@ -2345,7 +2533,16 @@ fn import(s: &mut Surface, b: &Buf, damage: Rect) -> bool {
     if r.is_empty() {
         return full;
     }
-    let mut row = vec![0u8; r.w as usize * 4];
+    // The damaged rows in one read (one syscall, not one per row): from the
+    // first damaged pixel to the last, as far as the pool goes.
+    let stride = b.stride as u64;
+    let width = r.w as usize * 4;
+    let first = b.off + r.y as u64 * stride + r.x as u64 * 4;
+    let span = (r.h as u64 - 1) * stride + width as u64;
+    let mut block = vec![0u8; span.min(size.saturating_sub(first)) as usize];
+    let got = shm.read_at(first, &mut block, size);
+    block.truncate(got);
+    let mut row = vec![0u8; width];
     // Pixels to units, for the opaque region.
     let (sx0, sy0, sw, sh) = s.source_px();
     let (uw, uh) = s.size();
@@ -2360,9 +2557,10 @@ fn import(s: &mut Surface, b: &Buf, damage: Rect) -> bool {
         }
     };
     for y in r.y..r.bottom() {
-        let at = b.off + y as u64 * b.stride as u64 + r.x as u64 * 4;
-        let n = shm.read_at(at, &mut row, size);
-        row[n..].fill(0);
+        let at = ((y - r.y) as u64 * stride) as usize;
+        let have = block.get(at..).map_or(&[][..], |b| &b[..b.len().min(width)]);
+        row[..have.len()].copy_from_slice(have);
+        row[have.len()..].fill(0);
         let dst = &mut s.px[(y * b.w + r.x) as usize..(y * b.w + r.right()) as usize];
         for (i, (d, p)) in dst.iter_mut().zip(row.as_chunks::<4>().0).enumerate() {
             let v = u32::from_le_bytes(*p);
@@ -2376,6 +2574,14 @@ fn import(s: &mut Surface, b: &Buf, damage: Rect) -> bool {
     }
     s.opaque = opaque;
     full
+}
+
+/// Whether a window that was `was` big and is `now` got that size from its
+/// program: not the size the desktop asked for, `ago` ms before, nor the one
+/// a program with sizes of its own (a terminal's cells) makes of it.
+fn grows_itself(was: (i32, i32), now: (i32, i32), asked: (i32, i32), ago: u64) -> bool {
+    const ANSWER_MS: u64 = 1500;
+    was != (0, 0) && was != now && now != asked && (asked == (0, 0) || ago > ANSWER_MS)
 }
 
 /// The frame a Windows program draws around a window, as Wine does under
@@ -2406,7 +2612,15 @@ fn windows_frame(s: &Surface) -> Option<[i32; 4]> {
     };
     // The border is as wide on every side; the title bar's two ends (the
     // icon is a little inside the left one, the buttons inside the right).
-    let b = (0..12).find(|&b| title(b, b + 1) && title(w - 1 - b, b + 1))?;
+    let Some(b) = (0..12).find(|&b| title(b, b + 1) && title(w - 1 - b, b + 1)) else {
+        // No title bar of Wine's: a frame of its alone, round a window
+        // that has no caption (Office's installer, a dialog drawn as a
+        // popup), unless the program draws its own title row there.
+        if matches!(&s.role, Role::Top(t) if own_title(&t.app_id)) {
+            return None;
+        }
+        return bare_frame(s);
+    };
     let r = w - 1 - b;
     let mut bottom = b;
     while bottom < h && title(r, bottom) {
@@ -2418,6 +2632,77 @@ fn windows_frame(s: &Surface) -> Option<[i32; 4]> {
     let (uw, _) = s.size();
     let units = |v: i32| (v as i64 * uw as i64 / w.max(1) as i64) as i32;
     Some([units(b), units(bottom), units(b), units(b)])
+}
+
+/// The frame Wine draws round a window without a caption, in the colours
+/// winelook.py gives Windows's 3D elements (tools/linux/winelook.py): the
+/// desktop frames the window, so it is left out, as a frame with a title
+/// bar is ([`windows_frame`]). Known by its lines, each of one colour all
+/// along its side:
+///  - a thin border (`WS_BORDER`): one line of WindowFrame;
+///  - a dialog frame (`WS_DLGFRAME`, `DS_MODALFRAME`): a raised edge
+///    (ButtonLight then ButtonHilight at the left and top, ButtonDkShadow
+///    then ButtonShadow at the right and bottom) and a line of ButtonFace;
+///  - a sizing frame (`WS_THICKFRAME`): the same with two of ButtonFace.
+/// Returns the frame's width on each side (left, top, right, bottom;
+/// units), as [`windows_frame`].
+fn bare_frame(s: &Surface) -> Option<[i32; 4]> {
+    const FRAME: u32 = 0x0e_0d10;
+    const LIGHT: u32 = 0x3c_3a42;
+    const HILIGHT: u32 = 0x4e_4c54;
+    const FACE: u32 = 0x2c_2b31;
+    const SHADOW: u32 = 0x16_1519;
+    const DARK: u32 = 0x0e_0d10;
+    if let Some(g) = s.xdg().and_then(|x| x.geometry) {
+        if (g.x, g.y) != (0, 0) || (g.w, g.h) != s.size() {
+            return None;
+        }
+    }
+    let (x0, y0, w, h) = s.source_px();
+    if w < 48 || h < 32 {
+        return None;
+    }
+    let px = |x: i32, y: i32| s.px.get(((y0 + y) * s.pw + x0 + x) as usize).map_or(u32::MAX, |&v| v & 0xff_ffff);
+    // Line `k` in from a side (0: the outermost) is all of `colour`,
+    // checked at 16 points along the side, away from its corners.
+    let n = 16;
+    let line = |side: usize, k: i32, colour: u32| {
+        (0..n).all(|i| {
+            let (x, y) = match side {
+                0 => (k, 8 + (h - 16) * i / (n - 1)),
+                1 => (8 + (w - 16) * i / (n - 1), k),
+                2 => (w - 1 - k, 8 + (h - 16) * i / (n - 1)),
+                _ => (8 + (w - 16) * i / (n - 1), h - 1 - k),
+            };
+            px(x, y) == colour
+        })
+    };
+    let all = |k: i32, lt: u32, rb: u32| line(0, k, lt) && line(1, k, lt) && line(2, k, rb) && line(3, k, rb);
+    let width = if all(0, LIGHT, DARK) && all(1, HILIGHT, SHADOW) && all(2, FACE, FACE) {
+        // Two lines of ButtonFace: a sizing frame, unless the window's own
+        // content goes on in that colour (a dialog's), where one line more
+        // or less is not seen.
+        if all(3, FACE, FACE) && !all(4, FACE, FACE) {
+            4
+        } else {
+            3
+        }
+    } else if all(0, FRAME, FRAME) && !all(1, FRAME, FRAME) {
+        1
+    } else {
+        return None;
+    };
+    let (uw, _) = s.size();
+    let u = (width as i64 * uw as i64 / w.max(1) as i64) as i32;
+    Some([u, u, u, u])
+}
+
+/// A title as it is shown: without the invisible marks that set the
+/// direction of text (U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069),
+/// which Office puts round its windows' titles ("\u{202a}Microsoft 365 e
+/// Office\u{202c}") and the desktop's typeface would draw as boxes.
+fn plain_title(t: &str) -> String {
+    t.chars().filter(|c| !matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')).collect()
 }
 
 /// Windows programs (as Wine names them: the program's file) whose main
@@ -2456,6 +2741,11 @@ const OWN_TITLE: &[&str] = &[
     "chrome.exe",
     "msedge.exe",
     "brave.exe",
+    // WPF windows with a title row of their own (WindowChrome).
+    "screentogif.exe",
+    "flow.launcher.exe",
+    // WinMerge 2.16 draws its title row and its menu in one.
+    "winmergeu.exe",
 ];
 
 fn own_title(app_id: &str) -> bool {
@@ -2664,4 +2954,161 @@ fn place(p: &Positioner, b: Rect) -> Rect {
         r.y = y0;
     }
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A window `w` x `h` of `fill`, with lines round it: `lt[k]` and
+    /// `rb[k]` the colours of line `k` from the outside, at the left and
+    /// top and at the right and bottom.
+    fn framed(w: i32, h: i32, fill: u32, lt: &[u32], rb: &[u32]) -> Surface {
+        let mut s = Surface::new(1);
+        (s.pw, s.ph) = (w, h);
+        s.px = vec![0xff00_0000 | fill; (w * h) as usize];
+        for (k, (&a, &b)) in lt.iter().zip(rb).enumerate() {
+            let k = k as i32;
+            for x in k..w - k {
+                s.px[(k * w + x) as usize] = 0xff00_0000 | a;
+                s.px[((h - 1 - k) * w + x) as usize] = 0xff00_0000 | b;
+            }
+            for y in k..h - k {
+                s.px[(y * w + k) as usize] = 0xff00_0000 | a;
+                s.px[(y * w + w - 1 - k) as usize] = 0xff00_0000 | b;
+            }
+        }
+        s
+    }
+
+    const LT: [u32; 4] = [0x3c_3a42, 0x4e_4c54, 0x2c_2b31, 0x2c_2b31];
+    const RB: [u32; 4] = [0x0e_0d10, 0x16_1519, 0x2c_2b31, 0x2c_2b31];
+
+    #[test]
+    fn dialog_frame() {
+        // Office's installer: a dialog frame round white content.
+        let s = framed(659, 403, 0xff_ffff, &LT[..3], &RB[..3]);
+        assert_eq!(bare_frame(&s), Some([3, 3, 3, 3]));
+        assert_eq!(windows_frame(&s), Some([3, 3, 3, 3]));
+    }
+
+    #[test]
+    fn sizing_frame() {
+        let s = framed(400, 300, 0xff_ffff, &LT, &RB);
+        assert_eq!(bare_frame(&s), Some([4, 4, 4, 4]));
+        // A dialog of ButtonFace: three lines, the rest is its content.
+        let s = framed(400, 300, 0x2c_2b31, &LT[..3], &RB[..3]);
+        assert_eq!(bare_frame(&s), Some([3, 3, 3, 3]));
+    }
+
+    #[test]
+    fn thin_border() {
+        let s = framed(300, 200, 0x24_2329, &[0x0e_0d10], &[0x0e_0d10]);
+        assert_eq!(bare_frame(&s), Some([1, 1, 1, 1]));
+    }
+
+    #[test]
+    fn no_frame() {
+        // Content to the edge, or an edge of colours Wine does not use.
+        assert_eq!(bare_frame(&framed(300, 200, 0xff_ffff, &[], &[])), None);
+        assert_eq!(bare_frame(&framed(300, 200, 0xff_ffff, &[0xd0_d0d0], &[0xd0_d0d0])), None);
+        // A raised edge on one side only.
+        let mut s = framed(300, 200, 0xff_ffff, &LT[..3], &RB[..3]);
+        for y in 0..200 {
+            s.px[y * 300 + 299] = 0xffff_ffff;
+        }
+        assert_eq!(bare_frame(&s), None);
+    }
+
+    #[test]
+    fn own_title_keeps_its_edge() {
+        let mut s = framed(659, 403, 0xff_ffff, &LT[..3], &RB[..3]);
+        s.role = Role::Top(Top {
+            xdg: Xdg::default(),
+            id: 2,
+            win: None,
+            title: String::new(),
+            app_id: String::from("WINWORD.EXE"),
+            min: (0, 0),
+            max: (0, 0),
+            popups: Vec::new(),
+            asked: (0, 0),
+            asked_at: 0,
+            was: (0, 0),
+            maximized: false,
+            iconic: Iconic::No,
+            nc: None,
+            key: 1,
+            parent: 0,
+            owner: 0,
+            at: None,
+        });
+        assert_eq!(windows_frame(&s), None);
+    }
+
+    #[test]
+    fn titles_without_direction_marks() {
+        assert_eq!(plain_title("\u{202a}Microsoft 365 e Office\u{202c}"), "Microsoft 365 e Office");
+        assert_eq!(plain_title("\u{200f}Documento1 - Word"), "Documento1 - Word");
+        assert_eq!(plain_title("Senza titolo"), "Senza titolo");
+    }
+
+    /// Sends a request with arguments of four bytes each.
+    fn send(c: &mut Client, obj: u32, op: u16, args: &[u32]) {
+        let body: Vec<u8> = args.iter().flat_map(|a| a.to_le_bytes()).collect();
+        let mut fds = VecDeque::new();
+        c.request(obj, op, &mut Args::new(&body, &mut fds));
+        assert!(!c.dead);
+    }
+
+    /// A toplevel of surface `id`, as Wine makes it.
+    fn toplevel(c: &mut Client, id: u32) {
+        send(c, 3, 0, &[id]);
+        send(c, 4, 2, &[id + 1, id]);
+        send(c, id + 1, 1, &[id + 2]);
+    }
+
+    fn show(c: &mut Client, id: u32) {
+        let s = c.surfs.get_mut(&id).unwrap();
+        (s.pw, s.ph) = (200, 100);
+        s.px = vec![0xffff_ffff; 200 * 100];
+        s.mapped = true;
+        c.map_window(id);
+    }
+
+    #[test]
+    fn owned_windows_go_over_their_owner() {
+        use justdk::wlbridge as wb;
+        bridge::open_test();
+        let mut c = client(UnixStream::pair().unwrap().0, 1, Inbox::new().unwrap(), "wine64");
+        c.bind(3, Iface::Compositor, 4);
+        c.bind(4, Iface::WmBase, 1);
+        c.bind(5, Iface::Placement, 1);
+        for id in [10, 20, 30] {
+            toplevel(&mut c, id);
+        }
+        show(&mut c, 10);
+        send(&mut c, 5, 0, &[20, 10, 40, -80i32 as u32]);
+        show(&mut c, 20);
+        send(&mut c, 5, 1, &[30, 10]);
+        show(&mut c, 30);
+        c.sync_windows();
+        send(&mut c, 5, 0, &[20, 10, 300, 250]);
+        c.sync_windows();
+        let calls = bridge::CALLS.lock().unwrap().clone();
+        let made: Vec<_> = calls.iter().filter(|c| c.0 == wb::CREATE).map(|c| (c.1[3], c.1[7])).collect();
+        assert_eq!(made, [(0, wb::NO_PLACE), (1, 40 | (-80i32 as u32 as u64) << 32), (1, wb::NO_PLACE)]);
+        let moved: Vec<_> = calls.iter().filter(|c| c.0 == wb::PLACE).map(|c| (c.1[0], c.1[1], c.1[2])).collect();
+        assert_eq!(moved, [(2, 1, 300 | 250 << 32)]);
+        assert!(calls.iter().all(|c| c.0 != wb::PARENT), "still its owner's");
+    }
+
+    #[test]
+    fn sizes_of_the_programs_own() {
+        assert!(!grows_itself((0, 0), (200, 100), (0, 0), 9000), "it just opened");
+        assert!(grows_itself((200, 100), (200, 300), (200, 100), 9000));
+        assert!(grows_itself((200, 100), (200, 300), (0, 0), 9000), "before the desktop asked for any");
+        assert!(!grows_itself((200, 100), (640, 480), (640, 480), 9000), "a late answer");
+        assert!(!grows_itself((200, 100), (640, 476), (640, 480), 20), "whole lines of text");
+    }
 }

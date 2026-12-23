@@ -75,6 +75,15 @@ const OID_SHA384: &[u8] = &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x02
 const OID_SHA512: &[u8] = &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x03];
 const OID_SAN: &[u8] = &[0x55, 0x1d, 0x11];
 const OID_BASIC: &[u8] = &[0x55, 0x1d, 0x13];
+const OID_KEY_USAGE: &[u8] = &[0x55, 0x1d, 0x0f];
+const OID_EKU: &[u8] = &[0x55, 0x1d, 0x25];
+const OID_ANY_EKU: &[u8] = &[0x55, 0x1d, 0x25, 0x00];
+const OID_SERVER_AUTH: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x01];
+
+/// The keyUsage bits (RFC 5280 4.2.1.3) this code looks at; bit 0 of the
+/// parsed value is digitalSignature, bit 5 is keyCertSign.
+const KU_DIGITAL_SIGNATURE: u16 = 1 << 0;
+const KU_KEY_CERT_SIGN: u16 = 1 << 5;
 
 // ----------------------------------------------------------------------------
 // Keys and signatures
@@ -176,6 +185,17 @@ pub struct Cert<'a> {
     pub not_after: u64,
     pub spki: &'a [u8],
     pub is_ca: bool,
+    /// `basicConstraints` pathLenConstraint, when present: the most
+    /// non-self-issued intermediate CA certificates allowed below this one.
+    pub path_len: Option<usize>,
+    /// The `keyUsage` bits, when the extension is present: bit 0 is
+    /// digitalSignature, bit 2 keyEncipherment, bit 5 keyCertSign...
+    pub key_usage: Option<u16>,
+    /// The purposes of the `extendedKeyUsage` extension, when present.
+    pub ext_key_usage: Option<Vec<&'a [u8]>>,
+    /// A critical extension this code does not understand (RFC 5280 4.2):
+    /// the certificate must be rejected.
+    pub unknown_critical: bool,
     /// DNS names and IP addresses it is for.
     pub dns: Vec<&'a [u8]>,
     pub ips: Vec<&'a [u8]>,
@@ -232,17 +252,46 @@ pub fn parse(der: &[u8]) -> Option<Cert<'_>> {
         not_after: parse_time(validity.get(1)?)?,
         spki,
         is_ca: false,
+        path_len: None,
+        key_usage: None,
+        ext_key_usage: None,
+        unknown_critical: false,
         dns: Vec::new(),
         ips: Vec::new(),
     };
     if let Some(ext) = f.iter().skip(o + 6).find(|t| t.tag == 0xa3) {
         let (seq, _) = tlv(ext.body)?;
+        if seq.tag != 0x30 {
+            return None;
+        }
+        let mut seen: Vec<&[u8]> = Vec::new();
         for e in children(seq.body)? {
+            if e.tag != 0x30 {
+                return None;
+            }
             let parts = children(e.body)?;
-            let oid = parts.first()?.body;
-            let value = parts.last()?.body; // the OCTET STRING (after "critical")
+            // Extension ::= SEQUENCE { extnID, critical BOOLEAN DEFAULT FALSE, extnValue }
+            let (oid, critical, value) = match parts.as_slice() {
+                [oid, value] if oid.tag == 0x06 && value.tag == 0x04 => (oid.body, false, value.body),
+                [oid, crit, value] if oid.tag == 0x06 && crit.tag == 0x01 && crit.body.len() == 1 && value.tag == 0x04 => {
+                    let critical = match crit.body[0] {
+                        0x00 => false,
+                        0xff => true,
+                        _ => return None,
+                    };
+                    (oid.body, critical, value.body)
+                }
+                _ => return None,
+            };
+            if seen.contains(&oid) {
+                return None; // a certificate has each extension only once
+            }
+            seen.push(oid);
             if oid == OID_SAN {
                 let (names, _) = tlv(value)?;
+                if names.tag != 0x30 {
+                    return None;
+                }
                 for n in children(names.body)? {
                     match n.tag {
                         0x82 => c.dns.push(n.body),
@@ -252,11 +301,110 @@ pub fn parse(der: &[u8]) -> Option<Cert<'_>> {
                 }
             } else if oid == OID_BASIC {
                 let (bc, _) = tlv(value)?;
-                c.is_ca = children(bc.body)?.first().is_some_and(|t| t.tag == 0x01 && t.body.first() == Some(&0xff));
+                if bc.tag != 0x30 {
+                    return None;
+                }
+                let fields = children(bc.body)?;
+                let mut i = 0;
+                let mut is_ca = false;
+                if let Some(t) = fields.first() {
+                    if t.tag == 0x01 {
+                        if t.body.len() != 1 {
+                            return None;
+                        }
+                        is_ca = match t.body[0] {
+                            0x00 => false,
+                            0xff => true,
+                            _ => return None,
+                        };
+                        i = 1;
+                    }
+                }
+                let mut path_len = None;
+                if let Some(t) = fields.get(i) {
+                    if t.tag == 0x02 {
+                        path_len = Some(non_negative_int(t.body)?);
+                        i += 1;
+                    }
+                }
+                if i != fields.len() {
+                    return None;
+                }
+                c.is_ca = is_ca;
+                c.path_len = path_len;
+            } else if oid == OID_KEY_USAGE {
+                c.key_usage = Some(parse_key_usage(value)?);
+            } else if oid == OID_EKU {
+                let (oids, _) = tlv(value)?;
+                if oids.tag != 0x30 {
+                    return None;
+                }
+                let list = children(oids.body)?;
+                if list.is_empty() || list.iter().any(|t| t.tag != 0x06) {
+                    return None;
+                }
+                c.ext_key_usage = Some(list.iter().map(|t| t.body).collect());
+            } else if critical {
+                c.unknown_critical = true;
             }
         }
     }
     Some(c)
+}
+
+/// A DER INTEGER that must be non-negative (pathLenConstraint).
+fn non_negative_int(body: &[u8]) -> Option<usize> {
+    if body.is_empty() || body[0] & 0x80 != 0 {
+        return None;
+    }
+    // DER: a leading zero is allowed only when the next byte is >= 0x80.
+    if body.len() > 1 && body[0] == 0 && body[1] & 0x80 == 0 {
+        return None;
+    }
+    let b = if body.len() > 1 && body[0] == 0 { &body[1..] } else { body };
+    if b.len() > core::mem::size_of::<usize>() {
+        return Some(usize::MAX);
+    }
+    let mut v = 0usize;
+    for &x in b {
+        v = (v << 8) | x as usize;
+    }
+    Some(v)
+}
+
+/// The bits of a keyUsage extension (a DER BIT STRING): bit 0 is the most
+/// significant bit of the first content byte, bit 5 is keyCertSign.
+fn parse_key_usage(value: &[u8]) -> Option<u16> {
+    let (bits, _) = tlv(value)?;
+    if bits.tag != 0x03 || bits.body.is_empty() {
+        return None;
+    }
+    let unused = bits.body[0] as usize;
+    let data = &bits.body[1..];
+    if unused > 7 || (data.is_empty() && unused != 0) {
+        return None;
+    }
+    if unused > 0 && !data.last().is_some_and(|&b| b & ((1u8 << unused) - 1) == 0) {
+        return None;
+    }
+    // keyUsage defines bits 0..8 only (two content bytes at most).
+    if data.len() > 2 || (data.len() == 2 && data[1] & 0x7f != 0) {
+        return None;
+    }
+    let mut ku = 0u16;
+    for (i, &byte) in data.iter().enumerate() {
+        for j in 0..8 {
+            if byte & (0x80 >> j) != 0 {
+                ku |= 1 << (i * 8 + j);
+            }
+        }
+    }
+    Some(ku)
+}
+
+/// Whether an extendedKeyUsage extension allows a TLS server.
+fn allows_server_auth(eku: &[&[u8]]) -> bool {
+    eku.iter().any(|o| *o == OID_SERVER_AUTH || *o == OID_ANY_EKU)
 }
 
 /// Does `pattern` (from a certificate, maybe "*.example.com") name `host`?
@@ -368,7 +516,11 @@ pub fn verify_chain_with(
         return Err("the certificate is for another site");
     }
     let leaf_key = parse_spki(leaf.spki).ok_or("unsupported key in the certificate")?;
+    // The path, leaf first, up to the certificate that a trusted root signed.
+    let mut path = Vec::new();
+    path.push(0usize);
     let mut cur = 0usize;
+    let mut rooted = false;
     for _ in 0..8 {
         let c = &certs[cur];
         // A day of leeway: many computers keep local time in their clock.
@@ -377,16 +529,70 @@ pub fn verify_chain_with(
         }
         // A trusted root that issued it?
         if roots.iter().any(|r| r.subject == c.issuer && signed_by(c, &r.key)) {
-            return Ok(leaf_key);
+            rooted = true;
+            break;
         }
         // Or one of the certificates sent along (a CA).
         let next = certs.iter().enumerate().find(|(i, n)| {
             *i != cur && n.subject == c.issuer && n.is_ca && parse_spki(n.spki).is_some_and(|k| signed_by(c, &k))
         });
         match next {
-            Some((i, _)) => cur = i,
+            Some((i, _)) => {
+                cur = i;
+                path.push(i);
+            }
             None => return Err("the certificate is not from a trusted authority"),
         }
     }
-    Err("the certificate chain is too long")
+    if !rooted {
+        return Err("the certificate chain is too long");
+    }
+    // Extension checks (RFC 5280 4.2.1.3, 4.2.1.9, 4.2.1.12, 6.1.4): an
+    // absent extension does not restrict the certificate.
+    if leaf.unknown_critical {
+        return Err("the certificate has an extension this system does not understand");
+    }
+    // justOS's TLS only does ephemeral key exchange (ECDHE in TLS 1.2, TLS
+    // 1.3), so the server always signs with its certificate key and needs
+    // digitalSignature; keyEncipherment alone would be RSA key exchange,
+    // which this client does not offer.
+    if leaf.key_usage.is_some_and(|ku| ku & KU_DIGITAL_SIGNATURE == 0) {
+        return Err("the certificate is not for a TLS server");
+    }
+    if let Some(eku) = &leaf.ext_key_usage {
+        if !allows_server_auth(eku) {
+            return Err("the certificate is not for a TLS server");
+        }
+    }
+    // Each CA in the path: it must be allowed to sign certificates, its
+    // pathLenConstraint must hold, and its key purposes must allow a TLS
+    // server. The leaf and self-issued certificates do not count towards
+    // pathLenConstraint.
+    let mut intermediates = 0usize;
+    for &i in path.iter().skip(1) {
+        let c = &certs[i];
+        if c.unknown_critical {
+            return Err("the certificate has an extension this system does not understand");
+        }
+        if !c.is_ca {
+            return Err("the certificate is not a certificate authority");
+        }
+        if c.key_usage.is_some_and(|ku| ku & KU_KEY_CERT_SIGN == 0) {
+            return Err("the certificate authority cannot sign certificates");
+        }
+        if let Some(limit) = c.path_len {
+            if intermediates > limit {
+                return Err("the certificate chain is longer than the certificate authority allows");
+            }
+        }
+        if let Some(eku) = &c.ext_key_usage {
+            if !allows_server_auth(eku) {
+                return Err("the certificate is not for a TLS server");
+            }
+        }
+        if c.subject != c.issuer {
+            intermediates += 1;
+        }
+    }
+    Ok(leaf_key)
 }

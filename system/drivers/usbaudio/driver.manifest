@@ -1,0 +1,11 @@
+# USB sound devices: headsets, speakers, USB sound cards and microphones
+# that follow the USB audio class (versions 1 and 2). Every streaming
+# interface is a sound output or input of its own; the mixer is in the
+# kernel.
+name        = usbaudio
+version     = 1.0.0
+class       = audio
+description = USB sound device (USB audio class 1 and 2)
+author      = justOS
+boot        = no
+match       = usb-class 01:02     # audio streaming

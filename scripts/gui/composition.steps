@@ -1,0 +1,24 @@
+# A window drawn by DirectComposition and by Windows.UI.Composition
+# (scripts/gui/src/composition.c says what each square is).
+# download composition.exe cc:scripts/gui/src/composition.c
+serial export WAYLAND_DISPLAY=
+serial export XDG_RUNTIME_DIR=
+serial export WINEDEBUG=-all
+serial cd sys:/usr/lib/wine
+serial ./wine64 wineboot --init
+wait 120
+serial export WAYLAND_DISPLAY=wayland-0
+serial export XDG_RUNTIME_DIR=/home/tmp
+serial export WINEDEBUG=err+all,fixme+all,warn+dcomp,warn+d2d,warn+dxgi
+serial cd sys:/usr/bin
+serial ./sh -c "cd /usr/lib/wine && ./wine64 'Z:\home\composition.exe' 2>/home/dc.log" &
+until 100 checks,
+wait 15
+shot composition
+until 100 turned,
+wait 8
+shot turned
+serial ./sh -c "grep -a -v -E 'winediag|init_peb|:ver:' /home/dc.log | sed 's/fixme/fxm/' | cut -c1-240 | sort | uniq -c | sort -rn | head -n 80; echo composition-finished"
+until 60 composition-finished
+serial shutdown
+wait 30

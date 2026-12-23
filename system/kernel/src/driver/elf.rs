@@ -25,13 +25,13 @@ impl Image {
 }
 
 fn u16_at(b: &[u8], o: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(b.get(o..o + 2)?.try_into().ok()?))
+    Some(u16::from_le_bytes(b.get(o..o.checked_add(2)?)?.try_into().ok()?))
 }
 fn u32_at(b: &[u8], o: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(b.get(o..o + 4)?.try_into().ok()?))
+    Some(u32::from_le_bytes(b.get(o..o.checked_add(4)?)?.try_into().ok()?))
 }
 fn u64_at(b: &[u8], o: usize) -> Option<u64> {
-    Some(u64::from_le_bytes(b.get(o..o + 8)?.try_into().ok()?))
+    Some(u64::from_le_bytes(b.get(o..o.checked_add(8)?)?.try_into().ok()?))
 }
 
 const PT_LOAD: u32 = 1;
@@ -72,7 +72,7 @@ pub fn load_with(elf: &[u8], alloc: impl FnOnce(u64) -> Option<u64>, undo: impl 
         return Err(err("the image is not built for x86-64"));
     }
     let entry = u64_at(elf, 24).ok_or("bad header")?;
-    let phoff = u64_at(elf, 32).ok_or("bad header")? as usize;
+    let phoff = usize::try_from(u64_at(elf, 32).ok_or("bad header")?).map_err(|_| err("bad header"))?;
     let phentsize = u16_at(elf, 54).ok_or("bad header")? as usize;
     let phnum = u16_at(elf, 56).ok_or("bad header")? as usize;
     if phentsize < 56 || phnum > 64 {
@@ -83,12 +83,12 @@ pub fn load_with(elf: &[u8], alloc: impl FnOnce(u64) -> Option<u64>, undo: impl 
     let mut dynamic = None;
     let mut end = 0u64;
     for i in 0..phnum {
-        let p = phoff + i * phentsize;
+        let p = i.checked_mul(phentsize).and_then(|o| phoff.checked_add(o)).ok_or("bad program header")?;
         let kind = u32_at(elf, p).ok_or("bad program header")?;
-        let offset = u64_at(elf, p + 8).ok_or("bad program header")?;
-        let vaddr = u64_at(elf, p + 16).ok_or("bad program header")?;
-        let filesz = u64_at(elf, p + 32).ok_or("bad program header")?;
-        let memsz = u64_at(elf, p + 40).ok_or("bad program header")?;
+        let offset = u64_at(elf, p.checked_add(8).ok_or("bad program header")?).ok_or("bad program header")?;
+        let vaddr = u64_at(elf, p.checked_add(16).ok_or("bad program header")?).ok_or("bad program header")?;
+        let filesz = u64_at(elf, p.checked_add(32).ok_or("bad program header")?).ok_or("bad program header")?;
+        let memsz = u64_at(elf, p.checked_add(40).ok_or("bad program header")?).ok_or("bad program header")?;
         match kind {
             PT_LOAD => {
                 if filesz > memsz || offset.checked_add(filesz).is_none_or(|e| e > elf.len() as u64) {
@@ -148,10 +148,17 @@ fn write_image(img: &Image, end: u64, off: u64, v: u64) -> Result<(), String> {
 }
 
 fn relocate(img: &Image, end: u64, dyn_addr: u64, dyn_size: u64) -> Result<(), String> {
+    let dyn_end = dyn_addr.checked_add(dyn_size).ok_or("relocation outside the module")?;
+    if dyn_end > end {
+        return Err(String::from("relocation outside the module"));
+    }
     let (mut rela, mut relasz, mut relaent) = (0, 0, 24);
     let (mut relr, mut relrsz) = (0, 0);
     let mut off = dyn_addr;
-    while off + 16 <= dyn_addr + dyn_size {
+    while let Some(next) = off.checked_add(16) {
+        if next > dyn_end {
+            break;
+        }
         let tag = read_image(img, end, off)?;
         let val = read_image(img, end, off + 8)?;
         match tag {
@@ -163,13 +170,20 @@ fn relocate(img: &Image, end: u64, dyn_addr: u64, dyn_size: u64) -> Result<(), S
             DT_RELRSZ => relrsz = val,
             _ => {}
         }
-        off += 16;
+        off = next;
     }
     if relaent < 24 {
         return Err(String::from("bad relocation entry size"));
     }
+    let rela_end = rela.checked_add(relasz).ok_or("relocation outside the module")?;
+    if relasz > 0 && rela_end > end {
+        return Err(String::from("relocation outside the module"));
+    }
     let mut r = rela;
-    while r + relaent <= rela + relasz {
+    while let Some(next) = r.checked_add(relaent) {
+        if next > rela_end {
+            break;
+        }
         let at = read_image(img, end, r)?;
         let info = read_image(img, end, r + 8)?;
         let addend = read_image(img, end, r + 16)?;
@@ -178,17 +192,24 @@ fn relocate(img: &Image, end: u64, dyn_addr: u64, dyn_size: u64) -> Result<(), S
             R_X86_64_RELATIVE => write_image(img, end, at, img.base.wrapping_add(addend))?,
             t => return Err(alloc::format!("unsupported relocation type {t} (the module must not import symbols)")),
         }
-        r += relaent;
+        r = next;
     }
     // Packed relative relocations (lld -z pack-relative-relocs).
+    let relr_end = relr.checked_add(relrsz).ok_or("relocation outside the module")?;
+    if relrsz > 0 && relr_end > end {
+        return Err(String::from("relocation outside the module"));
+    }
     let mut where_ = 0u64;
     let mut r = relr;
-    while r + 8 <= relr + relrsz {
+    while let Some(next) = r.checked_add(8) {
+        if next > relr_end {
+            break;
+        }
         let entry = read_image(img, end, r)?;
         if entry & 1 == 0 {
             let v = read_image(img, end, entry)?;
             write_image(img, end, entry, v.wrapping_add(img.base))?;
-            where_ = entry + 8;
+            where_ = entry.checked_add(8).ok_or("relocation outside the module")?;
         } else {
             let mut bits = entry >> 1;
             let mut at = where_;
@@ -198,11 +219,11 @@ fn relocate(img: &Image, end: u64, dyn_addr: u64, dyn_size: u64) -> Result<(), S
                     write_image(img, end, at, v.wrapping_add(img.base))?;
                 }
                 bits >>= 1;
-                at += 8;
+                at = at.checked_add(8).ok_or("relocation outside the module")?;
             }
-            where_ += 63 * 8;
+            where_ = where_.checked_add(63 * 8).ok_or("relocation outside the module")?;
         }
-        r += 8;
+        r = next;
     }
     Ok(())
 }

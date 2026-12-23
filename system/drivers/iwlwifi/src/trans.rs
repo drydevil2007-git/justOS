@@ -16,120 +16,147 @@
 
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
-use iwl_fw::{ctxt, rx, tx, Family, TransCfg, Ucode};
+use iwl_fw::{ctxt, rx, tx, Family, Old, TransCfg, Ucode};
 use justdrv::{Dma, Mmio};
 
 // CSR registers.
-const HW_IF_CONFIG: usize = 0x000;
-const INT_COALESCING: usize = 0x004;
-const INT: usize = 0x008;
-const INT_MASK: usize = 0x00C;
-const FH_INT_STATUS: usize = 0x010;
-const RESET: usize = 0x020;
-const GP_CNTRL: usize = 0x024;
+pub(crate) const HW_IF_CONFIG: usize = 0x000;
+// The 7000 family's APMG block and oscillator (iwl-prph.h).
+const APMG_CLK_EN: u32 = 0x3004;
+const APMG_CLK_DMA_RQT: u32 = 0x200;
+pub(crate) const APMG_PS_CTRL: u32 = 0x300C;
+pub(crate) const APMG_PCIDEV_STT: u32 = 0x3010;
+pub(crate) const APMG_L1_ACT_DIS: u32 = 0x800;
+const APMG_RTC_INT_STT: u32 = 0x301C;
+const APMG_RTC_RFKILL: u32 = 0x1000_0000;
+const OSC_CLK: u32 = 0xA04068;
+const OSC_CLK_FORCE_CONTROL: u32 = 0x8;
+pub(crate) const INT_COALESCING: usize = 0x004;
+pub(crate) const INT: usize = 0x008;
+pub(crate) const INT_MASK: usize = 0x00C;
+pub(crate) const FH_INT_STATUS: usize = 0x010;
+pub(crate) const RESET: usize = 0x020;
+pub(crate) const GP_CNTRL: usize = 0x024;
 pub const HW_REV: usize = 0x028;
-const GIO_REG: usize = 0x03C;
-const CTXT_INFO_BA: usize = 0x040;
-const UCODE_DRV_GP1_CLR: usize = 0x05C;
-const MBOX_SET: usize = 0x088;
+pub(crate) const FUNC_SCRATCH: usize = 0x02C;
+pub(crate) const GIO_REG: usize = 0x03C;
+pub(crate) const CTXT_INFO_BA: usize = 0x040;
+pub(crate) const UCODE_DRV_GP1_CLR: usize = 0x05C;
+pub(crate) const MBOX_SET: usize = 0x088;
 pub const HW_RF_ID: usize = 0x09C;
-const MAC_SHADOW_REG_CTRL: usize = 0x0A8;
-const LTR_LONG_VAL_AD: usize = 0x0D4;
-const LTR_LAST_MSG: usize = 0x0DC;
-const GIO_CHICKEN_BITS: usize = 0x100;
-const DBG_HPET_MEM: usize = 0x240;
-const DBG_LINK_PWR_MGMT: usize = 0x250;
-const MAC_ADDR_OTP: usize = 0x380;
-const MAC_ADDR_STRAP: usize = 0x388;
+pub(crate) const MAC_SHADOW_REG_CTRL: usize = 0x0A8;
+pub(crate) const LTR_LONG_VAL_AD: usize = 0x0D4;
+pub(crate) const LTR_LAST_MSG: usize = 0x0DC;
+pub(crate) const GIO_CHICKEN_BITS: usize = 0x100;
+pub(crate) const DBG_HPET_MEM: usize = 0x240;
+pub(crate) const DBG_LINK_PWR_MGMT: usize = 0x250;
+pub(crate) const MAC_ADDR_OTP: usize = 0x380;
+pub(crate) const MAC_ADDR_STRAP: usize = 0x388;
 // The AX210 boot (context information gen3).
-const CTXT_INFO_BOOT_CTRL: usize = 0x000;
-const CTXT_INFO_ADDR: usize = 0x118;
-const IML_DATA_ADDR: usize = 0x120;
-const IML_SIZE_ADDR: usize = 0x128;
+pub(crate) const CTXT_INFO_BOOT_CTRL: usize = 0x000;
+pub(crate) const CTXT_INFO_ADDR: usize = 0x118;
+pub(crate) const IML_DATA_ADDR: usize = 0x120;
+pub(crate) const IML_SIZE_ADDR: usize = 0x128;
 // Indirect access to the peripheral registers, the TX write pointers.
-const PRPH_WADDR: usize = 0x444;
-const PRPH_RADDR: usize = 0x448;
-const PRPH_WDAT: usize = 0x44C;
-const PRPH_RDAT: usize = 0x450;
-const TARG_WRPTR: usize = 0x460;
+pub(crate) const PRPH_WADDR: usize = 0x444;
+pub(crate) const PRPH_RADDR: usize = 0x448;
+pub(crate) const PRPH_WDAT: usize = 0x44C;
+pub(crate) const PRPH_RDAT: usize = 0x450;
+pub(crate) const TARG_WRPTR: usize = 0x460;
+/// The receive queue's write pointer through TARG_WRPTR (Bz).
+pub(crate) const TARG_WRPTR_RX_Q0: u32 = 512 << 16;
 // The receive queue 0's free-buffer write index.
-const RFH_Q0_FRBDCB_WIDX_TRG: usize = 0x1C80;
+pub(crate) const RFH_Q0_FRBDCB_WIDX_TRG: usize = 0x1C80;
 // MSI-X.
-const MSIX_FH_CAUSES: usize = 0x2800;
-const MSIX_FH_MASK: usize = 0x2804;
-const MSIX_HW_CAUSES: usize = 0x2808;
-const MSIX_HW_MASK: usize = 0x280C;
-const MSIX_AUTOMASK_ST: usize = 0x2810;
-const MSIX_RX_IVAR: usize = 0x2880;
-const MSIX_IVAR: usize = 0x2890;
+pub(crate) const MSIX_FH_CAUSES: usize = 0x2800;
+pub(crate) const MSIX_FH_MASK: usize = 0x2804;
+pub(crate) const MSIX_HW_CAUSES: usize = 0x2808;
+pub(crate) const MSIX_HW_MASK: usize = 0x280C;
+pub(crate) const MSIX_AUTOMASK_ST: usize = 0x2810;
+pub(crate) const MSIX_RX_IVAR: usize = 0x2880;
+pub(crate) const MSIX_IVAR: usize = 0x2890;
 
 // HW_IF_CONFIG
-const HAP_WAKE_L1A: u32 = 1 << 19;
-const NIC_READY: u32 = 1 << 22;
-const PREPARE: u32 = 1 << 27;
+pub(crate) const HAP_WAKE_L1A: u32 = 1 << 19;
+pub(crate) const NIC_READY: u32 = 1 << 22;
+pub(crate) const PREPARE: u32 = 1 << 27;
 // GP_CNTRL
-const MAC_CLOCK_READY: u32 = 1 << 0;
-const INIT_DONE: u32 = 1 << 2;
-const MAC_ACCESS_REQ: u32 = 1 << 3;
-const GOING_TO_SLEEP: u32 = 1 << 4;
-const HW_RF_KILL_SW: u32 = 1 << 27;
+pub(crate) const MAC_CLOCK_READY: u32 = 1 << 0;
+pub(crate) const INIT_DONE: u32 = 1 << 2;
+pub(crate) const MAC_ACCESS_REQ: u32 = 1 << 3;
+pub(crate) const GOING_TO_SLEEP: u32 = 1 << 4;
+// GP_CNTRL on the Bz family.
+pub(crate) const BZ_MAC_INIT: u32 = 1 << 6;
+pub(crate) const BZ_ROM_START: u32 = 1 << 7;
+pub(crate) const BZ_MAC_STATUS: u32 = 1 << 20;
+pub(crate) const BZ_MAC_ACCESS_REQ: u32 = 1 << 21;
+pub(crate) const BZ_SW_RESET: u32 = 1 << 31;
+const BZ_STOP_MASTER: u32 = 1 << 29;
+const BZ_MASTER_DISABLED: u32 = 1 << 28;
+const STOP_MASTER: u32 = 1 << 9;
+const MASTER_DISABLED: u32 = 1 << 8;
+pub(crate) const FUNC_SCRATCH_INIT: u32 = 0x0101_0101;
+pub(crate) const HW_RF_KILL_SW: u32 = 1 << 27;
 // Others
-const SW_RESET: u32 = 1 << 7;
-const L0S_DISABLED: u32 = 1 << 1;
-const L1A_NO_L0S_RX: u32 = 1 << 23;
-const DIS_L0S_EXIT_TIMER: u32 = 1 << 29;
-const HPET_MEM_VAL: u32 = 0xFFFF_0000;
-const RESET_LINK_PWR_MGMT_DISABLED: u32 = 1 << 31;
-const OS_ALIVE: u32 = 1 << 5;
-const SW_BIT_RFKILL: u32 = 1 << 1;
-const CMD_BLOCKED: u32 = 1 << 2;
-const AUTO_FUNC_BOOT_ENA: u32 = 1 << 1;
+pub(crate) const SW_RESET: u32 = 1 << 7;
+pub(crate) const L0S_DISABLED: u32 = 1 << 1;
+pub(crate) const L1A_NO_L0S_RX: u32 = 1 << 23;
+pub(crate) const DIS_L0S_EXIT_TIMER: u32 = 1 << 29;
+pub(crate) const HPET_MEM_VAL: u32 = 0xFFFF_0000;
+pub(crate) const RESET_LINK_PWR_MGMT_DISABLED: u32 = 1 << 31;
+pub(crate) const OS_ALIVE: u32 = 1 << 5;
+pub(crate) const SW_BIT_RFKILL: u32 = 1 << 1;
+pub(crate) const CMD_BLOCKED: u32 = 1 << 2;
+pub(crate) const AUTO_FUNC_BOOT_ENA: u32 = 1 << 1;
 /// The boot latency (250 µs, snoop and no snoop) Linux gives discrete cards.
-const LTR_VAL: u32 = 1 << 31 | 2 << 26 | 250 << 16 | 1 << 15 | 2 << 10 | 250;
+pub(crate) const LTR_VAL: u32 = 1 << 31 | 2 << 26 | 250 << 16 | 1 << 15 | 2 << 10 | 250;
 
 // CSR_INT bits.
 pub const INT_ALIVE: u32 = 1 << 0;
 pub const INT_RF_KILL: u32 = 1 << 7;
 pub const INT_SW_ERR: u32 = 1 << 25;
 pub const INT_HW_ERR: u32 = 1 << 29;
-const INT_FH_RX: u32 = 1 << 31;
-const INT_INI_SET: u32 = INT_FH_RX | INT_HW_ERR | 1 << 27 | INT_SW_ERR | INT_RF_KILL | 1 << 3 | 1 << 1 | INT_ALIVE | 1 << 28;
+pub(crate) const INT_FH_RX: u32 = 1 << 31;
+pub(crate) const INT_INI_SET: u32 = INT_FH_RX | INT_HW_ERR | 1 << 27 | INT_SW_ERR | INT_RF_KILL | 1 << 3 | 1 << 1 | INT_ALIVE | 1 << 28;
 // MSI-X causes: (bit, IVAR byte).
-const MSIX_FH: [(u32, usize); 4] = [(16, 0), (17, 1), (19, 3), (21, 5)];
-const MSIX_HW: [(u32, usize); 12] =
+pub(crate) const MSIX_FH: [(u32, usize); 4] = [(16, 0), (17, 1), (19, 3), (21, 5)];
+pub(crate) const MSIX_HW: [(u32, usize); 12] =
     [(0, 16), (1, 17), (2, 18), (3, 19), (6, 22), (7, 23), (8, 24), (25, 41), (26, 42), (27, 43), (29, 45), (30, 46)];
 pub const HW_ALIVE: u32 = 1 << 0;
-const HW_IML: u32 = 1 << 1;
+pub(crate) const HW_IML: u32 = 1 << 1;
 pub const HW_TOP_FATAL: u32 = 1 << 3;
 pub const HW_SW_ERR: u32 = 1 << 25;
+/// The firmware's error cause moved on the Bz family.
+pub const HW_SW_ERR_BZ: u32 = 1 << 5;
 pub const HW_HW_ERR: u32 = 1 << 29;
 /// Vector 0, not cleared by the read (the handler writes the causes back).
-const IVAR_VECTOR0: u8 = 0x80;
+pub(crate) const IVAR_VECTOR0: u8 = 0x80;
 
 // Peripheral registers.
-const UREG_CHICK: u32 = 0xA05C00;
-const CHICK_MSI_ENABLE: u32 = 1 << 24;
-const CHICK_MSIX_ENABLE: u32 = 1 << 25;
-const UREG_DOORBELL_TO_ISR6: u32 = 0xA05C04;
-const DOORBELL_PNVM: u32 = 1 << 20;
-const UREG_CPU_INIT_RUN: u32 = 0xA05C44;
-const HPM_MAC_LTR_CSR: u32 = 0xA0348C;
-const HPM_UMAC_LTR: u32 = 0xA03480;
-const HPM_DEBUG: u32 = 0xA03440;
-const PERSISTENCE: u32 = 1 << 12;
-const PREG_PRPH_WPROT_22000: u32 = 0xA04D00;
-const HPM_HIPM_GEN_CFG: u32 = 0xA03458;
-const HIPM_PG_EN: u32 = 1 << 0;
-const HIPM_SLP_EN: u32 = 1 << 1;
-const HIPM_FORCE_ACTIVE: u32 = 1 << 10;
+pub(crate) const PREG_PRPH_WPROT_9000: u32 = 0xA04CE0;
+pub(crate) const UREG_CHICK: u32 = 0xA05C00;
+pub(crate) const CHICK_MSI_ENABLE: u32 = 1 << 24;
+pub(crate) const CHICK_MSIX_ENABLE: u32 = 1 << 25;
+pub(crate) const UREG_DOORBELL_TO_ISR6: u32 = 0xA05C04;
+pub(crate) const DOORBELL_PNVM: u32 = 1 << 20;
+pub(crate) const UREG_CPU_INIT_RUN: u32 = 0xA05C44;
+pub(crate) const HPM_MAC_LTR_CSR: u32 = 0xA0348C;
+pub(crate) const HPM_UMAC_LTR: u32 = 0xA03480;
+pub(crate) const HPM_DEBUG: u32 = 0xA03440;
+pub(crate) const PERSISTENCE: u32 = 1 << 12;
+pub(crate) const PREG_PRPH_WPROT_22000: u32 = 0xA04D00;
+pub(crate) const HPM_HIPM_GEN_CFG: u32 = 0xA03458;
+pub(crate) const HIPM_PG_EN: u32 = 1 << 0;
+pub(crate) const HIPM_SLP_EN: u32 = 1 << 1;
+pub(crate) const HIPM_FORCE_ACTIVE: u32 = 1 << 10;
 
 /// Receive descriptors and buffers (one buffer fewer than descriptors: a
 /// full ring is never all given to the card).
-const RX_COUNT: usize = 256;
+pub(crate) const RX_COUNT: usize = 256;
 /// Data queues' TFDs.
 pub const DATA_QUEUE_SIZE: u32 = 128;
 /// How long a host command may take.
-const CMD_TIMEOUT_MS: u64 = 2000;
+pub(crate) const CMD_TIMEOUT_MS: u64 = 2000;
 
 /// Why a step stopped: what it waited for, and a register's value then.
 pub struct Fail(pub &'static str, pub u32);
@@ -138,12 +165,15 @@ pub struct Fail(pub &'static str, pub u32);
 #[derive(Clone, Copy)]
 pub struct Csr {
     r: Mmio,
+    /// AX210 or later: the gen3 context information, UMAC registers moved.
     ax210: bool,
+    /// Bz (BE200): other GP_CNTRL bits, ROM start, receive kick.
+    bz: bool,
 }
 
 impl Csr {
-    pub fn new(r: Mmio, ax210: bool) -> Csr {
-        Csr { r, ax210 }
+    pub fn new(r: Mmio, family: Family) -> Csr {
+        Csr { r, ax210: matches!(family, Family::Ax210 | Family::Bz), bz: family == Family::Bz }
     }
     pub fn r32(&self, off: usize) -> u32 {
         self.r.read32(off)
@@ -151,45 +181,52 @@ impl Csr {
     pub fn w32(&self, off: usize, v: u32) {
         self.r.write32(off, v)
     }
-    fn w64(&self, off: usize, v: u64) {
+    pub(crate) fn w8(&self, off: usize, v: u8) {
+        self.r.write8(off, v)
+    }
+    pub(crate) fn w64(&self, off: usize, v: u64) {
         // Two halves, low first (some hosts split 64-bit MMIO anyway).
         self.w32(off, v as u32);
         self.w32(off + 4, (v >> 32) as u32);
     }
-    fn set(&self, off: usize, bits: u32) {
+    pub(crate) fn set(&self, off: usize, bits: u32) {
         self.w32(off, self.r32(off) | bits)
     }
-    fn clear(&self, off: usize, bits: u32) {
+    pub(crate) fn clear(&self, off: usize, bits: u32) {
         self.w32(off, self.r32(off) & !bits)
     }
-    fn poll(&self, off: usize, mask: u32, val: u32, ms: u64) -> bool {
+    pub(crate) fn poll(&self, off: usize, mask: u32, val: u32, ms: u64) -> bool {
         justdrv::wait_until(ms, || self.r32(off) & mask == val)
     }
 
-    fn prph_mask(&self) -> u32 {
+    pub(crate) fn prph_mask(&self) -> u32 {
         if self.ax210 { 0x00FF_FFFF } else { 0x000F_FFFF }
     }
     /// The UMAC's peripheral registers are 0x300000 higher on the AX210.
-    fn umac(&self, addr: u32) -> u32 {
+    pub(crate) fn umac(&self, addr: u32) -> u32 {
         if self.ax210 { addr + 0x30_0000 } else { addr }
     }
-    fn prph_read_nograb(&self, addr: u32) -> u32 {
+    pub(crate) fn prph_read_nograb(&self, addr: u32) -> u32 {
         self.w32(PRPH_RADDR, (addr & self.prph_mask()) | 3 << 24);
         self.r32(PRPH_RDAT)
     }
-    fn prph_write_nograb(&self, addr: u32, v: u32) {
+    pub(crate) fn prph_write_nograb(&self, addr: u32, v: u32) {
         self.w32(PRPH_WADDR, (addr & self.prph_mask()) | 3 << 24);
         self.w32(PRPH_WDAT, v)
     }
     /// Wakes the card's MAC for an access to its inside.
     pub fn grab(&self) -> bool {
+        if self.bz {
+            self.set(GP_CNTRL, BZ_MAC_ACCESS_REQ);
+            return self.poll(GP_CNTRL, BZ_MAC_STATUS, BZ_MAC_STATUS, 15);
+        }
         self.set(GP_CNTRL, MAC_ACCESS_REQ);
         self.poll(GP_CNTRL, MAC_CLOCK_READY | GOING_TO_SLEEP, MAC_CLOCK_READY, 15)
     }
     pub fn release(&self) {
-        self.clear(GP_CNTRL, MAC_ACCESS_REQ)
+        self.clear(GP_CNTRL, if self.bz { BZ_MAC_ACCESS_REQ } else { MAC_ACCESS_REQ })
     }
-    fn prph_read(&self, addr: u32) -> Result<u32, Fail> {
+    pub(crate) fn prph_read(&self, addr: u32) -> Result<u32, Fail> {
         if !self.grab() {
             self.release();
             return Err(Fail("MAC access (GP_CNTRL)", self.r32(GP_CNTRL)));
@@ -198,7 +235,7 @@ impl Csr {
         self.release();
         Ok(v)
     }
-    fn prph_write(&self, addr: u32, v: u32) -> Result<(), Fail> {
+    pub(crate) fn prph_write(&self, addr: u32, v: u32) -> Result<(), Fail> {
         if !self.grab() {
             self.release();
             return Err(Fail("MAC access (GP_CNTRL)", self.r32(GP_CNTRL)));
@@ -207,17 +244,17 @@ impl Csr {
         self.release();
         Ok(())
     }
-    fn prph_set(&self, addr: u32, bits: u32) -> Result<(), Fail> {
+    pub(crate) fn prph_set(&self, addr: u32, bits: u32) -> Result<(), Fail> {
         let v = self.prph_read(addr)?;
         self.prph_write(addr, v | bits)
     }
-    fn prph_clear(&self, addr: u32, bits: u32) -> Result<(), Fail> {
+    pub(crate) fn prph_clear(&self, addr: u32, bits: u32) -> Result<(), Fail> {
         let v = self.prph_read(addr)?;
         self.prph_write(addr, v & !bits)
     }
 
     /// Tells the card the driver is there; waits until it says it is ready.
-    fn set_hw_ready(&self) -> bool {
+    pub(crate) fn set_hw_ready(&self) -> bool {
         self.set(HW_IF_CONFIG, NIC_READY);
         let ok = self.poll(HW_IF_CONFIG, NIC_READY, NIC_READY, 1);
         if ok {
@@ -251,20 +288,43 @@ impl Csr {
     pub fn finish_nic_init(&self) -> Result<(), Fail> {
         // Lets a reset of the TOP state machine end first (BISR).
         justdrv::sleep_ms(2);
-        self.set(GP_CNTRL, INIT_DONE);
-        if !self.poll(GP_CNTRL, MAC_CLOCK_READY, MAC_CLOCK_READY, 25) {
-            return Err(Fail("MAC_CLOCK_READY (GP_CNTRL)", self.r32(GP_CNTRL)));
+        let ready = if self.bz {
+            self.set(GP_CNTRL, BZ_MAC_ACCESS_REQ | BZ_MAC_INIT);
+            BZ_MAC_STATUS
+        } else {
+            self.set(GP_CNTRL, INIT_DONE);
+            MAC_CLOCK_READY
+        };
+        if !self.poll(GP_CNTRL, ready, ready, 25) {
+            return Err(Fail("MAC clock ready (GP_CNTRL)", self.r32(GP_CNTRL)));
         }
         Ok(())
     }
 
-    fn sw_reset(&self) {
-        self.set(RESET, SW_RESET);
-        justdrv::sleep_ms(6);
+    pub(crate) fn sw_reset(&self) {
+        if self.bz {
+            self.set(GP_CNTRL, BZ_SW_RESET);
+            justdrv::sleep_ms(10);
+        } else {
+            self.set(RESET, SW_RESET);
+            justdrv::sleep_ms(6);
+        }
+    }
+
+    /// No more DMA from the card (apm_stop_master).
+    pub(crate) fn stop_master(&self) {
+        if self.bz {
+            self.set(GP_CNTRL, BZ_STOP_MASTER);
+            self.poll(GP_CNTRL, BZ_MASTER_DISABLED, BZ_MASTER_DISABLED, 2);
+            justdrv::sleep_ms(10);
+        } else {
+            self.set(RESET, STOP_MASTER);
+            self.poll(RESET, MASTER_DISABLED, MASTER_DISABLED, 2);
+        }
     }
 
     /// The power-management set-up (apm_init of the 22000 and later).
-    fn apm_init(&self) -> Result<(), Fail> {
+    pub(crate) fn apm_init(&self) -> Result<(), Fail> {
         self.set(GIO_CHICKEN_BITS, DIS_L0S_EXIT_TIMER);
         self.set(GIO_CHICKEN_BITS, L1A_NO_L0S_RX);
         self.set(DBG_HPET_MEM, HPET_MEM_VAL);
@@ -274,12 +334,41 @@ impl Csr {
         self.finish_nic_init()
     }
 
+    /// apm_init of the 7000 and 8000 families: the same, but the L0s exit
+    /// timer only on the 7000 and, there, the APMG block (its DMA clock, L1
+    /// held off until the scheduler runs, the RF-kill interrupt cleared).
+    pub(crate) fn apm_init_old(&self, old: Old) -> Result<(), Fail> {
+        let Old::F7000 { hiom } = old else {
+            self.set(GIO_CHICKEN_BITS, L1A_NO_L0S_RX);
+            self.set(DBG_HPET_MEM, HPET_MEM_VAL);
+            self.set(HW_IF_CONFIG, HAP_WAKE_L1A);
+            self.set(GIO_REG, L0S_DISABLED);
+            return self.finish_nic_init();
+        };
+        self.apm_init()?;
+        if hiom {
+            // The oscillator forced on (the 7260 and 3160 lose interrupts
+            // otherwise); the reads are the workaround's.
+            for _ in 0..2 {
+                self.prph_read(OSC_CLK)?;
+            }
+            self.prph_set(OSC_CLK, OSC_CLK_FORCE_CONTROL)?;
+            for _ in 0..2 {
+                self.prph_read(OSC_CLK)?;
+            }
+        }
+        self.prph_write(APMG_CLK_EN, APMG_CLK_DMA_RQT)?;
+        justdrv::sleep_ms(1);
+        self.prph_set(APMG_PCIDEV_STT, APMG_L1_ACT_DIS)?;
+        self.prph_write(APMG_RTC_INT_STT, APMG_RTC_RFKILL)
+    }
+
     /// The 22000 persistence bit, left by an earlier driver, keeps a
     /// reset from reaching some blocks.
-    fn clear_persistence(&self) -> Result<(), Fail> {
+    pub(crate) fn clear_persistence(&self, wprot_reg: u32) -> Result<(), Fail> {
         let hpm = self.prph_read_nograb(HPM_DEBUG);
         if hpm != 0xA5A5_A5A0 && hpm & PERSISTENCE != 0 {
-            let wprot = self.prph_read_nograb(PREG_PRPH_WPROT_22000);
+            let wprot = self.prph_read_nograb(wprot_reg);
             if wprot & (1 << 12) != 0 {
                 return Err(Fail("persistence bit is write-protected (WPROT)", wprot));
             }
@@ -290,16 +379,29 @@ impl Csr {
 
     /// Where the card's interrupts go: MSI-X vector 0 for every cause, or
     /// plain MSI.
-    fn conf_interrupts(&self, msix: bool) -> Result<(), Fail> {
+    pub(crate) fn conf_interrupts(&self, msix: bool) -> Result<(), Fail> {
         if !msix {
             return self.prph_write(self.umac(UREG_CHICK), CHICK_MSI_ENABLE);
         }
         self.prph_write(self.umac(UREG_CHICK), CHICK_MSIX_ENABLE)?;
         self.r.write8(MSIX_RX_IVAR, IVAR_VECTOR0);
-        for &(_, at) in MSIX_FH.iter().chain(MSIX_HW.iter()) {
+        for &(_, at) in MSIX_FH.iter().chain(self.msix_hw().iter()) {
             self.r.write8(MSIX_IVAR + at, IVAR_VECTOR0);
         }
         Ok(())
+    }
+
+    /// The hardware causes handled with MSI-X: the firmware error is bit
+    /// 25 before the Bz family, bit 5 from it on.
+    pub(crate) fn msix_hw(&self) -> [(u32, usize); 12] {
+        let mut l = MSIX_HW;
+        if self.bz {
+            l[7] = (5, 21);
+        }
+        l
+    }
+    pub(crate) fn msix_hw_mask(&self) -> u32 {
+        self.msix_hw().iter().fold(0u32, |m, &(b, _)| m | 1 << b)
     }
 
     /// The MAC address the factory wrote: the OEM's strap if valid, else
@@ -328,8 +430,10 @@ pub fn valid_mac(m: &[u8; 6]) -> bool {
 /// clock running and the interrupts routed.
 pub fn start_hw(csr: &Csr, family: Family, cfg: &TransCfg, msix: bool) -> Result<(), Fail> {
     csr.prepare_card_hw()?;
-    if family == Family::Gen2 {
-        csr.clear_persistence()?;
+    match family {
+        Family::Gen2 => csr.clear_persistence(PREG_PRPH_WPROT_22000)?,
+        Family::Gen1 if cfg.old == Old::No => csr.clear_persistence(PREG_PRPH_WPROT_9000)?,
+        _ => {}
     }
     csr.sw_reset();
     csr.prepare_card_hw()?;
@@ -342,6 +446,10 @@ pub fn start_hw(csr: &Csr, family: Family, cfg: &TransCfg, msix: bool) -> Result
         justdrv::sleep_ms(1);
         csr.prph_clear(HPM_HIPM_GEN_CFG, HIPM_FORCE_ACTIVE)?;
         csr.sw_reset();
+    }
+    if cfg.old != Old::No {
+        // No UMAC there, and no MSI-X: nothing to route.
+        return csr.apm_init_old(cfg.old);
     }
     csr.apm_init()?;
     csr.conf_interrupts(msix)
@@ -356,11 +464,15 @@ pub struct Irq {
 }
 
 impl Irq {
+    pub(crate) fn new(csr: Csr, msix: bool) -> Irq {
+        Irq { csr, msix }
+    }
+
     /// Every cause the driver handles.
     pub fn enable_interrupts(&self) {
         if self.msix {
             let fh = MSIX_FH.iter().fold(1u32, |m, &(b, _)| m | 1 << b);
-            let hw = MSIX_HW.iter().fold(0u32, |m, &(b, _)| m | 1 << b);
+            let hw = self.csr.msix_hw_mask();
             self.csr.w32(MSIX_FH_MASK, !fh);
             self.csr.w32(MSIX_HW_MASK, !hw);
         } else {
@@ -397,7 +509,8 @@ impl Irq {
 
     /// Whether the causes `irq_ack` returned say the firmware failed.
     pub fn fatal(&self, causes: u32) -> bool {
-        if self.msix { causes & (HW_SW_ERR | HW_HW_ERR | HW_TOP_FATAL) != 0 } else { causes & (INT_SW_ERR | INT_HW_ERR) != 0 }
+        let sw = if self.csr.bz { HW_SW_ERR_BZ } else { HW_SW_ERR };
+        if self.msix { causes & (sw | HW_HW_ERR | HW_TOP_FATAL) != 0 } else { causes & (INT_SW_ERR | INT_HW_ERR) != 0 }
     }
 
     /// After the worker handled the causes.
@@ -449,9 +562,11 @@ pub struct TxQueue {
 }
 
 impl TxQueue {
-    fn new(size: u32, wrap: u32) -> Option<TxQueue> {
+    /// `bc_len`: the byte-count table's size (the Bz family reads 4096
+    /// entries, the earlier ones 1024).
+    fn new(size: u32, wrap: u32, bc_len: usize) -> Option<TxQueue> {
         let tfds = Dma::new(size as usize * tx::TFD_LEN)?;
-        let bc = Dma::new(4096)?;
+        let bc = Dma::new(bc_len)?;
         let mut bufs = Vec::with_capacity(size as usize);
         for _ in 0..size {
             bufs.push(Dma::new(4096)?);
@@ -494,9 +609,21 @@ pub struct Trans {
     prph_scratch: Option<Dma>,
     pub pending: VecDeque<Pkt>,
     pub fw_errors: u32,
+    /// The firmware or the card failed: commands are not even tried (each
+    /// would wait for its time to run out).
+    pub dead: bool,
 }
 
-fn dma_from(bytes: &[u8]) -> Result<Dma, Fail> {
+impl Drop for Trans {
+    /// Before its memory goes back: the card would go on writing there.
+    fn drop(&mut self) {
+        self.disable_interrupts();
+        self.csr.stop_master();
+        self.csr.sw_reset();
+    }
+}
+
+pub(crate) fn dma_from(bytes: &[u8]) -> Result<Dma, Fail> {
     let d = Dma::new(bytes.len().max(1)).ok_or(Fail("DMA memory", bytes.len() as u32))?;
     d.as_mut_slice()[..bytes.len()].copy_from_slice(bytes);
     Ok(d)
@@ -504,16 +631,18 @@ fn dma_from(bytes: &[u8]) -> Result<Dma, Fail> {
 
 impl Trans {
     pub fn new(csr: Csr, family: Family, cfg: TransCfg, msix: bool, hw_rev: u32, rf_id: u32) -> Result<Trans, Fail> {
-        let ax = family == Family::Ax210;
+        let ax = matches!(family, Family::Ax210 | Family::Bz);
+        let bz = family == Family::Bz;
+        let bc_len = if bz { 8192 } else { 4096 };
         let nomem = Fail("DMA memory for the rings", 0);
         let free = Dma::new(RX_COUNT * if ax { 16 } else { 8 }).ok_or(Fail("DMA memory for the rings", 1))?;
-        let used = Dma::new(RX_COUNT * if ax { 32 } else { 4 }).ok_or(Fail("DMA memory for the rings", 2))?;
+        let used = Dma::new(RX_COUNT * if ax && !bz { 32 } else { 4 }).ok_or(Fail("DMA memory for the rings", 2))?;
         let status = Dma::new(4096).ok_or(Fail("DMA memory for the rings", 3))?;
         let mut bufs = Vec::with_capacity(RX_COUNT - 1);
         for _ in 0..RX_COUNT - 1 {
             bufs.push(Dma::new(rx::RB_SIZE).ok_or(Fail("DMA memory for the receive buffers", bufs.len() as u32))?);
         }
-        let cmd = if ax { TxQueue::new(128, 65536) } else { TxQueue::new(32, 256) }.ok_or(nomem)?;
+        let cmd = if ax { TxQueue::new(128, 65536, bc_len) } else { TxQueue::new(32, 256, bc_len) }.ok_or(nomem)?;
         Ok(Trans {
             csr,
             family,
@@ -528,11 +657,16 @@ impl Trans {
             prph_scratch: None,
             pending: VecDeque::new(),
             fw_errors: 0,
+            dead: false,
         })
     }
 
+    /// AX210 or later (the gen3 layouts, which the Bz family keeps).
     pub fn ax210(&self) -> bool {
-        self.family == Family::Ax210
+        matches!(self.family, Family::Ax210 | Family::Bz)
+    }
+    pub fn bz(&self) -> bool {
+        self.family == Family::Bz
     }
 
     /// Puts receive buffer `vid` (1-based) into the free ring's next slot.
@@ -550,7 +684,12 @@ impl Trans {
 
     /// Tells the card how far the free ring is filled (in eights).
     fn rx_kick(&self) {
-        self.csr.w32(RFH_Q0_FRBDCB_WIDX_TRG, (self.rx.write & !7) as u32);
+        let w = (self.rx.write & !7) as u32;
+        if self.bz() {
+            self.csr.w32(TARG_WRPTR, w | TARG_WRPTR_RX_Q0);
+        } else {
+            self.csr.w32(RFH_Q0_FRBDCB_WIDX_TRG, w);
+        }
     }
 
     fn rx_reset(&mut self) {
@@ -592,6 +731,10 @@ impl Trans {
     }
 
     fn set_ltr(&self) -> Result<(), Fail> {
+        // The Bz family sets its LTR itself.
+        if self.bz() {
+            return Ok(());
+        }
         if !self.cfg.integrated {
             self.csr.w32(LTR_LONG_VAL_AD, LTR_VAL);
         } else if self.family == Family::Gen2 {
@@ -675,8 +818,13 @@ impl Trans {
             self.keep.push(info);
         }
         self.set_ltr()?;
-        csr.prph_write(csr.umac(UREG_CPU_INIT_RUN), 1)?;
-        if self.ax210() && self.msix {
+        if self.bz() {
+            csr.w32(FUNC_SCRATCH, FUNC_SCRATCH_INIT);
+            csr.set(GP_CNTRL, BZ_ROM_START);
+        } else {
+            csr.prph_write(csr.umac(UREG_CPU_INIT_RUN), 1)?;
+        }
+        if self.ax210() && !self.bz() && self.msix {
             // Keeps the card busy while the image loader runs (the boot
             // ROM does not set the LTR right on these).
             let start = justdrv::time_ms();
@@ -719,13 +867,18 @@ impl Trans {
     /// packets.
     pub fn rx_poll(&mut self) -> usize {
         let ax = self.ax210();
+        let bz = self.bz();
         let closed = self.rx.status.read::<u16>(0) as usize;
         let closed = if ax { closed } else { closed & 0xFFF } & (RX_COUNT - 1);
         let mut n = 0;
         let mut restocked = false;
         while self.rx.read != closed {
             let i = self.rx.read;
-            let vid = if ax { self.rx.used.read::<u16>(i * 32 + 4) as usize } else { (self.rx.used.read::<u32>(i * 4) & 0xFFF) as usize };
+            let vid = if bz {
+                self.rx.used.read::<u16>(i * 4) as usize
+            } else if ax {
+                self.rx.used.read::<u16>(i * 32 + 4) as usize
+            } else { (self.rx.used.read::<u32>(i * 4) & 0xFFF) as usize };
             self.rx.read = (i + 1) & (RX_COUNT - 1);
             if vid == 0 || vid >= RX_COUNT {
                 justdrv::warn!("receive: bad buffer id {vid} at {i}");
@@ -771,6 +924,9 @@ impl Trans {
 
     /// Sends a host command and returns its response's payload.
     pub fn send_cmd(&mut self, group: u8, cmd: u8, version: u8, payload: &[u8]) -> Result<Vec<u8>, Fail> {
+        if self.dead {
+            return Err(Fail("the firmware stopped working (restart the computer)", 0));
+        }
         let csr = self.csr;
         let q = &mut self.cmd;
         let idx = q.wp;
@@ -812,6 +968,7 @@ impl Trans {
             }
             if justdrv::time_ms() - start >= CMD_TIMEOUT_MS {
                 self.cmd.rd = self.cmd.wp;
+                self.dead = true;
                 return Err(Fail("no response (GP_CNTRL)", csr.r32(GP_CNTRL)));
             }
             if self.rx_poll() == 0 {
@@ -858,7 +1015,7 @@ impl Trans {
 
     /// A data queue's memory, before the firmware is asked for it.
     pub fn alloc_queue(&self) -> Option<TxQueue> {
-        TxQueue::new(DATA_QUEUE_SIZE, if self.ax210() { 65536 } else { 256 })
+        TxQueue::new(DATA_QUEUE_SIZE, if self.ax210() { 65536 } else { 256 }, if self.bz() { 8192 } else { 4096 })
     }
 
     /// Puts a queue the firmware accepted (its number and write pointer)

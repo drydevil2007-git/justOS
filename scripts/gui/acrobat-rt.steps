@@ -1,0 +1,59 @@
+# Diagnosis of acrobat.steps: Reader started with exception and debug string
+# traces, to see why Annots.api reads a host table that is still NULL.
+# Adobe Acrobat Reader (64-bit, the newest version in winget's manifests),
+# installed silently with its own installer, then opening a PDF (pdf.js's
+# test paper): its pages, scrolling, zoom and the search box.
+# download reader.exe winget:Adobe.Acrobat.Reader.64-bit
+# download paper.pdf https://raw.githubusercontent.com/mozilla/pdf.js/master/web/compressed.tracemonkey-pldi-09.pdf
+serial export WAYLAND_DISPLAY=
+serial export XDG_RUNTIME_DIR=
+serial export WINEDEBUG=-all
+serial cd sys:/usr/lib/wine
+serial ./wine64 wineboot --init
+wait 150
+serial export WAYLAND_DISPLAY=wayland-0
+serial export XDG_RUNTIME_DIR=/home/tmp
+serial export WINEDEBUG=err+all,fixme-all
+# As the desktop does for Wine's programs: a file of the update patch that
+# mspatcha cannot apply stays at the base version instead of failing (1603).
+serial export WINE_MSI_KEEP_UNPATCHED=1
+serial export M=inst
+serial ./wine64 cmd /v:on /c "start /wait Z:\home\reader.exe /sAll /rs /msi EULA_ACCEPT=YES & echo !M!-reader=!errorlevel!"
+until 2400 inst-reader=
+wait 30
+shot installed
+# Reader's sandbox (Protected Mode) and the sign-in and upsell pages off,
+# as an administrator does with FeatureLockDown.
+serial ./wine64 reg add "HKLM\SOFTWARE\Policies\Adobe\Acrobat Reader\DC\FeatureLockDown" /v bProtectedMode /t REG_DWORD /d 0 /f
+serial ./wine64 reg add "HKLM\SOFTWARE\Policies\Adobe\Adobe Acrobat\DC\FeatureLockDown" /v bProtectedMode /t REG_DWORD /d 0 /f
+serial ./wine64 reg add "HKLM\SOFTWARE\Policies\Adobe\Acrobat Reader\DC\FeatureLockDown" /v bIsSCReducedModeEnforcedEx /t REG_DWORD /d 1 /f
+serial ./wine64 reg add "HKLM\SOFTWARE\Policies\Adobe\Adobe Acrobat\DC\FeatureLockDown" /v bIsSCReducedModeEnforcedEx /t REG_DWORD /d 1 /f
+serial ./wine64 reg add "HKLM\SOFTWARE\Policies\Adobe\Acrobat Reader\DC\FeatureLockDown" /v bAcroSuppressUpsell /t REG_DWORD /d 1 /f
+wait 10
+serial ./wine64 cmd /c dir /s /b "C:\Program Files\Adobe\*.exe"
+wait 10
+# Relay only the calls Annots.api makes, to see what it asked for before it raised.
+serial ./wine64 reg add "HKCU\Software\Wine\Debug" /v RelayFromInclude /d Annots.api /f
+wait 10
+serial cd sys:/usr/bin
+serial ./sh -c "cd /usr/lib/wine && WINEDEBUG=err+all,fixme-all,+relay,+loaddll,+seh ./wine64 '/home/.wine/drive_c/Program Files/Adobe/Acrobat DC/Acrobat/Acrobat.exe' /home/paper.pdf >/home/ac.txt 2>&1; echo acro-exit=$?" &
+wait 300
+shot reader1
+# Every C++ exception: where it was raised and its throw information.
+serial ./sh -c "wc -l /home/ac.txt; grep -a -n -A4 'code=e06d7363' /home/ac.txt | grep -a -v -e 'rip=' -e 'rax=' | tail -n 60 | cut -c1-200"
+wait 20
+# The calls Annots.api made right before the last C++ exception. Wine's relay
+# lines read "0034:Call DLL.func(...) ret=ADDR": keep the ones that return into
+# Annots.api (loaded at 0x76fd0000-0x77b00000), filtered to a file first so the
+# serial output is not interleaved with Wine's own.
+serial ./sh -c "n=$(grep -a -n 'code=e06d7363' /home/ac.txt | tail -n 1 | cut -d: -f1); head -n $n /home/ac.txt | grep -a -E '(Call|Ret ) .*ret=0*(76f[d-f]|77[0-9a]|77b0)[0-9a-f]{4}' | tail -n 120 | cut -c1-200 >/home/rel.txt; wc -l /home/rel.txt"
+wait 20
+serial ./sh -c "cat /home/rel.txt"
+wait 30
+serial ./sh -c "grep -a -v -e ':trace:seh:' -e 'Loaded L' -e ':Call ' -e ':Ret ' /home/ac.txt | grep -a -v -e udev -e wineusb -e ZwLoadDriver | tail -n 40 | cut -c1-200"
+wait 30
+serial cd sys:/usr/lib/wine
+serial ./wine64 taskkill /f /t /im Acrobat.exe
+wait 15
+serial shutdown
+wait 30

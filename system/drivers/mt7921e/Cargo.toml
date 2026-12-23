@@ -1,0 +1,27 @@
+[package]
+name = "mt7921e"
+description = "justOS driver: MediaTek Wi-Fi 6, 6E and 7 cards and USB dongles (MT7921, MT7922, MT7920, MT7925, MT7921U, MT7925U)"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+license = "ISC"
+
+# The firmware file parsers, the register map, the descriptors and the
+# command encoders: a library, so that they are tested on the build machine.
+[lib]
+name = "mt76_fw"
+path = "src/fw.rs"
+test = true
+
+[[bin]]
+name = "mt7921e"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+justdrv.workspace = true
+
+[lints]
+workspace = true

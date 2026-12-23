@@ -119,6 +119,34 @@ static LEAF: &[u8] = include_bytes!("../tests/data/leaf.der");
 static RLEAF: &[u8] = include_bytes!("../tests/data/rleaf.der");
 static MSG: &[u8] = include_bytes!("../tests/data/msg.bin");
 
+// Certificates for the basicConstraints, keyUsage and extendedKeyUsage tests
+// (tests/data/x509/generate.py).
+static PL0_CA: &[u8] = include_bytes!("../tests/data/x509/pl0_ca.der");
+static PL0_LEAF: &[u8] = include_bytes!("../tests/data/x509/pl0_leaf.der");
+static PL0_SUBCA: &[u8] = include_bytes!("../tests/data/x509/pl0_subca.der");
+static PL0_SUB_LEAF: &[u8] = include_bytes!("../tests/data/x509/pl0_sub_leaf.der");
+static PL1_CA: &[u8] = include_bytes!("../tests/data/x509/pl1_ca.der");
+static PL1_SUBCA: &[u8] = include_bytes!("../tests/data/x509/pl1_subca.der");
+static PL1_SUBCA2: &[u8] = include_bytes!("../tests/data/x509/pl1_subca2.der");
+static PL1_LEAF: &[u8] = include_bytes!("../tests/data/x509/pl1_leaf.der");
+static PL1_LEAF2: &[u8] = include_bytes!("../tests/data/x509/pl1_leaf2.der");
+static SELFCA: &[u8] = include_bytes!("../tests/data/x509/selfca.der");
+static SELF_LEAF: &[u8] = include_bytes!("../tests/data/x509/self_leaf.der");
+static NOKCS_CA: &[u8] = include_bytes!("../tests/data/x509/nokcs_ca.der");
+static NOKCS_LEAF: &[u8] = include_bytes!("../tests/data/x509/nokcs_leaf.der");
+static CLIENTCA: &[u8] = include_bytes!("../tests/data/x509/clientca.der");
+static CLIENTCA_LEAF: &[u8] = include_bytes!("../tests/data/x509/clientca_leaf.der");
+static LEAF_OK: &[u8] = include_bytes!("../tests/data/x509/leaf_ok.der");
+static LEAF_KU_KEYENC: &[u8] = include_bytes!("../tests/data/x509/leaf_ku_keyenc.der");
+static LEAF_EKU_CLIENT: &[u8] = include_bytes!("../tests/data/x509/leaf_eku_client.der");
+static LEAF_EKU_ANY: &[u8] = include_bytes!("../tests/data/x509/leaf_eku_any.der");
+static LEAF_EKU_CRIT_SERVER: &[u8] = include_bytes!("../tests/data/x509/leaf_eku_crit_server.der");
+static LEAF_UNKNOWN_CRIT: &[u8] = include_bytes!("../tests/data/x509/leaf_unknown_crit.der");
+static LEAF_UNKNOWN_NONCRIT: &[u8] = include_bytes!("../tests/data/x509/leaf_unknown_noncrit.der");
+static BAD_KEY_USAGE: &[u8] = include_bytes!("../tests/data/x509/bad_key_usage.der");
+static BAD_CRITICAL_FLAG: &[u8] = include_bytes!("../tests/data/x509/bad_critical_flag.der");
+static BAD_PATH_LEN: &[u8] = include_bytes!("../tests/data/x509/bad_path_len.der");
+
 #[test]
 fn signatures_from_openssl() {
     let leaf = x509::parse(LEAF).unwrap();
@@ -168,6 +196,93 @@ fn chains() {
     let n = bad.len();
     bad[n - 10] ^= 1;
     assert!(x509::verify_chain(&[bad, INT.to_vec()], "localhost", now, &r).is_err());
+}
+
+#[test]
+fn path_len_constraints() {
+    let now = 1_800_000_000; // 2027
+    let r = roots();
+
+    // pathLenConstraint 0 allows the leaf below it...
+    let ok = [PL0_LEAF.to_vec(), PL0_CA.to_vec()];
+    assert!(x509::verify_chain(&ok, "localhost", now, &r).is_ok());
+    // ...but no intermediate CA.
+    let deep = [PL0_SUB_LEAF.to_vec(), PL0_SUBCA.to_vec(), PL0_CA.to_vec()];
+    assert_eq!(
+        x509::verify_chain(&deep, "localhost", now, &r).unwrap_err(),
+        "the certificate chain is longer than the certificate authority allows"
+    );
+    // A self-issued CA below it does not count (RFC 5280 6.1.4 l).
+    let self_issued = [SELF_LEAF.to_vec(), SELFCA.to_vec(), PL0_CA.to_vec()];
+    assert!(x509::verify_chain(&self_issued, "localhost", now, &r).is_ok());
+
+    // pathLenConstraint 1 allows one intermediate CA...
+    let one = [PL1_LEAF.to_vec(), PL1_SUBCA.to_vec(), PL1_CA.to_vec()];
+    assert!(x509::verify_chain(&one, "localhost", now, &r).is_ok());
+    // ...not two.
+    let two = [PL1_LEAF2.to_vec(), PL1_SUBCA2.to_vec(), PL1_SUBCA.to_vec(), PL1_CA.to_vec()];
+    assert_eq!(
+        x509::verify_chain(&two, "localhost", now, &r).unwrap_err(),
+        "the certificate chain is longer than the certificate authority allows"
+    );
+}
+
+#[test]
+fn key_usage_and_eku() {
+    let now = 1_800_000_000; // 2027
+    let r = roots();
+    let chain = |leaf: &[u8]| alloc::vec![leaf.to_vec(), INT.to_vec()];
+
+    // digitalSignature and serverAuth pass; the existing LEAF (no keyUsage,
+    // no extendedKeyUsage) passes in `chains` above.
+    assert!(x509::verify_chain(&chain(LEAF_OK), "localhost", now, &r).is_ok());
+    // keyEncipherment alone is for RSA key exchange, which this client does not offer.
+    assert_eq!(x509::verify_chain(&chain(LEAF_KU_KEYENC), "localhost", now, &r).unwrap_err(), "the certificate is not for a TLS server");
+    // extendedKeyUsage without serverAuth.
+    assert_eq!(x509::verify_chain(&chain(LEAF_EKU_CLIENT), "localhost", now, &r).unwrap_err(), "the certificate is not for a TLS server");
+    // anyExtendedKeyUsage, and a critical serverAuth EKU, are accepted.
+    assert!(x509::verify_chain(&chain(LEAF_EKU_ANY), "localhost", now, &r).is_ok());
+    assert!(x509::verify_chain(&chain(LEAF_EKU_CRIT_SERVER), "localhost", now, &r).is_ok());
+    // An unknown critical extension rejects the certificate; a non-critical one is ignored.
+    assert_eq!(
+        x509::verify_chain(&chain(LEAF_UNKNOWN_CRIT), "localhost", now, &r).unwrap_err(),
+        "the certificate has an extension this system does not understand"
+    );
+    assert!(x509::verify_chain(&chain(LEAF_UNKNOWN_NONCRIT), "localhost", now, &r).is_ok());
+
+    // A CA whose keyUsage lacks keyCertSign.
+    let no_kcs = [NOKCS_LEAF.to_vec(), NOKCS_CA.to_vec()];
+    assert_eq!(x509::verify_chain(&no_kcs, "localhost", now, &r).unwrap_err(), "the certificate authority cannot sign certificates");
+    // A CA whose extendedKeyUsage does not include serverAuth.
+    let client_ca = [CLIENTCA_LEAF.to_vec(), CLIENTCA.to_vec()];
+    assert_eq!(x509::verify_chain(&client_ca, "localhost", now, &r).unwrap_err(), "the certificate is not for a TLS server");
+}
+
+#[test]
+fn extension_parsing() {
+    let pl0 = x509::parse(PL0_CA).unwrap();
+    assert!(pl0.is_ca);
+    assert_eq!(pl0.path_len, Some(0));
+    assert_eq!(pl0.key_usage, Some(1 << 5 | 1 << 6)); // keyCertSign, cRLSign
+
+    let leaf = x509::parse(LEAF_OK).unwrap();
+    assert!(!leaf.is_ca);
+    assert_eq!(leaf.path_len, None);
+    assert_eq!(leaf.key_usage, Some(1 << 0)); // digitalSignature
+    assert_eq!(leaf.ext_key_usage.as_ref().map(|e| e.len()), Some(2));
+
+    // The existing test certificate has neither extension.
+    let old = x509::parse(LEAF).unwrap();
+    assert_eq!(old.key_usage, None);
+    assert_eq!(old.ext_key_usage, None);
+    assert_eq!(old.path_len, None);
+
+    // Malformed DER in an extension is refused by the parser.
+    assert!(x509::parse(BAD_KEY_USAGE).is_none());
+    assert!(x509::parse(BAD_CRITICAL_FLAG).is_none());
+    assert!(x509::parse(BAD_PATH_LEN).is_none());
+    let r = roots();
+    assert!(x509::verify_chain(&[BAD_KEY_USAGE.to_vec(), INT.to_vec()], "localhost", 1_800_000_000, &r).is_err());
 }
 
 #[test]

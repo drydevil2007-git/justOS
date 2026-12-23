@@ -1,0 +1,10 @@
+[package]
+name = "justlang"
+description = "The languages of justOS: the interface's Italian texts in English and German (catalogs and lookup, no_std)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true

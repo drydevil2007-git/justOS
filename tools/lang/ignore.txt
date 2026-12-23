@@ -1,0 +1,228 @@
+# Literals that check.py takes for texts of the interface but are not:
+# keys of files the system reads, log messages, test data, names.
+# One a line, \n and \t as in the catalogs; a text starting with # is
+# written \#.
+Package
+Description
+Version
+Architecture
+Unpacking 
+Setting up 
+No space left
+Name
+Exec
+Icon
+Categories
+Hidden
+Terminal
+Type
+Application
+Background
+Window
+Menu
+Scrollbar
+Hilight
+Path
+Game
+Development
+Office
+Graphics
+Network
+Utility
+System
+Settings
+Accept
+A2DP: {} packets sent ({} SBC frames of {} bytes each)
+AES-CMAC self-test failed: LE pairing disabled
+hci{} ready: address {}, ACL {} x {}, LE {} x {}
+{} connected (LE, link {})
+move a file
+the moved file
+the file that was there
+a missing file among several
+a drop on a file
+Base installs nothing
+Base cannot be left out
+Installo 1 di 2
+Alex
+PC di Alex
+Jefe
+Pairwise key expansion
+Magic server to client signing constant
+Pad to make it do more than one iteration
+aggiornamenti update windows versione nuova
+app predefinite apri con default programmi
+accessibilità contrasto elevato lente ingrandimento tastiera schermo interfaccia grande
+monitor attività gestione task manager processi cpu prestazioni
+€£$§©®™°·•…–—«»‘’“”×÷±−²³½→←↑↓★✓✗♥♪àèéìòùÀÈÉÌÒÙçÇñÑäöüßøåæœ¿¡@#%&*~^|\{}[]<>
+{}: {}
+@{}
+Aa
+Esc
+Ctrl
+Alt
+Tab
+Backspace
+Firefox
+Paint
+Linux
+Android
+Windows
+Bluetooth
+Bluetooth LE
+Link
+Enrosadira
+Cadini
+Braies
+Seceda
+Alpe di Siusi
+Brenta
+Linux swap
+Microsoft reserved
+{}/new.app
+{}/{}
+justOS Audio
+JUSTOS-CONNECT {}
+JustOS Connect
+justos-connect 1
+{} h {} min {} s
+justOS
+justOS {}
+justOS {}{}
+Foto {}-{}-{} alle {}.{}.{}.qoi
+{} · {}
++1 min
++5 min
+{} h {} min
+Benvenuto.txt
+Disegno {}-{}-{} alle {}.{}.qoi
+2 min
+5 min
+15 min
+{} {} {}, {}:{} ({})
+Registrazione {}-{}-{} alle {}.{}.{}.wav
+\# lista: 
+\# lista: {}\n
+\tlista={}
+\tgiorno={}-{}-{}
+sfondo wallpaper immagine desktop
+risoluzione schermo display monitor
+volume audio suono
+suono avvio chime
+tastiera keyboard layout lingua
+password sicurezza account
+blocco schermo lock automatico
+nome utente account
+info sistema processore memoria versione cpu ram
+aggiornamenti update app negozio store
+cestino trash eliminati
+snipping cattura screenshot schermata ritaglio
+sound recorder voce microfono registrare
+GitHub
+{}-win
+Win+D, Win+L
+Just+V
+Emoji (Win+.)
+Just+.
+{}/.wine
+Schermata {}-{}-{} alle {}.{}.{}.qoi
+Desktop {}
+Just+W
+Just+Q
+Just+M
+Just+F
+Just+Tab
+Just+E
+Just+,
+Just+K
+Just+L
+Just+D
+Just+ +, -, Esc
+00 app
+Ritaglio {}-{}-{} alle {}.{}.{}.qoi
+Chiavetta · 16 GB
+foto 2.qoi
+b/foto 2.qoi
+b/foto 3.qoi
+justOS {} · {} · {}
+{}/emoji.qoi
+password={}\n
+pin={}\n
+dock={}\n
+open-{}={}\n
+JustOS Link
+US layout
+Ctrl+
+BitLocker
+exFAT
+Windows (NTFS)
+no server
+dev.justos.app-{}
+dev.justos.{}
+{}
+windows.{}
+linux.{}
+justScript
+{}/{}/info
+{}/{}/icon.qoi
+{}/{}/app
+store:{}
+funzione sconosciuta: volare
+chiave sconosciuta: colour
+server\noccupato
+server occupato
+justOS-aperta
+justOS-h2e
+sbagliata!
+Italiano
+Deutsch
+English (US)
+English
+JustShare
+deb https://deb.debian.org/debian trixie main\ndeb https://deb.debian.org/debian trixie-updates main\ndeb https://deb.debian.org/debian-security trixie-security main\n
+{}_{}_{}.deb
+DEB={}
+{}/index.json
+A2DP: streaming
+{} {}
+{} {}-{}-{} {} {}.{}.{}.wav
+{} {}-{}-{} {} {}.{}.{}.qoi
+app store shop negozio apps
+preferences preferenze control panel pannello di controllo einstellungen systemsteuerung
+Benvenuto in justOS!
+Avvio
+{}/source
+{}/app
+{}/info
+{}/icon.qoi
+justos-apt-index 1
+PKG={}
+{}/
+{}/.update-timestamp
+cd {}\n{} {}
+{}/icons.qoi
+{}/emoji.idx
+no emoji in {}
+{}/logo.qoi
+scale={}\n
+primary={}\n
+justOS-JustFS-10
+JustFS
+{} {} HTTP/1.1r\nHost: {}r\n
+Accept: */*r\n
+no DNS server
+justOS wifi test
+windows guida benvenuto start
+ file)
+app={}
+debian: {}
+{}/system.reg
+Ethernet
+EFI system
+system slot {}{}
+about info system
+volume up
+volume down
+r\n{}r\n
+HFP: the SCO link did not come
+Bluetooth headset

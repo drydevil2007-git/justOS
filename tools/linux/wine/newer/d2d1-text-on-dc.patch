@@ -1,0 +1,85 @@
+A target for a device context (ID2D1DCRenderTarget) starts from what the
+context has also when drawing is begun through its ID2D1DeviceContext:
+Paint.NET draws the texts of its menus and toolbars so, and they had a black
+background.
+
+--- a/dlls/d2d1/d2d1_private.h
++++ b/dlls/d2d1/d2d1_private.h
+@@ -167,6 +167,7 @@
+ struct d2d_device_context_ops
+ {
+     HRESULT (*device_context_present)(IUnknown *outer_unknown);
++    void (*device_context_begin_draw)(IUnknown *outer_unknown);
+ };
+ 
+ enum d2d_device_context_sampler_limits
+--- a/dlls/d2d1/dc_render_target.c
++++ b/dlls/d2d1/dc_render_target.c
+@@ -52,6 +52,25 @@
+     return S_OK;
+ }
+ 
++/* Drawing goes over what the device context has, also when it's begun through
++ * the target's ID2D1DeviceContext. */
++static void d2d_dc_render_target_begin_draw(IUnknown *outer_unknown)
++{
++    struct d2d_dc_render_target *render_target = impl_from_IUnknown(outer_unknown);
++    const RECT *dst_rect = &render_target->dst_rect;
++    HDC hdc;
++
++    if (!render_target->dxgi_surface)
++        return;
++
++    if (SUCCEEDED(IDXGISurface1_GetDC(render_target->dxgi_surface, TRUE, &hdc)))
++    {
++        BitBlt(hdc, 0, 0, dst_rect->right - dst_rect->left, dst_rect->bottom - dst_rect->top,
++                render_target->hdc, dst_rect->left, dst_rect->top, SRCCOPY);
++        IDXGISurface1_ReleaseDC(render_target->dxgi_surface, NULL);
++    }
++}
++
+ static inline struct d2d_dc_render_target *impl_from_ID2D1DCRenderTarget(ID2D1DCRenderTarget *iface)
+ {
+     return CONTAINING_RECORD(iface, struct d2d_dc_render_target, ID2D1DCRenderTarget_iface);
+@@ -586,21 +605,9 @@
+ static void STDMETHODCALLTYPE d2d_dc_render_target_BeginDraw(ID2D1DCRenderTarget *iface)
+ {
+     struct d2d_dc_render_target *render_target = impl_from_ID2D1DCRenderTarget(iface);
+-    const RECT *dst_rect = &render_target->dst_rect;
+-    HDC hdc;
+ 
+     TRACE("iface %p.\n", iface);
+ 
+-    if (render_target->dxgi_surface)
+-    {
+-        if (SUCCEEDED(IDXGISurface1_GetDC(render_target->dxgi_surface, TRUE, &hdc)))
+-        {
+-            BitBlt(hdc, 0, 0, dst_rect->right - dst_rect->left, dst_rect->bottom - dst_rect->top,
+-                    render_target->hdc, dst_rect->left, dst_rect->top, SRCCOPY);
+-            IDXGISurface1_ReleaseDC(render_target->dxgi_surface, NULL);
+-        }
+-    }
+-
+     ID2D1RenderTarget_BeginDraw(render_target->dxgi_target);
+ }
+ 
+@@ -832,6 +839,7 @@
+ static const struct d2d_device_context_ops d2d_dc_render_target_ops =
+ {
+     d2d_dc_render_target_present,
++    d2d_dc_render_target_begin_draw,
+ };
+ 
+ HRESULT d2d_dc_render_target_init(struct d2d_dc_render_target *render_target, ID2D1Factory1 *factory,
+--- a/dlls/d2d1/device.c
++++ b/dlls/d2d1/device.c
+@@ -2512,6 +2512,9 @@
+     if (context->target.type == D2D_TARGET_COMMAND_LIST
+             && FAILED(hr = d2d_command_list_begin_draw(context->target.command_list, context)))
+         d2d_device_context_set_error(context, hr);
++
++    if (context->target.type != D2D_TARGET_COMMAND_LIST && context->ops && context->ops->device_context_begin_draw)
++        context->ops->device_context_begin_draw(context->outer_unknown);
+ }
+ 
+ static HRESULT STDMETHODCALLTYPE d2d_device_context_EndDraw(ID2D1DeviceContext6 *iface,

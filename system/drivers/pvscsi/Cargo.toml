@@ -1,0 +1,20 @@
+[package]
+name = "pvscsi"
+description = "justOS driver: VMware paravirtual SCSI"
+version = "1.0.0"
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "pvscsi"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+justdrv.workspace = true
+justscsi.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,28 @@
+[package]
+name = "ath10k"
+description = "justOS driver: Qualcomm Atheros Wi-Fi 5 cards (QCA6174, QCA9377)"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+license = "ISC"
+
+# The firmware and board file parsers, the copy engine tables and the BMI,
+# HTC, WMI-TLV and HTT messages: a library, so that they are tested on the
+# build machine.
+[lib]
+name = "ath10k_fw"
+path = "src/fw.rs"
+test = true
+
+[[bin]]
+name = "ath10k"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+justdrv.workspace = true
+
+[lints]
+workspace = true

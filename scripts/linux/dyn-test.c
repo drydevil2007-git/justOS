@@ -6,7 +6,7 @@
  * memory (memfd, MAP_SHARED across fork and over a socket, shm_open),
  * starting a child the way browsers do (dup2 into place, close the rest),
  * a process-shared semaphore, inotify, seccomp filters, namespaces,
- * capabilities and chroot, and prompt wake-ups.
+ * capabilities and chroot, file locks, and prompt wake-ups.
  * Built by scripts/test-linux.sh with the host's gcc. */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -33,6 +33,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/epoll.h>
+#include <sys/file.h>
 #include <sys/inotify.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
@@ -964,6 +965,40 @@ int main(int argc, char **argv) {
     sem_post(sem);
     printf("dt: pshared semaphore exit=%d\n", reap(c13));
 
+    /* A named one (glibc links it into place in /dev/shm), and wait() for
+       any child: its -1 is an int, so 32 bits in the register. */
+    sem_t *named = sem_open("/dt-sem", O_CREAT | O_EXCL, 0600, 0);
+    fflush(stdout);
+    if (named != SEM_FAILED && fork() == 0) {
+        sem_post(named);
+        _exit(9);
+    }
+    int any = 0;
+    if (named != SEM_FAILED)
+        sem_wait(named);
+    pid_t anyone = wait(&any);
+    printf("dt: named semaphore %d wait any %d exit=%d\n", named != SEM_FAILED, anyone > 0, WEXITSTATUS(any));
+    sem_unlink("/dt-sem");
+
+    /* A descriptor for a process: readable once it ended, for signals and
+       for waitid. */
+    fflush(stdout);
+    pid_t sleeper = fork();
+    if (sleeper == 0) {
+        pause();
+        _exit(1);
+    }
+    int pfd = syscall(SYS_pidfd_open, sleeper, 0);
+    struct pollfd pp = {pfd, POLLIN, 0};
+    int early = poll(&pp, 1, 50), told = syscall(SYS_pidfd_send_signal, pfd, SIGTERM, NULL, 0);
+    int ended = poll(&pp, 1, 5000);
+    siginfo_t pi = {0};
+    /* Looked at first, and still there to be waited for. */
+    waitid(P_PID, sleeper, &pi, WEXITED | WNOWAIT);
+    int done = waitid(3 /* P_PIDFD */, pfd, &pi, WEXITED);
+    printf("dt: pidfd %d %d %d %d sig=%d pid=%d\n", early, told, ended, done, pi.si_status, pi.si_pid == sleeper);
+    close(pfd);
+
     /* inotify: a watched folder reports a file created, written, closed,
        renamed (both halves with one cookie) and deleted, in that order; then
        nothing; the watch goes with IN_IGNORED. A watch on the file itself
@@ -1221,6 +1256,68 @@ int main(int argc, char **argv) {
     reap(c16);
     unlink("nsroot/inside");
     rmdir("nsroot");
+
+    /* Locks keep other programs out: flock between two openings (shared
+       ones go together), record locks between processes, by range, gone when
+       any descriptor of the file closes; an open file's own (OFD); a wait
+       that ends when the other gives way, and one that never would. */
+    {
+        int a = open("lk", O_RDWR | O_CREAT, 0644), b = open("lk", O_RDWR), v[12] = {0};
+        v[0] = flock(a, LOCK_EX | LOCK_NB);
+        v[1] = flock(b, LOCK_EX | LOCK_NB) == 0 ? 0 : errno;
+        v[2] = flock(a, LOCK_SH | LOCK_NB) | flock(b, LOCK_SH | LOCK_NB);
+        flock(b, LOCK_UN);
+        flock(a, LOCK_EX);
+        struct flock w = {.l_type = F_WRLCK, .l_whence = SEEK_SET, .l_start = 100, .l_len = 10};
+        v[3] = fcntl(a, F_SETLK, &w);
+        fflush(stdout);
+        int go[2], up[2];
+        if (pipe(go) != 0 || pipe(up) != 0)
+            return 1;
+        pid_t c = fork();
+        if (c == 0) {
+            char x = 0;
+            int bad = 0, d = open("lk", O_RDWR);
+            struct flock t = {.l_type = F_RDLCK, .l_start = 105, .l_len = 1};
+            bad |= fcntl(d, F_GETLK, &t) != 0 || t.l_type != F_WRLCK || t.l_start != 100 || t.l_len != 10 || t.l_pid != getppid();
+            t = (struct flock){.l_type = F_WRLCK, .l_start = 109, .l_len = 1};
+            bad |= (fcntl(d, F_SETLK, &t) == -1 && (errno == EAGAIN || errno == EACCES) ? 0 : 1) << 1;
+            t = (struct flock){.l_type = F_WRLCK, .l_start = 110, .l_len = 0};
+            bad |= (fcntl(d, F_SETLK, &t) != 0) << 2;
+            bad |= (write(up[1], &x, 1) != 1) << 3;
+            /* The parent closes b, a descriptor of the same file: this gets it. */
+            t = (struct flock){.l_type = F_WRLCK, .l_start = 100, .l_len = 10};
+            bad |= (fcntl(d, F_SETLKW, &t) != 0) << 4;
+            bad |= (write(up[1], &x, 1) != 1) << 5;
+            /* The parent waits for 100 and holds 0: waiting for 0 is a circle. */
+            usleep(200000);
+            t = (struct flock){.l_type = F_WRLCK, .l_start = 0, .l_len = 1};
+            bad |= (fcntl(d, F_SETLKW, &t) == -1 && errno == EDEADLK ? 0 : 1) << 6;
+            _exit(bad);
+        }
+        char x;
+        v[4] = read(up[0], &x, 1);
+        usleep(50000);
+        close(b);
+        v[5] = read(up[0], &x, 1);
+        w = (struct flock){.l_type = F_WRLCK, .l_start = 0, .l_len = 1};
+        v[6] = fcntl(a, F_SETLK, &w);
+        w.l_start = 100;
+        v[7] = fcntl(a, F_SETLKW, &w); /* until the child ends */
+        int st = 0;
+        waitpid(c, &st, 0);
+        v[8] = WEXITSTATUS(st);
+        b = open("lk", O_RDWR);
+        w = (struct flock){.l_type = F_WRLCK, .l_start = 500, .l_len = 1};
+        v[9] = fcntl(a, F_OFD_SETLK, &w);
+        w.l_pid = 0;
+        v[10] = fcntl(b, F_OFD_SETLK, &w) == 0 ? 0 : errno;
+        close(a);
+        v[11] = fcntl(b, F_OFD_SETLK, &w);
+        close(b);
+        unlink("lk");
+        printf("dt: locks flock %d %d %d record %d %d%d %d %d child=%d ofd %d %d %d\n", v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11]);
+    }
 
     /* Waking is prompt: a process waiting in poll on a pipe, a thread in
        epoll_wait on a local socket and one on a futex wake when the other

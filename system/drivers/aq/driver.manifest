@@ -1,0 +1,31 @@
+# Aquantia (now Marvell) AQtion Ethernet, 1 to 10 Gbit/s: desktop boards,
+# add-in cards and docks since 2017. Written from OpenBSD's aq(4) and
+# NetBSD's aq(4); verified on the model in tools/qemu, not yet on hardware.
+name        = aq
+version     = 1.0.0
+class       = network
+description = Aquantia/Marvell AQtion (AQC1xx) Ethernet
+author      = justOS
+match       = pci 1d6a:00b1
+match       = pci 1d6a:07b1
+match       = pci 1d6a:08b1
+match       = pci 1d6a:09b1
+match       = pci 1d6a:11b1
+match       = pci 1d6a:12b1
+match       = pci 1d6a:80b1
+match       = pci 1d6a:87b1
+match       = pci 1d6a:88b1
+match       = pci 1d6a:89b1
+match       = pci 1d6a:91b1
+match       = pci 1d6a:92b1
+match       = pci 1d6a:d100
+match       = pci 1d6a:d107
+match       = pci 1d6a:d108
+match       = pci 1d6a:d109
+match       = pci 1d6a:04c0
+match       = pci 1d6a:14c0
+match       = pci 1d6a:34c0
+match       = pci 1d6a:94c0
+match       = pci 1d6a:93c0
+match       = pci 1d6a:12c0
+match       = pci 1d6a:11c0

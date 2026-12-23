@@ -61,7 +61,7 @@ pub struct Shared {
 type Handle = Arc<Mutex<Shared>>;
 
 /// Windows by handle (handles are global; each belongs to one process).
-static WINDOWS: IrqLock<Vec<(u64, Handle)>> = IrqLock::new(Vec::new());
+static WINDOWS: Mutex<Vec<(u64, Handle)>> = Mutex::new(Vec::new());
 static NEXT: IrqLock<u64> = IrqLock::new(1);
 /// Windows created since the desktop last looked.
 static NEW: IrqLock<Vec<Handle>> = IrqLock::new(Vec::new());
@@ -464,6 +464,11 @@ impl App for UserWindow {
         false
     }
 
+    fn hscroll(&mut self, cols: i32) -> bool {
+        self.push([sys::WIN_EV_SCROLL, 0, cols as i64 as u64, 0]);
+        false
+    }
+
     /// Files dropped on a program that takes them: it may now read them
     /// (folders are left out), and hears of them with `WIN_EV_DROP`.
     fn drop_files(&mut self, paths: &[String], x: i32, y: i32, _area: Rect) -> Option<Action> {
@@ -509,9 +514,22 @@ impl App for UserWindow {
         };
         EVENTS.notify_all();
         // A program that does not close by itself is stopped.
+        let shared = self.shared.clone();
         crate::task::spawn("close", move || {
             crate::task::sleep_ms(2000);
-            crate::user::kill(pid);
+            let kill = {
+                let wins = WINDOWS.lock();
+                !shared.lock().ended
+                    && !wins.iter().any(|(_, w)| {
+                        !Arc::ptr_eq(w, &shared) && {
+                            let s = w.lock();
+                            s.pid == pid && !s.ended
+                        }
+                    })
+            };
+            if kill {
+                crate::user::kill(pid);
+            }
         });
     }
 

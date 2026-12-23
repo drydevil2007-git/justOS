@@ -3,6 +3,8 @@
 #![no_std]
 #![no_main]
 
+extern crate alloc;
+
 use justrt::console::color::*;
 use justrt::println;
 
@@ -21,6 +23,26 @@ fn main(args: &str) -> i32 {
             loop {
                 core::hint::spin_loop();
             }
+        }
+        "--widget" => {
+            // The app's widget on the desktop (see justrt::widget): here,
+            // today's date and how far the year has gone.
+            let t = justrt::time::date(justrt::time::now());
+            let day = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334][(t.month as usize).clamp(1, 12) - 1] + t.day as u32;
+            let r = justrt::widget::Widget::new("Hello")
+                .icon("hand")
+                .accent(0x30D158)
+                .value(&alloc::format!("{:02}/{:02}", t.day, t.month))
+                .caption(&alloc::format!("giorno {day} di 365"))
+                .progress(day as f32 / 365.0)
+                .line("Anno", &alloc::format!("{}", t.year))
+                .line("Mancano", &alloc::format!("{} giorni", 365u32.saturating_sub(day)))
+                .publish();
+            match r {
+                Ok(()) => println!("widget written: {}", justrt::app::data_file(justrt::widget::FILE)),
+                Err(e) => println!("widget: {e:?}"),
+            }
+            return 0;
         }
         _ => {}
     }

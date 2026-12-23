@@ -1,0 +1,44 @@
+# Programs whose installers did not finish: Joplin (NSIS: it closes its
+# "verifying" window and goes on without one, and the desktop stopped it),
+# PowerToys, UniGetUI, and Rufus, which has no installer. What Wine says of
+# each is kept in /home/<name>.log and its last lines are printed.
+# download joplin.exe gh:laurent22/joplin:Joplin-Setup-[0-9.]+\.exe
+# download powertoys.exe gh:microsoft/PowerToys:PowerToysSetup-[0-9.]+-x64\.exe
+# download unigetui.exe gh:marticliment/UniGetUI:UniGetUI\.Installer(\.x64)?\.exe
+# download rufus.exe gh:pbatard/rufus:rufus-[0-9.]+\.exe
+serial export WAYLAND_DISPLAY=
+serial export XDG_RUNTIME_DIR=
+serial export WINEDEBUG=-all
+serial cd sys:/usr/lib/wine
+serial ./wine64 wineboot --init
+wait 150
+serial export WAYLAND_DISPLAY=wayland-0
+serial export XDG_RUNTIME_DIR=/home/tmp
+serial export WINEDEBUG=err+all,fixme-all
+serial export M=inst
+serial ./wine64 cmd /v:on /c "start /wait Z:\home\joplin.exe /S /allusers & echo !M!-joplin=!errorlevel!"
+until 600 inst-joplin=
+serial ./wine64 cmd /c "if exist "C:\Program Files\Joplin\Joplin.exe" (start "" "C:\Program Files\Joplin\Joplin.exe") else (start "" "%LOCALAPPDATA%\Programs\Joplin\Joplin.exe")"
+wait 120
+shot joplin
+serial ./wine64 taskkill /f /t /im Joplin.exe
+wait 10
+serial export WINEDEBUG=err+all,fixme+all
+serial cd sys:/usr/bin
+serial ./sh -c "cd /usr/lib/wine && ./wine64 'Z:\home\rufus.exe' 2>/home/rufus.log; echo rufus-ended=$?; grep -a -v -E 'winediag|init_peb' /home/rufus.log | sed 's/fixme/fxm/' | tail -n 60" &
+wait 90
+shot rufus
+serial cd sys:/usr/lib/wine
+serial ./wine64 taskkill /f /im rufus.exe
+wait 15
+serial cd sys:/usr/bin
+serial ./sh -c "cd /usr/lib/wine && ./wine64 'Z:\home\unigetui.exe' /VERYSILENT /SUPPRESSMSGBOXES /NORESTART '/LOG=Z:\home\unigetui.txt' 2>/home/unigetui.log; echo inst-unigetui=$?; tail -n 60 /home/unigetui.txt; grep -a -v -E 'winediag|init_peb' /home/unigetui.log | sed 's/fixme/fxm/' | tail -n 60"
+until 900 inst-unigetui=
+wait 10
+shot unigetui
+serial ./sh -c "cd /usr/lib/wine && ./wine64 'Z:\home\powertoys.exe' /quiet /norestart /log 'Z:\home\powertoys.txt' 2>/home/powertoys.log; echo inst-powertoys=$?; ls -la /home/powertoys*; grep -a -h -i -E 'error|value 3|returned actual' /home/powertoys*.txt | tr -d '\000' | tail -n 60; grep -a -v -E 'winediag|init_peb' /home/powertoys.log | sed 's/fixme/fxm/' | tail -n 60"
+until 1200 inst-powertoys=
+wait 15
+shot powertoys
+serial shutdown
+wait 30

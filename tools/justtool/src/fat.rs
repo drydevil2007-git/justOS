@@ -7,8 +7,6 @@
 use crate::Result;
 
 const SECTOR: usize = 512;
-const SECTORS_PER_CLUSTER: usize = 4;
-const CLUSTER: usize = SECTOR * SECTORS_PER_CLUSTER;
 const RESERVED_SECTORS: usize = 4;
 const FATS: usize = 2;
 const ROOT_ENTRIES: usize = 512;
@@ -89,13 +87,14 @@ struct Writer {
     fat: Vec<u16>,
     next: usize,
     data_start: usize,
+    cluster: usize,
     offsets: Offsets,
 }
 
 impl Writer {
     /// Reserves `bytes` worth of contiguous clusters; returns the first.
     fn alloc(&mut self, bytes: usize) -> Result<u16> {
-        let count = bytes.div_ceil(CLUSTER).max(1);
+        let count = bytes.div_ceil(self.cluster).max(1);
         if self.next + count > self.fat.len() {
             return Err("the boot partition is full".into());
         }
@@ -108,7 +107,7 @@ impl Writer {
     }
 
     fn put(&mut self, cluster: u16, data: &[u8]) {
-        let at = self.data_start + (cluster as usize - 2) * CLUSTER;
+        let at = self.data_start + (cluster as usize - 2) * self.cluster;
         self.image[at..at + data.len()].copy_from_slice(data);
     }
 
@@ -126,7 +125,7 @@ impl Writer {
             let cluster = if data.is_empty() { 0 } else { self.alloc(data.len())? };
             if cluster != 0 {
                 self.put(cluster, data);
-                let at = self.data_start + (cluster as usize - 2) * CLUSTER;
+                let at = self.data_start + (cluster as usize - 2) * self.cluster;
                 self.offsets.push((format!("{path}{name}"), at as u64));
             }
             table.extend_from_slice(&dir_entry(short_name(name)?, ATTR_ARCHIVE, cluster, data.len() as u32));
@@ -150,16 +149,22 @@ pub type Offsets = Vec<(String, u64)>;
 pub fn build(size: u64, hidden: u64, files: Vec<(&str, Vec<u8>)>) -> Result<(Vec<u8>, Offsets)> {
     let total = (size as usize) / SECTOR;
     let root_sectors = ROOT_ENTRIES * 32 / SECTOR;
-    let clusters_estimate = (total - RESERVED_SECTORS - root_sectors) / SECTORS_PER_CLUSTER;
-    let fat_sectors = ((clusters_estimate + 2) * 2).div_ceil(SECTOR);
-    // Extra reserved sectors put the data area on a cluster boundary.
-    let unaligned = RESERVED_SECTORS + FATS * fat_sectors + root_sectors;
-    let reserved = RESERVED_SECTORS + unaligned.next_multiple_of(SECTORS_PER_CLUSTER) - unaligned;
-    let data_start = reserved + FATS * fat_sectors + root_sectors;
-    let clusters = (total - data_start) / SECTORS_PER_CLUSTER;
-    if !(4085..65525).contains(&clusters) {
+    // The smallest cluster that keeps the cluster count in FAT16's range:
+    // 2 KiB up to about 128 MiB, larger clusters for larger partitions.
+    let layout = |spc: usize| {
+        let clusters_estimate = (total - RESERVED_SECTORS - root_sectors) / spc;
+        let fat_sectors = ((clusters_estimate + 2) * 2).div_ceil(SECTOR);
+        // Extra reserved sectors put the data area on a cluster boundary.
+        let unaligned = RESERVED_SECTORS + FATS * fat_sectors + root_sectors;
+        let reserved = RESERVED_SECTORS + unaligned.next_multiple_of(spc) - unaligned;
+        let data_start = reserved + FATS * fat_sectors + root_sectors;
+        (fat_sectors, reserved, data_start, (total - data_start) / spc)
+    };
+    let Some((spc, (fat_sectors, reserved, data_start, clusters))) =
+        [4, 8, 16, 32, 64].into_iter().map(|spc| (spc, layout(spc))).find(|(_, l)| (4085..65525).contains(&l.3))
+    else {
         return Err(format!("a boot partition of {} MiB cannot be FAT16", size >> 20));
-    }
+    };
 
     let mut root = Dir::default();
     for (path, data) in files {
@@ -174,6 +179,7 @@ pub fn build(size: u64, hidden: u64, files: Vec<(&str, Vec<u8>)>) -> Result<(Vec
         fat: vec![0; clusters + 2],
         next: 2,
         data_start: data_start * SECTOR,
+        cluster: spc * SECTOR,
         offsets: Vec::new(),
     };
     w.fat[0] = 0xFFF8;
@@ -187,7 +193,7 @@ pub fn build(size: u64, hidden: u64, files: Vec<(&str, Vec<u8>)>) -> Result<(Vec
     b[0..3].copy_from_slice(&[0xEB, 0x3C, 0x90]);
     b[3..11].copy_from_slice(b"JUSTOS  ");
     b[11..13].copy_from_slice(&(SECTOR as u16).to_le_bytes());
-    b[13] = SECTORS_PER_CLUSTER as u8;
+    b[13] = spc as u8;
     b[14..16].copy_from_slice(&(reserved as u16).to_le_bytes());
     b[16] = FATS as u8;
     b[17..19].copy_from_slice(&(ROOT_ENTRIES as u16).to_le_bytes());

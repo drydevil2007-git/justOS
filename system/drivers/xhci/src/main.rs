@@ -187,10 +187,14 @@ struct Poll {
 // SAFETY: the context belongs to the driver that started the poll.
 unsafe impl Send for Poll {}
 
-/// An isochronous IN endpoint streaming to a driver: a ring of transfer
-/// descriptors, one per service interval, each `chunks` pages of `buf`.
+/// An isochronous endpoint streaming to (IN) or from (OUT) a driver: a
+/// ring of transfer descriptors, one per service interval, each `chunks`
+/// pages of `buf`.
 struct Iso {
-    report: UsbReport,
+    /// IN: gets every TD's bytes.
+    report: Option<UsbReport>,
+    /// OUT: fills every TD before it is queued.
+    fill: Option<UsbIsoFill>,
     ctx: *mut c_void,
     /// Queued TDs in ring order: (buffer index, its TRBs).
     tds: VecDeque<(usize, Vec<u64>)>,
@@ -514,11 +518,22 @@ impl Xhci {
         }
     }
 
-    /// Queues isochronous TD `index`: an Isoch TRB for its first page,
-    /// Normal TRBs for the rest. Returns its TRBs.
-    fn queue_iso(&self, ep: &Endpoint, index: usize) -> Vec<u64> {
+    /// Has the driver fill OUT TD `index`; returns its length.
+    fn fill_iso(ep: &Endpoint, fill: UsbIsoFill, ctx: *mut c_void, index: usize) -> usize {
         let (chunks, _) = Endpoint::iso_shape(ep.esit);
-        let total = ep.esit as usize;
+        let cap = ep.esit as usize;
+        let buf = &mut ep.buf.as_mut_slice()[index * chunks * ISO_CHUNK..][..cap];
+        // SAFETY: the driver's callback with its own context and a buffer
+        // of `cap` bytes.
+        let n = unsafe { fill(ctx, buf.as_mut_ptr(), cap as u32) } as usize;
+        n.min(cap)
+    }
+
+    /// Queues isochronous TD `index` of `total` bytes: an Isoch TRB for its
+    /// first page, Normal TRBs for the rest. Returns its TRBs.
+    fn queue_iso(&self, ep: &Endpoint, index: usize, total: usize) -> Vec<u64> {
+        let (stride, _) = Endpoint::iso_shape(ep.esit);
+        let chunks = total.div_ceil(ISO_CHUNK).max(1);
         let mps = (ep.max_packet & 0x7FF).max(1) as usize;
         let packets = total.div_ceil(mps).max(1);
         let burst = ep.burst.max(1) as usize;
@@ -530,10 +545,11 @@ impl Xhci {
         for c in 0..chunks {
             let len = left.min(ISO_CHUNK);
             left -= len;
-            let b = ep.buf.phys() + ((index * chunks + c) * ISO_CHUNK) as u64;
+            let b = ep.buf.phys() + ((index * stride + c) * ISO_CHUNK) as u64;
             let td_size = left.div_ceil(mps).min(31) as u32;
             let last = c + 1 == chunks;
-            let mut ctl = TRB_ISP | if last { TRB_IOC } else { TRB_CHAIN };
+            let isp = if ep.dci & 1 == 1 { TRB_ISP } else { 0 };
+            let mut ctl = isp | if last { TRB_IOC } else { TRB_CHAIN };
             ctl |= if c == 0 { TRB_ISOCH << 10 | tbc << 7 | tlbpc << 16 | TRB_SIA } else { TRB_NORMAL << 10 };
             trbs.push(ring.push([b as u32, (b >> 32) as u32, len as u32 | td_size << 17, ctl]));
         }
@@ -573,16 +589,24 @@ impl Xhci {
                 0
             };
             done.push((index, Vec::new()));
-            (st.report, st.ctx, (done, index, got))
+            ((st.report, st.fill), st.ctx, (done, index, got))
         };
         let (requeue, index, got) = done;
-        let data = &ep.buf.as_slice()[index * chunks * ISO_CHUNK..][..got];
-        // SAFETY: the driver's callback with its own context; it copies.
-        unsafe { report(cb, data.as_ptr(), got as u32) };
+        let mut lengths = Vec::with_capacity(requeue.len());
+        match report {
+            (Some(report), _) => {
+                let data = &ep.buf.as_slice()[index * chunks * ISO_CHUNK..][..got];
+                // SAFETY: the driver's callback with its own context; it copies.
+                unsafe { report(cb, data.as_ptr(), got as u32) };
+                lengths.extend(requeue.iter().map(|_| ep.esit as usize));
+            }
+            (None, Some(fill)) => lengths.extend(requeue.iter().map(|(i, _)| Self::fill_iso(ep, fill, cb, *i))),
+            _ => {}
+        }
         let mut iso = ep.iso.lock();
         if let Some(st) = iso.as_mut() {
-            for (i, _) in requeue {
-                let trbs = self.queue_iso(ep, i);
+            for ((i, _), len) in requeue.into_iter().zip(lengths) {
+                let trbs = self.queue_iso(ep, i, len);
                 st.tds.push_back((i, trbs));
             }
             drop(iso);
@@ -617,19 +641,31 @@ impl Xhci {
                 }
             }
             if justdrv::time_ms() - start >= timeout_ms as u64 {
-                self.cancel(slot, ep);
-                return Err(E_TIMEOUT);
+                // The last packet may have come while the endpoint was
+                // being stopped: that transfer is done, its data is not
+                // sent again.
+                return self.cancel(slot, ep, trbs, until_last).ok_or(E_TIMEOUT);
             }
             ep.done.wait(if self.has_irq.load(Ordering::Relaxed) { 20 } else { 1 });
         }
     }
 
-    /// Stops an endpoint and skips whatever is queued on it.
-    fn cancel(&self, slot: &Slot, ep: &Endpoint) {
+    /// Stops an endpoint and skips whatever is queued on it. Returns the
+    /// final event of the TD made of `trbs`, if it ended before the stop
+    /// (its event comes before the command's).
+    fn cancel(&self, slot: &Slot, ep: &Endpoint, trbs: &[u64], until_last: bool) -> Option<(u8, usize, u32)> {
         let s = slot.id as u32;
         let _ = self.command([0, 0, 0, TRB_STOP_EP << 10 | (ep.dci as u32) << 16 | s << 24]);
+        let ended = ep.completions.lock().drain(..).find_map(|(p, code, residual)| {
+            let i = trbs.iter().position(|&t| t == p)?;
+            let stopped = (CC_STOPPED..=CC_STOPPED_SHORT).contains(&code);
+            let short = code == CC_SHORT && !until_last;
+            let error = code != CC_SUCCESS && code != CC_SHORT;
+            (!stopped && (i == trbs.len() - 1 || short || error)).then_some((code, i, residual))
+        });
         self.set_dequeue(slot, ep);
         ep.completions.lock().clear();
+        ended
     }
 
     fn set_dequeue(&self, slot: &Slot, ep: &Endpoint) {
@@ -1031,7 +1067,7 @@ impl Host for Xhci {
             justdrv::sleep_ms(1);
         }
         if stopped {
-            self.cancel(&slot, &ep);
+            self.cancel(&slot, &ep, &[], false);
         }
     }
 
@@ -1047,9 +1083,37 @@ impl Host for Xhci {
             return E_BUSY;
         }
         let (_, tds) = Endpoint::iso_shape(ep.esit);
-        let mut st = Iso { report, ctx, tds: VecDeque::with_capacity(tds) };
+        let mut st = Iso { report: Some(report), fill: None, ctx, tds: VecDeque::with_capacity(tds) };
         for i in 0..tds {
-            let trbs = self.queue_iso(&ep, i);
+            let trbs = self.queue_iso(&ep, i, ep.esit as usize);
+            st.tds.push_back((i, trbs));
+        }
+        *iso = Some(st);
+        drop(iso);
+        self.doorbell(slot.id, ep.dci);
+        OK
+    }
+
+    fn iso_out_start(&self, dev: Handle, endpoint: u8, fill: UsbIsoFill, ctx: *mut c_void) -> Status {
+        let Some(slot) = self.slot(dev) else { return E_GONE };
+        let dci = (endpoint & 0xF) * 2;
+        let Some(ep) = self.endpoint(&slot, dci) else { return E_INVAL };
+        if endpoint & 0x80 != 0 || ep.kind != EP_ISOCH {
+            return E_INVAL;
+        }
+        if ep.iso.lock().is_some() {
+            return E_BUSY;
+        }
+        let (_, tds) = Endpoint::iso_shape(ep.esit);
+        // The first packets, filled before anything is queued.
+        let lengths: Vec<usize> = (0..tds).map(|i| Self::fill_iso(&ep, fill, ctx, i)).collect();
+        let mut iso = ep.iso.lock();
+        if iso.is_some() {
+            return E_BUSY;
+        }
+        let mut st = Iso { report: None, fill: Some(fill), ctx, tds: VecDeque::with_capacity(tds) };
+        for (i, len) in lengths.into_iter().enumerate() {
+            let trbs = self.queue_iso(&ep, i, len);
             st.tds.push_back((i, trbs));
         }
         *iso = Some(st);
@@ -1078,7 +1142,7 @@ impl Host for Xhci {
                         justdrv::sleep_ms(1);
                     }
                     if running {
-                        self.cancel(&slot, &ep);
+                        self.cancel(&slot, &ep, &[], false);
                     }
                 }
             }

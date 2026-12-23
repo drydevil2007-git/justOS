@@ -10,6 +10,9 @@ use alloc::vec::Vec;
 use justdk::{DeviceInfo, Resource, BUS_PLATFORM, IRQ_NONE, RES_IO};
 use core::sync::atomic::{AtomicU8, Ordering};
 
+/// The bus of Hyper-V's virtual devices.
+pub const VMBUS: &str = "vmbus";
+
 const DATA: u16 = 0x60;
 const STATUS: u16 = 0x64;
 
@@ -133,7 +136,11 @@ fn device(name: &str, ports: &[u16], irq: u8) -> DeviceInfo {
 pub fn detect() -> Vec<(DeviceInfo, Option<&'static str>)> {
     let mut out = Vec::new();
     out.push((device("pic", &[0x20, 0xA0], IRQ_NONE), Some("kernel: interrupts")));
-    out.push((device("pit", &[0x40, 0x43], 0), Some("kernel: timer")));
+    out.push(if crate::arch::tick::apic_per_ms().is_none() {
+        (device("pit", &[0x40, 0x43], 0), Some("kernel: timer"))
+    } else {
+        (device("apic-timer", &[], IRQ_NONE), Some("kernel: timer"))
+    });
     out.push((device("rtc", &[0x70, 0x71], IRQ_NONE), Some("kernel: clock")));
     if crate::console::serial::present() {
         out.push((device("com1", &[0x3F8], 4), Some("kernel: debug console")));
@@ -141,6 +148,9 @@ pub fn detect() -> Vec<(DeviceInfo, Option<&'static str>)> {
     out.push((device("display", &[], IRQ_NONE), Some("kernel: console")));
     if let Some(line) = crate::acpi::sci_line() {
         out.push((device("acpi", &[], line), Some("kernel: ACPI")));
+    }
+    if crate::arch::hyperv::vmbus() {
+        out.push((device(VMBUS, &[], IRQ_NONE), None));
     }
     let ps2 = ps2();
     if ps2.keyboard {
@@ -156,6 +166,8 @@ pub fn describe(name: &str) -> &'static str {
     match name {
         "pic" => "8259 interrupt controller",
         "pit" => "8254 system timer",
+        "apic-timer" => "timer of the local APIC",
+        VMBUS => "Hyper-V virtual machine bus",
         "rtc" => "real-time clock",
         "com1" => "serial port COM1",
         "display" => "boot display",

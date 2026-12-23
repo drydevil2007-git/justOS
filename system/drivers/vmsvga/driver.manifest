@@ -1,7 +1,7 @@
 # VMware SVGA II: the display of VMware and of VirtualBox (VMSVGA, the
 # default for Linux guests), also emulated by QEMU (-vga vmware).
 name        = vmsvga
-version     = 1.1.0
+version     = 1.1.1
 class       = display
 description = VMware SVGA II display
 author      = justOS

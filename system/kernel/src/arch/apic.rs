@@ -1,6 +1,7 @@
 //! The local APIC: message-signalled interrupts (MSI), the other processors
 //! (start-up and inter-processor interrupts) and their timers. Legacy
-//! device lines and the first processor's timer stay on the 8259 PIC.
+//! device lines stay on the 8259 PIC, and the first processor's tick on the
+//! PIT if it works ([`super::tick`]).
 
 use crate::mem::{paging, region};
 use crate::sync::IrqLock;
@@ -170,6 +171,26 @@ pub fn timer_calibrate() -> u32 {
     let used = u32::MAX - read(base, REG_TIMER_COUNT);
     write(base, REG_TIMER_INIT, 0);
     (used / 20).max(1)
+}
+
+/// How far the timer counts (with the divider set to 16) while `span` runs;
+/// `None` if that fails.
+pub fn timer_measure(span: impl Fn() -> bool) -> Option<u32> {
+    let base = BASE.load(Ordering::Acquire);
+    write(base, REG_TIMER_DIV, 0x3);
+    write(base, REG_TIMER, 1 << 16); // masked, one shot
+    write(base, REG_TIMER_INIT, u32::MAX);
+    let ok = span();
+    let used = u32::MAX - read(base, REG_TIMER_COUNT);
+    timer_stop();
+    ok.then_some(used)
+}
+
+/// Stops this processor's timer.
+pub fn timer_stop() {
+    let base = BASE.load(Ordering::Acquire);
+    write(base, REG_TIMER, 1 << 16);
+    write(base, REG_TIMER_INIT, 0);
 }
 
 /// Starts this processor's timer: `vector` every millisecond.

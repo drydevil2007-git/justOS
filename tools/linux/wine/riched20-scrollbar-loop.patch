@@ -1,0 +1,56 @@
+diff -ru a/dlls/riched20/editor.c b/dlls/riched20/editor.c
+--- a/dlls/riched20/editor.c	2026-12-20 06:42:24.849981091 +0000
++++ b/dlls/riched20/editor.c	2026-12-20 06:42:24.883677668 +0000
+@@ -3037,6 +3037,7 @@
+   ed->horz_si.nPage = 0;
+   ed->horz_si.nPos = 0;
+   ed->horz_sb_enabled = 0;
++  ed->sb_update_depth = 0;
+ 
+   if (ed->scrollbars & ES_DISABLENOSCROLL)
+   {
+diff -ru a/dlls/riched20/editstr.h b/dlls/riched20/editstr.h
+--- a/dlls/riched20/editstr.h	2026-12-20 06:42:14.169434241 +0000
++++ b/dlls/riched20/editstr.h	2026-12-20 06:42:14.170663665 +0000
+@@ -441,6 +441,8 @@
+   SCROLLINFO vert_si, horz_si;
+   unsigned int vert_sb_enabled : 1;
+   unsigned int horz_sb_enabled : 1;
++  /* nesting of ME_UpdateScrollBar through the WM_SIZE it causes */
++  unsigned int sb_update_depth;
+ 
+   int caret_height;
+   BOOL caret_hidden;
+diff -ru a/dlls/riched20/paint.c b/dlls/riched20/paint.c
+--- a/dlls/riched20/paint.c	2026-12-20 06:42:14.167808225 +0000
++++ b/dlls/riched20/paint.c	2026-12-20 06:42:14.170620882 +0000
+@@ -1166,7 +1166,7 @@
+     scroll_h_abs( editor, editor->horz_si.nPos + cx, TRUE );
+ }
+ 
+-void ME_UpdateScrollBar(ME_TextEditor *editor)
++static void update_scroll_bar(ME_TextEditor *editor)
+ {
+   /* Note that this is the only function that should ever call
+    * SetScrollInfo with SIF_PAGE or SIF_RANGE. */
+@@ -1225,6 +1225,20 @@
+   }
+ }
+ 
++/* Showing or hiding a scroll bar resizes the client area, and the WM_SIZE
++ * that follows rewraps the text and comes back here. When the text fits only
++ * without the bar, the bar is hidden and shown again without end, until the
++ * thread's stack runs out (Adobe Acrobat's start window). A few levels let
++ * the size settle; deeper, the bars are left as they are. */
++void ME_UpdateScrollBar(ME_TextEditor *editor)
++{
++  if (editor->sb_update_depth >= 4)
++    return;
++  editor->sb_update_depth++;
++  update_scroll_bar(editor);
++  editor->sb_update_depth--;
++}
++
+ void editor_ensure_visible( ME_TextEditor *editor, ME_Cursor *cursor )
+ {
+   ME_Run *run = cursor->run;

@@ -1,6 +1,8 @@
 # rtw8852be: Realtek RTL8852BE (Wi-Fi 6)
 
-Il driver delle schede Wi-Fi Realtek RTL8852BE (PCI `10ec:b852`, `10ec:b85b`).
+Il driver delle schede Wi-Fi Realtek RTL8852BE (PCI `10ec:b852`, `10ec:b85b`)
+, RTL8852CE (Wi-Fi 6E, PCI `10ec:c852`) e RTL8852AE (PCI `10ec:8852`,
+`10ec:a85a`).
 **Non è provato su hardware.** Tutti i passi sono scritti; ognuno scrive nel
 registro cosa ha fatto, così un avvio sulla scheda vera dice dove si ferma.
 
@@ -87,3 +89,57 @@ minuto, una riga `radio:` con i frame ricevuti e mandati.
   Licenza: `firmware/LICENCE.rtlwifi_firmware.txt` (ridistribuibile solo in
   forma binaria e senza modifiche, con quell'avviso; vietato il reverse
   engineering).
+- **RTL8852AE.** `firmware/rtw8852a_fw.bin` è `rtw89/rtw8852a_fw.bin` di
+  linux-firmware (sha256 `7eb1fe45…d04b0159`), non modificato, con la
+  stessa licenza. `firmware/rtw8852a_tables.bin` contiene i dati delle
+  tabelle di `rtw8852a_table.c` di rtw89 (Copyright(c) 2019-2020 Realtek
+  Corporation, "GPL-2.0 OR BSD-3-Clause", usato con la BSD-3-Clause),
+  solo riordinati in binario.
+
+## RTL8852CE
+
+La RTL8852CE usa lo stesso percorso, con le differenze del chip prese da
+rtw89 (`rtw8852c.c`, `rtw8852ce.c`, `pci.c`, `mac.c`):
+
+- accensione e spegnimento dell'8852C (niente trim dei regolatori);
+- firmware `rtw8852c_fw-1.bin` di linux-firmware, con le sue tabelle di BB
+  e RF;
+- buffer DLE più grandi (458752 byte), il dodicesimo quota PLE (rapporti di
+  trasmissione), il controllo di flusso ai registri 0x1700 con tutti i 12
+  canali;
+- PCIe: registri DMA "V1", i canali CH10 e CH11, l'equalizzatore del PHY
+  fermato, gli interrupt con l'indicatore 0x30B0;
+- descrittori di trasmissione v1 (corpo di 32 byte, indirizzi a pezzi di
+  2044 byte) e il descrittore corto dei comandi del firmware;
+- canale a 20 MHz sul baseband e sulla radio dell'8852C.
+
+Anche questa parte **non è provata su hardware**: il registro dice a quale
+`stage` si ferma.
+
+## RTL8852AE
+
+La RTL8852AE, il primo chip della famiglia, segue `rtw8852a.c`,
+`rtw8852ae.c`, `pci.c` e `mac.c` di rtw89:
+
+- accensione e spegnimento con le tabelle di passi di rtw89
+  (`rtw8852a_pwron`, `rtw8852a_pwroff`, righe PCIe), filtrate per il taglio
+  del chip; niente trim dei regolatori né accesso XTAL SI;
+- efuse letto dopo aver scelto il banco Wi-Fi, senza la sequenza di
+  alimentazione del taglio A;
+- firmware `rtw8852a_fw.bin` di linux-firmware (solo l'immagine normale,
+  niente "CE"); il file non contiene tabelle, quindi quelle di BB, radio A/B
+  e NCTL vengono da `rtw8852a_table.c` di rtw89 (BSD-3-Clause), convertite
+  in `firmware/rtw8852a_tables.bin` da uno script (formato: `R52T`, numero
+  di tabelle, poi per ognuna id, percorso, numero di coppie e le coppie
+  indirizzo/valore, tutto little-endian);
+- quote DLE e controllo di flusso dell'8852A (tutti i 12 canali, 1896
+  pagine pubbliche);
+- PCIe: 13 canali di trasmissione con la BD RAM doppia, CH10 e CH11 ai
+  registri 0x13xx, descrittori troncati solo sul taglio C, LTR attivato
+  (saltato se i registri danno valori d'errore);
+- radio sempre ad accesso diretto (finestre 0xC000 e 0xD000 del baseband),
+  con i ritardi delle tabelle e tutte le scritture rimandate al firmware;
+- canale a 20 MHz con le regole dell'8852A: radio impostata dal baseband,
+  CCK, FIR, eliminazione delle spurie sui canali 151, 153 e 155.
+
+Anche questa parte **non è provata su hardware**.

@@ -1,0 +1,173 @@
+--- a/dlls/d2d1/d2d1_private.h
++++ b/dlls/d2d1/d2d1_private.h
+@@ -236,6 +236,7 @@
+             [D2D_SAMPLER_EXTEND_MODE_COUNT];
+ 
+     struct d2d_error_state error;
++    BOOL drawing;       /* Between BeginDraw() and EndDraw(). */
+     D2D1_DRAWING_STATE_DESCRIPTION1 drawing_state;
+     IDWriteRenderingParams *text_rendering_params;
+     IDWriteRenderingParams *default_text_rendering_params;
+@@ -1049,6 +1050,7 @@
+ 
+     ID2D1Factory *factory;
+     enum d2d_command_list_state state;
++    struct d2d_device_context *context;     /* Whose target it is. */
+     unsigned int flags;
+ 
+     size_t size;
+@@ -1062,7 +1064,8 @@
+ 
+ HRESULT d2d_command_list_create(ID2D1Factory *factory, struct d2d_command_list **command_list);
+ struct d2d_command_list *unsafe_impl_from_ID2D1CommandList(ID2D1CommandList *iface);
+-void d2d_command_list_begin_draw(struct d2d_command_list *command_list, const struct d2d_device_context *context);
++void d2d_device_context_reset_target(struct d2d_device_context *context);
++HRESULT d2d_command_list_begin_draw(struct d2d_command_list *command_list, const struct d2d_device_context *context);
+ void d2d_command_list_set_antialias_mode(struct d2d_command_list *command_list, D2D1_ANTIALIAS_MODE mode);
+ void d2d_command_list_set_primitive_blend(struct d2d_command_list *command_list,
+         D2D1_PRIMITIVE_BLEND primitive_blend);
+--- a/dlls/d2d1/command_list.c
++++ b/dlls/d2d1/command_list.c
+@@ -567,14 +567,15 @@
+ {
+     struct d2d_command_list *command_list = impl_from_ID2D1CommandList(iface);
+ 
+-    FIXME("iface %p stub.\n", iface);
++    TRACE("iface %p.\n", iface);
+ 
+-    if (command_list->state != D2D_COMMAND_LIST_STATE_OPEN)
++    if (command_list->state != D2D_COMMAND_LIST_STATE_OPEN && command_list->state != D2D_COMMAND_LIST_STATE_INITIAL)
+         return D2DERR_WRONG_STATE;
+ 
+     command_list->state = D2D_COMMAND_LIST_STATE_CLOSED;
+ 
+-    /* FIXME: reset as a target */
++    if (command_list->context)
++        d2d_device_context_reset_target(command_list->context);
+ 
+     return S_OK;
+ }
+@@ -615,6 +616,9 @@
+ {
+     struct d2d_command *command;
+ 
++    if (command_list->state == D2D_COMMAND_LIST_STATE_CLOSED)
++        return NULL;
++
+     if (!d2d_array_reserve(&command_list->data, &command_list->capacity, command_list->size + size, 1))
+     {
+         command_list->state = D2D_COMMAND_LIST_STATE_ERROR;
+@@ -787,14 +791,12 @@
+     }
+ }
+ 
+-void d2d_command_list_begin_draw(struct d2d_command_list *command_list,
++/* For BeginDraw(), and for SetTarget() after it: a list takes commands until it is closed. */
++HRESULT d2d_command_list_begin_draw(struct d2d_command_list *command_list,
+         const struct d2d_device_context *context)
+ {
+-    if (command_list->state != D2D_COMMAND_LIST_STATE_INITIAL)
+-    {
+-        command_list->state = D2D_COMMAND_LIST_STATE_ERROR;
+-        return;
+-    }
++    if (command_list->state != D2D_COMMAND_LIST_STATE_INITIAL && command_list->state != D2D_COMMAND_LIST_STATE_OPEN)
++        return D2DERR_WRONG_STATE;
+ 
+     d2d_command_list_set_antialias_mode(command_list, context->drawing_state.antialiasMode);
+     d2d_command_list_set_primitive_blend(command_list, context->drawing_state.primitiveBlend);
+@@ -804,7 +806,10 @@
+     d2d_command_list_set_transform(command_list, &context->drawing_state.transform);
+     d2d_command_list_set_text_rendering_params(command_list, context->text_rendering_params);
+ 
++    if (command_list->state == D2D_COMMAND_LIST_STATE_ERROR)
++        return E_OUTOFMEMORY;
+     command_list->state = D2D_COMMAND_LIST_STATE_OPEN;
++    return S_OK;
+ }
+ 
+ void d2d_command_list_push_clip(struct d2d_command_list *command_list, const D2D1_RECT_F *rect,
+--- a/dlls/d2d1/device.c
++++ b/dlls/d2d1/device.c
+@@ -321,6 +321,8 @@
+         }
+         if (context->d3d_state)
+             ID3DDeviceContextState_Release(context->d3d_state);
++        if (context->target.type == D2D_TARGET_COMMAND_LIST)
++            context->target.command_list->context = NULL;
+         if (context->target.object)
+             IUnknown_Release(context->target.object);
+         ID3D11Device1_Release(context->d3d_device);
+@@ -2500,13 +2502,16 @@
+ static void STDMETHODCALLTYPE d2d_device_context_BeginDraw(ID2D1DeviceContext6 *iface)
+ {
+     struct d2d_device_context *context = impl_from_ID2D1DeviceContext(iface);
++    HRESULT hr;
+ 
+     TRACE("iface %p.\n", iface);
+ 
+-    if (context->target.type == D2D_TARGET_COMMAND_LIST)
+-        d2d_command_list_begin_draw(context->target.command_list, context);
+-
+     memset(&context->error, 0, sizeof(context->error));
++    context->drawing = TRUE;
++
++    if (context->target.type == D2D_TARGET_COMMAND_LIST
++            && FAILED(hr = d2d_command_list_begin_draw(context->target.command_list, context)))
++        d2d_device_context_set_error(context, hr);
+ }
+ 
+ static HRESULT STDMETHODCALLTYPE d2d_device_context_EndDraw(ID2D1DeviceContext6 *iface,
+@@ -2517,6 +2522,8 @@
+ 
+     TRACE("iface %p, tag1 %p, tag2 %p.\n", iface, tag1, tag2);
+ 
++    context->drawing = FALSE;
++
+     if (context->layer_count)
+     {
+         while (context->layer_count)
+@@ -3017,7 +3024,7 @@
+     ID2D1Device_AddRef(*device);
+ }
+ 
+-static void d2d_device_context_reset_target(struct d2d_device_context *context)
++void d2d_device_context_reset_target(struct d2d_device_context *context)
+ {
+     while (context->layer_count)
+         d2d_device_context_pop_layer(context, false);
+@@ -3025,6 +3032,8 @@
+     if (!context->target.object)
+         return;
+ 
++    if (context->target.type == D2D_TARGET_COMMAND_LIST)
++        context->target.command_list->context = NULL;
+     IUnknown_Release(context->target.object);
+     memset(&context->target, 0, sizeof(context->target));
+ 
+@@ -3092,11 +3101,25 @@
+     {
+         command_list_impl = unsafe_impl_from_ID2D1CommandList(command_list);
+ 
++        if (command_list_impl->state == D2D_COMMAND_LIST_STATE_CLOSED
++                || (command_list_impl->context && command_list_impl->context != context))
++        {
++            WARN("Command list %p is closed or another context's target.\n", command_list_impl);
++            ID2D1CommandList_Release(command_list);
++            d2d_device_context_set_error(context, D2DERR_WRONG_STATE);
++            return;
++        }
++
+         d2d_device_context_reset_target(context);
+ 
+         context->target.command_list = command_list_impl;
+         context->target.object = target;
+         context->target.type = D2D_TARGET_COMMAND_LIST;
++        command_list_impl->context = context;
++
++        /* The target may change while drawing. */
++        if (context->drawing && FAILED(hr = d2d_command_list_begin_draw(command_list_impl, context)))
++            d2d_device_context_set_error(context, hr);
+     }
+     else
+     {

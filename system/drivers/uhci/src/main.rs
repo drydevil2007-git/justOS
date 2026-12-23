@@ -421,7 +421,14 @@ impl Uhci {
             }
             pipe.start(pipe.td_phys(0));
             let deadline = justdrv::time_ms() + timeout_ms as u64;
-            let (completed, result) = match self.wait_tds(&pipe, 0, packets, deadline) {
+            let mut waited = self.wait_tds(&pipe, 0, packets, deadline);
+            if waited == Err(E_TIMEOUT) {
+                // The last packet may come until the queue is stopped: its
+                // data is not sent again, and it counts for the toggle.
+                self.halt(&pipe);
+                waited = self.wait_tds(&pipe, 0, packets, 0);
+            }
+            let (completed, result) = match waited {
                 Ok(Some(i)) => (i + 1, Ok(())),
                 Ok(None) => (packets, Ok(())),
                 Err(e) => ((0..packets).take_while(|&i| pipe.td_status(i) & (TD_ACTIVE | TD_ERRORS) == 0).count(), Err(e)),

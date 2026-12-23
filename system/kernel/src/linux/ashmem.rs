@@ -10,7 +10,7 @@ use alloc::sync::Arc;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use super::shm::Shm;
-use super::{err, user_bytes};
+use super::{err, user_bytes, user_bytes_mut};
 use crate::sync::IrqLock;
 
 const SET_NAME: u32 = 0x4100_7701;
@@ -71,7 +71,7 @@ impl Ashmem {
     /// on Linux, but the region still has its memory from then on).
     pub fn map(&self, len: u64, prot: u32) -> Result<Arc<Shm>, i64> {
         let size = self.size.load(Ordering::Relaxed);
-        if size == 0 {
+        if size == 0 || size > u64::MAX - crate::mem::PAGE_SIZE {
             return Err(-err::EINVAL);
         }
         if len > crate::mem::align_up(size, crate::mem::PAGE_SIZE) {
@@ -108,7 +108,8 @@ pub fn ioctl(a: &Ashmem, req: u64, arg: u64) -> i64 {
             // Up to 255 bytes; a longer name is cut.
             let mut name = String::new();
             for i in 0..NAME_LEN as u64 - 1 {
-                let Ok(b) = user_bytes(arg + i, 1) else { return -err::EFAULT };
+                let Some(ptr) = arg.checked_add(i) else { return -err::EFAULT };
+                let Ok(b) = user_bytes(ptr, 1) else { return -err::EFAULT };
                 if b[0] == 0 {
                     break;
                 }
@@ -121,7 +122,7 @@ pub fn ioctl(a: &Ashmem, req: u64, arg: u64) -> i64 {
             let name = a.name.lock().clone();
             let name = if name.is_empty() { String::from(DEFAULT_NAME) } else { name };
             let n = name.len().min(NAME_LEN - 1);
-            match user_bytes(arg, n as u64 + 1) {
+            match user_bytes_mut(arg, n as u64 + 1) {
                 Ok(b) => {
                     b[..n].copy_from_slice(&name.as_bytes()[..n]);
                     b[n] = 0;
@@ -157,7 +158,7 @@ pub fn ioctl(a: &Ashmem, req: u64, arg: u64) -> i64 {
         }
         GET_PIN_STATUS => IS_PINNED,
         PURGE_ALL_CACHES => 0,
-        GET_FILE_ID => match user_bytes(arg, 8) {
+        GET_FILE_ID => match user_bytes_mut(arg, 8) {
             Ok(b) => {
                 b.copy_from_slice(&(a as *const Ashmem as u64 >> 4).to_le_bytes());
                 0

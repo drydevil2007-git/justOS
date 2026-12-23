@@ -101,7 +101,8 @@ struct BootInfo {
     system_size: u64,
     /// The disk's MBR signature, as BOOT.CTL repeats it (0: not known).
     disk_id: u32,
-    _pad2: u32,
+    /// [`FLAG_DEBUG_CONSOLE`]: the user asked for the debug console.
+    flags: u32,
     /// The firmware's system table, for the kernel's calls to the runtime
     /// services (the boot entries). Version 2.
     efi_system_table: u64,
@@ -122,6 +123,36 @@ const _: () = {
 
 const FB_RGB: u32 = 1;
 const LOADER_UEFI: u32 = 2;
+/// BootInfo flags: the kernel shows its log and the shell on the screen
+/// instead of the graphical interface (Esc or D pressed while it starts).
+const FLAG_DEBUG_CONSOLE: u32 = 1;
+
+/// Whether Esc or D was pressed during the firmware's start or in the
+/// moment the loader waits for it (a third of a second).
+fn debug_console_asked() -> bool {
+    let input = system().con_in as *mut TextInput;
+    if input.is_null() {
+        return false;
+    }
+    let mut asked = false;
+    for _ in 0..8 {
+        loop {
+            let mut key = InputKey::default();
+            // SAFETY: firmware call on the console's input protocol.
+            if unsafe { ((*input).read_key_stroke)(input, &mut key) } != SUCCESS {
+                break;
+            }
+            // Esc is scan code 0x17.
+            asked |= key.scan_code == 0x17 || matches!(key.unicode_char, 0x64 | 0x44);
+        }
+        if asked {
+            return true;
+        }
+        // SAFETY: plain firmware call, 40 ms.
+        unsafe { (boot_services().stall)(40_000) };
+    }
+    false
+}
 
 /// One entry of the memory map handed to the kernel (E820 layout).
 #[repr(C)]
@@ -385,7 +416,10 @@ fn try_read(file: *mut File, at: u64, dest: *mut u8, len: u64) -> bool {
 /// Room for a kernel of `memsz` bytes: it must sit 1 MiB into a 2 MiB
 /// page, so this allocates 2 MiB more and picks the address inside.
 fn place_kernel(memsz: u64) -> u64 {
-    let pages = (memsz + HUGE).div_ceil(PAGE);
+    let Some(total) = memsz.checked_add(HUGE) else {
+        fail("kernel image is too large", 0);
+    };
+    let pages = total.div_ceil(PAGE);
     let area = allocate_pages(pages, "no memory for the kernel");
     let aligned = area.next_multiple_of(HUGE);
     if aligned >= HUGE && aligned - HUGE + KERNEL_LINK_OFFSET >= area {
@@ -404,7 +438,10 @@ fn load_kernel(vol: &Volume) -> (u64, u64, u64, u64) {
     read_exact(file, header.as_mut_ptr(), 32, "kernel header");
     let word = |i: usize| u64::from_le_bytes(header[i * 8..i * 8 + 8].try_into().unwrap());
     let (entry, memsz, filesz) = (word(1), word(2), word(3));
-    if &header[..8] != KERNEL_FILE_MAGIC || filesz > memsz || filesz + 32 > file_size(file) {
+    if &header[..8] != KERNEL_FILE_MAGIC
+        || filesz > memsz
+        || filesz.checked_add(32).is_none_or(|end| end > file_size(file))
+    {
         fail("KERNEL.BIN is not a justOS kernel", 0);
     }
     // SAFETY: back to the image after the size check.
@@ -769,12 +806,12 @@ extern "efiapi" fn efi_main(image: Handle, st: *mut SystemTable) -> Status {
         SECURE.store(true, Ordering::Relaxed);
     }
     let mut live = None;
-    let ((kernel_phys, kernel_size, entry), (pack_phys, pack_size), slot, disk_id) = match choose_slot(&vol) {
+    let ((kernel_phys, kernel_size, entry), (pack_phys, pack_size), (system_phys, system_size), slot, disk_id) = match choose_slot(&vol) {
         Some((slot, flags, id)) => match load_slot(&vol, slot) {
-            Some(loaded) => (loaded.0, loaded.1, (slot as u32 + 1) | flags, id),
+            Some(loaded) => (loaded.0, loaded.1, (0, 0), (slot as u32 + 1) | flags, id),
             // A damaged slot: the other one, if it was not the other already.
             None if flags & SLOT_FALLBACK == 0 => match load_slot(&vol, slot ^ 1) {
-                Some(loaded) => (loaded.0, loaded.1, ((slot as u32 ^ 1) + 1) | SLOT_FALLBACK, id),
+                Some(loaded) => (loaded.0, loaded.1, (0, 0), ((slot as u32 ^ 1) + 1) | SLOT_FALLBACK, id),
                 None => fail("no system slot can be read", 0),
             },
             None => fail("no system slot can be read", 0),
@@ -782,10 +819,9 @@ extern "efiapi" fn efi_main(image: Handle, st: *mut SystemTable) -> Status {
         None => {
             let kernel = load_kernel(&vol);
             live = Some(kernel);
-            ((kernel.0, kernel.1, kernel.2), load_boot_pack(&vol), 0, 0)
+            ((kernel.0, kernel.1, kernel.2), load_boot_pack(&vol), load_system(&vol), 0, 0)
         }
     };
-    let (system_phys, system_size) = load_system(&vol);
     if let (Some(kernel), true) = (live, SECURE.load(Ordering::Relaxed)) {
         check_live(&vol, kernel, (pack_phys, pack_size), (system_phys, system_size));
     }
@@ -808,6 +844,9 @@ extern "efiapi" fn efi_main(image: Handle, st: *mut SystemTable) -> Status {
     info.system_phys = system_phys;
     info.system_size = system_size;
     info.disk_id = disk_id;
+    if debug_console_asked() {
+        info.flags |= FLAG_DEBUG_CONSOLE;
+    }
 
     // The screen is set last: after the mode change the firmware console
     // may not show text any more.

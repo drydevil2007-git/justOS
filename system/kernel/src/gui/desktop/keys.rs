@@ -54,7 +54,7 @@ fn system_groups() -> Vec<(String, Vec<(String, String)>)> {
                 ("Cerca e apri", "Just+Spazio"),
                 ("Desktop e finestre", "Just+Tab"),
                 ("Finestra successiva", "Alt+Tab"),
-                ("File", "Just+E"),
+                (justlang::app_name("File"), "Just+E"),
                 ("Impostazioni", "Just+,"),
                 ("Queste scorciatoie", "Just+K"),
                 ("Blocca", "Just+L"),
@@ -127,7 +127,7 @@ pub(super) fn draw_cheat(c: &mut Canvas, ch: &Cheat) {
     for (g, &(col, gy)) in ch.groups.iter().zip(&ch.places) {
         let x = r.x + PAD + col * (COL_W + GAP);
         let mut y = r.y + TOP + gy;
-        text::draw(c, Font::Small, x, y + 6, &g.0.to_uppercase(), ui::text_faint());
+        text::draw(c, Font::Small, x, y + 6, &justlang::tr(&g.0).to_uppercase(), ui::text_faint());
         c.fill(Rect::new(x, y + HEAD_H - 6, COL_W, 1), ui::line());
         y += HEAD_H;
         for (what, keys) in &g.1 {
@@ -157,7 +157,7 @@ impl Desktop {
         match k.key {
             // The logo key's own keys, made by the keyboard's driver.
             Key::Overview | Key::PrevDesktop | Key::NextDesktop | Key::PrintScreen | Key::Lock => return self.key(l, k),
-            Key::VolumeUp | Key::VolumeDown | Key::Mute => return self.key(l, k),
+            Key::VolumeUp | Key::VolumeDown | Key::Mute | Key::PlayPause | Key::NextTrack | Key::PrevTrack => return self.key(l, k),
             _ => {}
         }
         if self.overview.is_some() {

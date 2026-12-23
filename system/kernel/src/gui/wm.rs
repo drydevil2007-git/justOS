@@ -19,6 +19,7 @@ use crate::dev::input::{Key, KeyEvent};
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 use justshell::wm::{handle_at, MIN_H, MIN_W};
 pub use justshell::wm::{Handle, Mode, R};
@@ -54,17 +55,17 @@ const CTL_PILL_EDGE: u32 = 0x1FFF_FFFF;
 const CTL_FILL: u32 = 0xEB25_222C;
 const CTL_FILL_HOT: u32 = 0xF540_3C4A;
 const CTL_EDGE: u32 = 0x1AFF_FFFF;
-/// The frame's glass: rgba(16,18,26,.72) over the blurred wallpaper, a
-/// little more opaque behind other windows.
-const FRAME_TINT: u32 = 0xB810_121A;
-const FRAME_TINT_IDLE: u32 = 0xD410_121A;
+/// The frame's glass over the blurred wallpaper (dark, light), a little
+/// more opaque behind other windows.
+const FRAME_TINT: (u32, u32) = justkit::color::FRAME_GLASS;
+const FRAME_TINT_IDLE: (u32, u32) = (0xE410_121A, 0xF0F4_F4F7);
 const FRAME_EDGE: u32 = 0x1FFF_FFFF;
 const FRAME_SHEEN: u32 = 0x2EFF_FFFF;
 /// The close button: justOS's orange, always (darker under the pointer).
 const CTL_CLOSE: u32 = 0xFFFF_5A1F;
 const CTL_CLOSE_HOT: u32 = 0xFFE8_4A12;
 const TITLE_INK: u32 = 0xFFFF_FFFF;
-const TITLE_INK_DIM: u32 = 0xFF88_8888;
+const TITLE_INK_DIM: (u32, u32) = (justkit::color::FAINT, justkit::color::FAINT_LIGHT);
 /// The panes: black 30 %, the sidebar's white 2.5 %, with no line of their
 /// own (the frame has one).
 const PANE_FILL: u32 = 0x4D00_0000;
@@ -75,12 +76,12 @@ const SIDE_FILL: u32 = 0x06FF_FFFF;
 const SPLIT_JOIN: i32 = 10;
 const SIDE_RADS: [i32; 4] = [FRAME_RAD, SPLIT_JOIN, SPLIT_JOIN, FRAME_RAD];
 const MAIN_RADS: [i32; 4] = [SPLIT_JOIN, FRAME_RAD, FRAME_RAD, SPLIT_JOIN];
-/// Their glass: rgba(16,18,26,.68) and the content's darker rgba(12,14,20),
-/// a little more opaque behind other windows.
-const SIDE_TINT: u32 = 0xB010_121A;
-const SIDE_TINT_IDLE: u32 = 0xD010_121A;
-const MAIN_TINT: u32 = 0xC80C_0E14;
-const MAIN_TINT_IDLE: u32 = 0xDE0C_0E14;
+/// Their glass, the content's a darker one, a little more opaque behind
+/// other windows.
+const SIDE_TINT: (u32, u32) = justkit::color::SIDE_GLASS;
+const SIDE_TINT_IDLE: (u32, u32) = (0xE410_121A, 0xF0EA_EAEE);
+const MAIN_TINT: (u32, u32) = justkit::color::MAIN_GLASS;
+const MAIN_TINT_IDLE: (u32, u32) = (0xE80C_0E14, 0xF0F7_F7F9);
 
 /// What an app asks the desktop to do after an event.
 pub enum Action {
@@ -291,6 +292,33 @@ pub enum Media {
     Repeat,
 }
 
+/// Turns sideways scrolling into steps (the next photo, the next month):
+/// one for a stroke of the fingers however long it is, and more while it
+/// goes on for over [`Flick::AGAIN`].
+#[derive(Default)]
+pub struct Flick {
+    /// The last wheel event and the last step (uptime, ms).
+    event: u64,
+    step: u64,
+}
+
+impl Flick {
+    /// Events further apart than this are two strokes (ms).
+    const PAUSE: u64 = 200;
+    const AGAIN: u64 = 600;
+
+    /// The step to take for `cols` columns at `now`: -1, 0 or 1.
+    pub fn step(&mut self, cols: i32, now: u64) -> i64 {
+        let new = self.event == 0 || now.saturating_sub(self.event) > Self::PAUSE || now.saturating_sub(self.step) > Self::AGAIN;
+        self.event = now;
+        if cols == 0 || !new {
+            return 0;
+        }
+        self.step = now;
+        cols.signum() as i64
+    }
+}
+
 pub trait App {
     fn title(&self) -> String;
     fn icon(&self) -> &str;
@@ -349,6 +377,10 @@ pub trait App {
     fn kind(&self) -> &'static str;
     /// Mouse wheel over the content.
     fn scroll(&mut self, _lines: i32) -> bool {
+        false
+    }
+    /// Horizontal wheel over the content (positive: right).
+    fn hscroll(&mut self, _cols: i32) -> bool {
         false
     }
     /// Can the window be made bigger than [`size`](Self::size)?
@@ -420,6 +452,13 @@ pub trait App {
     fn parent(&self) -> u64 {
         0
     }
+    /// Where the window is to go over the one it belongs to
+    /// ([`parent`](Self::parent)): its top left corner from that one's.
+    /// Asked for before it opens (None: in the middle) and while it is
+    /// open; each is told once.
+    fn take_place(&mut self) -> Option<(i32, i32)> {
+        None
+    }
     /// A window that floats over all the others and never takes the focus
     /// (the keyboard on the screen): a click on it leaves the keys going
     /// to the window in front, and it is on every desktop.
@@ -448,6 +487,23 @@ pub trait App {
     fn take_move(&mut self) -> bool {
         false
     }
+    /// The program asked for its window to be minimised (true) or shown
+    /// again (false). Asked once.
+    fn take_minimize(&mut self) -> Option<bool> {
+        None
+    }
+    /// The window, minimised, was brought back.
+    fn restored(&mut self) {}
+    /// The program gave its window's content another size by itself: asked
+    /// once.
+    fn take_grown(&mut self) -> Option<(i32, i32)> {
+        None
+    }
+    /// The program wants its content this size now (once). Only a
+    /// program's window that opened minimised, as small as its caption.
+    fn take_resize(&mut self) -> Option<(i32, i32)> {
+        None
+    }
 }
 
 /// A window: its frame on the screen (title row included), its content and
@@ -473,6 +529,10 @@ pub struct Window {
     /// Whether the frame was last fitted to a program that draws its own
     /// title row ([`Window::fit_title`]).
     pub own: bool,
+    /// The colour of the program's title row the frame was last painted
+    /// with ([`App::title_colour`]): when it changes, all the frame is
+    /// painted again, not only the content.
+    pub frame_colour: Option<u32>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -528,6 +588,7 @@ impl Window {
             menu_hot: None,
             menu_open: None,
             own: false,
+            frame_colour: None,
         }
     }
 
@@ -545,6 +606,19 @@ impl Window {
             let d = TITLE_H - GAP;
             self.rect.h += if own { -d } else { d };
         }
+        true
+    }
+
+    /// Whether the colour of the program's own title row changed since the
+    /// frame was painted with it (Word's first frame is all black, the
+    /// next ones light): the frame round the content is of that colour,
+    /// and a repaint of the content alone would leave the old one there.
+    pub fn fit_colour(&mut self) -> bool {
+        let c = if self.app.own_title() { self.app.title_colour() } else { None };
+        if c == self.frame_colour {
+            return false;
+        }
+        self.frame_colour = c;
         true
     }
 
@@ -707,7 +781,7 @@ impl Window {
         }
         let b = self.body();
         if self.rect.contains(x, y) {
-            Some(Hit::Body((x - b.x).clamp(0, b.w - 1), (y - b.y).clamp(0, b.h - 1)))
+            Some(Hit::Body((x - b.x).clamp(0, (b.w - 1).max(0)), (y - b.y).clamp(0, (b.h - 1).max(0))))
         } else {
             None
         }
@@ -737,10 +811,7 @@ impl Window {
         let side = self.app.sidebar().min(body.w / 2);
         let split = (side > 0 && !full).then(|| self.split_panels(side));
         let own = self.app.own_title();
-        if own {
-            // No title row of the frame's to keep in step with the title.
-            self.drawn_title = self.app.title();
-        }
+        self.note_title(c, clip);
         if clip.overlaps(&self.bounds()) {
             // Dark glass: the blurred wallpaper under the tint, a white
             // line inside the edge and a lighter one along the top; for a
@@ -751,9 +822,9 @@ impl Window {
                     c.shadow(r, FRAME_RAD, 8, if focused { 70 } else { 45 });
                 }
                 let tints = if focused {
-                    (glass(SIDE_TINT, 0xBCEA_EAEE), glass(MAIN_TINT, 0xD0F7_F7F9))
+                    (glass(SIDE_TINT), glass(MAIN_TINT))
                 } else {
-                    (glass(SIDE_TINT_IDLE, 0xD4EA_EAEE), glass(MAIN_TINT_IDLE, 0xE4F7_F7F9))
+                    (glass(SIDE_TINT_IDLE), glass(MAIN_TINT_IDLE))
                 };
                 for (r, rads, tint) in [(sp, SIDE_RADS, tints.0), (mp, MAIN_RADS, tints.1)] {
                     c.blit_round_corners(blur, r, rads, tint);
@@ -770,7 +841,7 @@ impl Window {
                 let tone = self.tone();
                 match self.app.title_colour().filter(|_| own) {
                     Some(col) => c.fill_round(frame, rad, col),
-                    None => c.blit_round(blur, frame, rad, if focused { glass(FRAME_TINT, 0xC4F4_F4F7) } else { glass(FRAME_TINT_IDLE, 0xDCF4_F4F7) }),
+                    None => c.blit_round(blur, frame, rad, glass(if focused { FRAME_TINT } else { FRAME_TINT_IDLE })),
                 }
                 if !full {
                     c.stroke_round(frame, rad, 1, pick(tone, FRAME_EDGE, 0x2400_0000));
@@ -782,15 +853,7 @@ impl Window {
             let t = self.title_rect();
             let (lh, _) = text::metrics(Font::Strong15);
             let pill = self.controls();
-            // The title counts as drawn only when all of the title bar (on
-            // the screen) was: a repaint of a small part (the pointer
-            // passing over it) would otherwise put only a piece of a new
-            // title on the screen, and never repaint the bar for the rest.
             let title = self.app.title();
-            let shown = t.intersect(&c.bounds());
-            if clip.intersect(&shown) == shown {
-                self.drawn_title = title.clone();
-            }
             let mut room = split.map_or(pill.x, |(sp, _)| sp.right()) - t.x - 40;
             // The menus follow a long title at a third of the row
             // ([`menu_rects`](Self::menu_rects)): it ends before them.
@@ -798,7 +861,7 @@ impl Window {
                 room = room.min(t.w / 3);
             }
             let name = text::fit(Font::Strong15, &title, room);
-            let fg = if focused { th(TITLE_INK, 0xFF1D_1D1F) } else { th(TITLE_INK_DIM, 0xFF8E_8E93) };
+            let fg = if focused { th(TITLE_INK, 0xFF1D_1D1F) } else { th(TITLE_INK_DIM.0, TITLE_INK_DIM.1) };
             text::draw(c, Font::Strong15, t.x + 22, t.y + (TITLE_H - lh) / 2, &name, fg);
             // The menus: plain words, a soft pill under the pointer, a
             // lighter one while open.
@@ -812,7 +875,7 @@ impl Window {
                 }
                 let (mh, _) = text::metrics(MENU_FONT);
                 let ink =
-                    if open || self.menu_hot == Some(i) || focused { th(TITLE_INK, 0xFF1D_1D1F) } else { th(TITLE_INK_DIM, 0xFF8E_8E93) };
+                    if open || self.menu_hot == Some(i) || focused { th(TITLE_INK, 0xFF1D_1D1F) } else { th(TITLE_INK_DIM.0, TITLE_INK_DIM.1) };
                 let ink = if open || self.menu_hot == Some(i) { ink } else { gfx_fade(ink, 80) };
                 text::draw_centered(c, MENU_FONT, r.x + r.w / 2, r.y + (r.h - mh) / 2, titles[i], ink);
             }
@@ -830,6 +893,10 @@ impl Window {
                 pane(c, main, false, true);
             } else if full {
                 c.fill(body, th(PANE_FILL, 0x73FF_FFFF));
+            } else if own && self.app.title_colour().is_some() {
+                // The frame is of the program's title colour already: a
+                // pane under the content would show at its corners, which
+                // are rounder than the pane's top ones, as a grey arc.
             } else {
                 pane(c, body, true, true);
             }
@@ -852,6 +919,49 @@ impl Window {
         // Over the content, for a program with a title row of its own.
         if own && clip.overlaps(&self.controls()) {
             self.draw_controls(c, focused);
+        }
+    }
+
+    /// The title counts as drawn only when all of the title bar (on the
+    /// screen) was: a repaint of a small part (the pointer passing over it)
+    /// would otherwise put only a piece of a new title on the screen, and
+    /// never repaint the bar for the rest.
+    fn note_title(&mut self, c: &Canvas, clip: Rect) {
+        let shown = self.title_rect().intersect(&c.bounds());
+        // A program with a title row of its own has none of the frame's to
+        // keep in step with the title.
+        if self.app.own_title() || clip.overlaps(&self.bounds()) && clip.intersect(&shown) == shown {
+            self.drawn_title = self.app.title();
+        }
+    }
+
+    /// Whether the window hides all that is under `area`: inside its frame,
+    /// or one of its panels, away from the round corners and the shadow.
+    pub fn hides(&self, c: &Canvas, area: Rect) -> bool {
+        let side = self.app.sidebar().min(self.body().w / 2);
+        if side > 0 && !self.full() {
+            let (sp, mp) = self.split_panels(side);
+            return c.covers_round_corners(sp, SIDE_RADS, area) || c.covers_round_corners(mp, MAIN_RADS, area);
+        }
+        if self.app.own_title() && self.app.title_colour().is_some_and(|c| c >> 24 != 0xFF) {
+            return false;
+        }
+        let rad = if self.full() { 0 } else { FRAME_RAD };
+        c.covers_round_corners(self.rect, [rad; 4], area)
+    }
+
+    /// Instead of [`draw`](Self::draw), when other windows hide all of it
+    /// inside `clip`: nothing is painted, but a program still hears its
+    /// size, its focus, and that its last picture was taken (it may be
+    /// waiting for that to make the next).
+    pub fn draw_hidden(&mut self, c: &mut Canvas, blur: &Canvas, focused: bool, clip: Rect) {
+        self.note_title(c, clip);
+        let body = self.body();
+        if self.app.ident() != 0 && clip.overlaps(&body) {
+            let saved = c.clip();
+            c.set_clip(Rect::EMPTY);
+            self.app.draw(c, body, blur, focused);
+            c.set_clip(saved);
         }
     }
 
@@ -916,17 +1026,51 @@ impl Window {
     }
 
     /// The window drawn on its own (for the animations): the picture and
-    /// where it goes on the screen.
-    pub fn snapshot(&mut self, blur: &Canvas, focused: bool) -> (Canvas, Rect) {
+    /// where it goes on the screen. `shown` is the screen as it is with all
+    /// of the window on it, when there is one: what of it nothing shows
+    /// through is copied from there, and only the edges are drawn.
+    pub fn snapshot(&mut self, blur: &Canvas, focused: bool, shown: Option<&Canvas>) -> (Canvas, Rect) {
         let b = self.bounds();
         let local_blur = blur.crop(b);
         let mut layer = Canvas::new_layer_at(b.w, b.h, blur.scale());
         let saved = self.rect;
         self.rect = self.rect.offset(-b.x, -b.y);
         let all = layer.bounds();
-        self.draw(&mut layer, &local_blur, focused, all);
+        // A program is told of each drawing: it gets one, of all of it.
+        let copied = shown.filter(|_| self.app.ident() == 0).map(|s| (s, self.solid()));
+        match copied {
+            Some((s, solid)) if solid.iter().all(|r| self.hides(&layer, *r) && s.bounds().intersect(&r.offset(b.x, b.y)) == r.offset(b.x, b.y)) => {
+                let (top, bottom) = (solid[0].y, solid[0].bottom());
+                let mut edges = vec![Rect::new(0, 0, all.w, top), Rect::new(0, bottom, all.w, all.h - bottom)];
+                let mut x = 0;
+                for r in &solid {
+                    layer.blit_opaque(s, r.x + b.x, r.y + b.y, *r);
+                    edges.push(Rect::new(x, top, r.x - x, bottom - top));
+                    x = r.right();
+                }
+                edges.push(Rect::new(x, top, all.w - x, bottom - top));
+                for e in edges.into_iter().filter(|e| !e.is_empty()) {
+                    layer.set_clip(e);
+                    self.draw(&mut layer, &local_blur, focused, e);
+                }
+                layer.reset_clip();
+            }
+            _ => self.draw(&mut layer, &local_blur, focused, all),
+        }
         self.rect = saved;
         (layer, b)
+    }
+
+    /// The parts of the frame between its round corners, left to right: the
+    /// whole width of it, or of each of its two panels.
+    fn solid(&self) -> Vec<Rect> {
+        let side = self.app.sidebar().min(self.body().w / 2);
+        let between = |r: Rect| Rect::new(r.x, r.y + FRAME_RAD, r.w, r.h - 2 * FRAME_RAD);
+        if side > 0 && !self.full() {
+            let (sp, mp) = self.split_panels(side);
+            return vec![between(sp), between(mp)];
+        }
+        vec![between(self.rect)]
     }
 
     /// The smallest frame: 460 x 320 for a window that can be resized (or
@@ -973,11 +1117,11 @@ fn th(dark: u32, light: u32) -> u32 {
     }
 }
 
-/// A window's glass, [`th`]: opaque with high contrast, so nothing of
+/// A window's glass (dark, light) in the theme in use: opaque with high contrast, so nothing of
 /// the wallpaper shows through behind the text.
 #[inline]
-fn glass(dark: u32, light: u32) -> u32 {
-    let t = th(dark, light);
+fn glass(tint: (u32, u32)) -> u32 {
+    let t = th(tint.0, tint.1);
     if super::ui::contrast() {
         t | 0xFF00_0000
     } else {

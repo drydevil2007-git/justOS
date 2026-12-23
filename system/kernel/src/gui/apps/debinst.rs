@@ -46,6 +46,8 @@ use justdeb::version::compare as version_cmp;
 /// volume are (as justOS and as the Linux programs see it).
 const WORK: &str = "sys:/home/.cache/debinst";
 const WORK_LINUX: &str = "/home/.cache/debinst";
+/// What the last `dpkg -i` wrote, whole.
+const LAST_LOG: &str = "sys:/home/.cache/debinst/dpkg.log";
 /// The packages downloaded from the archive, until dpkg has them.
 const ARCHIVES: &str = "sys:/home/.cache/debinst/archives";
 const ARCHIVES_LINUX: &str = "/home/.cache/debinst/archives";
@@ -125,7 +127,7 @@ dpkg --force-confold -i $(cat \"$DEB\") > \"$OUT.log\" 2>&1
 r=$?
 caches > /dev/null 2>&1
 exit $r ;;
-remove) dpkg --purge \"$PKG\" > \"$OUT.log\" 2>&1
+remove) dpkg --purge $PKG > \"$OUT.log\" 2>&1
 r=$?
 caches > /dev/null 2>&1
 exit $r ;;
@@ -292,14 +294,21 @@ fn arch_problem(info: &Info) -> Option<String> {
     })
 }
 
+/// Packages that stay once installed, although they did not come with the
+/// system: purging ca-certificates deletes /etc/ssl/certs/ca-certificates.crt,
+/// which justOS has of its own (`tools/assets/gen_certs.py`) and every
+/// program that speaks TLS reads.
+const KEEP: &[&str] = &["ca-certificates"];
+
 /// Takes an installed package away, with its settings (`deb remove` in the
-/// shell). Only what was installed from a .deb: the base system's packages
-/// stay.
+/// shell), and the packages that came only for it and that nothing else
+/// needs now (apt's autoremove). Only what was installed from a .deb: the
+/// base system's packages stay.
 pub fn remove(name: &str) -> Result<String, String> {
     if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'.' | b'+')) {
         return Err(String::from("nome di pacchetto non valido"));
     }
-    if base_names().iter().any(|n| n == name) {
+    if base_names().iter().any(|n| n == name) || KEEP.contains(&name) {
         return Err(format!("«{name}» fa parte del sistema: non si toglie"));
     }
     if installed_version(name).is_none() {
@@ -308,8 +317,16 @@ pub fn remove(name: &str) -> Result<String, String> {
     if BUSY.swap(true, AtomicOrdering::SeqCst) {
         return Err(String::from("un'altra installazione è in corso"));
     }
-    let r = run("remove", "", name);
+    let base = base_names();
+    // What stays (KEEP) keeps what it needs, as a package of the owner's.
+    let mut auto = justdeb::auto::marked(&read_text(EXTENDED_STATES).unwrap_or_default());
+    auto.retain(|n| !KEEP.contains(&n.as_str()));
+    let mut names = alloc::vec![String::from(name)];
+    names.extend(justdeb::auto::orphans(&apt::installed(), &auto, &[name]).into_iter().filter(|n| !base.contains(n)));
+    let r = run("remove", "", &names.join(" "));
     BUSY.store(false, AtomicOrdering::SeqCst);
+    let gone: Vec<&str> = names.iter().map(String::as_str).filter(|n| installed_version(n).is_none()).collect();
+    mark_auto(&gone, false);
     match r {
         Ok((0, log)) => Ok(log),
         Ok((code, log)) => Err(format!("dpkg è finito con {code}: {}", last_lines(&log, 3))),
@@ -392,7 +409,12 @@ fn prepare(info: Info, deb: String, planned: (Plan, Vec<Source>)) -> Result<Prep
     let (plan, sources) = planned;
     let need = plan.installed_kib() * 1024 + plan.download_size() + SLACK;
     if free() < need {
-        return Err(format!("Non c'è abbastanza spazio: servono circa {} liberi.", size_text(need / 1024)));
+        let need = size_text(need / 1024);
+        // The live CD's disk is a little memory: another one is what helps.
+        if crate::install::medium() == crate::install::Medium::Cd {
+            return Err(format!("Il CD di prova non ha abbastanza spazio (servono circa {} liberi): installa justOS su un disco per aggiungere programmi.", need));
+        }
+        return Err(format!("Non c'è abbastanza spazio: servono circa {} liberi.", need));
     }
     let existing = installed_version(&info.name);
     if plan.packages.len() > 1 {
@@ -428,6 +450,34 @@ pub fn prepare_name(name: &str, step: &mut dyn FnMut(apt::Step<'_>)) -> Result<P
     }
     let planned = apt::plan_in(alloc::vec![pkg.clone()], &index, sources)?;
     prepare(Info::of(pkg), String::new(), planned)
+}
+
+/// The packages installed after the system's image (from the store, the
+/// profiles, `deb get`, and what they needed) that the archive now has in
+/// a newer version: (name, installed, new). The image's own packages move
+/// with justOS's updates, not here.
+pub fn upgradable(index: &justdeb::index::Index) -> Vec<(Pkg, String)> {
+    let base = base_names();
+    apt::installed()
+        .into_iter()
+        .filter(|p| !base.contains(&p.name))
+        .filter_map(|p| {
+            let new = apt::find(index, &p.name).ok()?;
+            (version_cmp(&p.version, &new.version) == Ordering::Less).then_some((new, p.version))
+        })
+        .collect()
+}
+
+/// Prepares bringing those packages up to date (`deb upgrade`, and the
+/// daily check): None if all are up to date; else the installation, and
+/// (name, installed version, new version) for each.
+pub fn prepare_upgrade(step: &mut dyn FnMut(apt::Step<'_>)) -> Result<Option<(Prepared, Vec<(String, String, String)>)>, String> {
+    let (index, sources) = apt::load(true, step)?;
+    let found = upgradable(&index);
+    let Some((first, _)) = found.first().cloned() else { return Ok(None) };
+    let list = found.iter().map(|(p, old)| (p.name.clone(), old.clone(), p.version.clone())).collect();
+    let planned = apt::plan_in(found.into_iter().map(|(p, _)| p).collect(), &index, sources)?;
+    Ok(Some((prepare(Info::of(first), String::new(), planned)?, list)))
 }
 
 // ----------------------------------------------------------------------------
@@ -492,6 +542,10 @@ fn dpkg_batch(files: &[String], report: Report<'_>, from: u32, to: u32) -> Resul
     let code = crate::user::wait(step.pid).unwrap_or(-1);
     let log = step.read("log");
     step.clean();
+    // dpkg's whole output, for whoever wants to see what went wrong.
+    if let Ok(p) = fs::abs(LAST_LOG) {
+        let _ = fs::write_file(&p, log.as_bytes());
+    }
     if code != 0 {
         crate::println!("debinst: dpkg -i ended with {code}: {}", last_lines(&log, 4));
         // The errors in full, for the system log.
@@ -548,8 +602,32 @@ fn install_locked(p: &Prepared, report: Report<'_>) -> Result<String, (String, S
     if let Some(q) = p.plan.packages.iter().find(|q| !after.iter().any(|a| a.name == q.name && a.version == q.version)) {
         return Err((format!("«{}» non risulta installato dopo dpkg.", q.name), last_lines(&log, 3)));
     }
+    // The packages that came only for this one are apt's "automatically
+    // installed" (a later `deb remove` takes them too); the one asked for
+    // is the owner's, even if it came before for another.
+    let extras: Vec<&str> = new.iter().map(String::as_str).filter(|n| *n != p.info.name).collect();
+    mark_auto(&extras, true);
+    mark_auto(&[p.info.name.as_str()], false);
     report(1000, "Fatto");
     Ok(log)
+}
+
+/// apt's list of packages installed automatically.
+const EXTENDED_STATES: &str = "sys:/var/lib/apt/extended_states";
+
+/// Marks `names` as installed automatically (`auto`) or by the owner, in
+/// apt's own file (so that apt, too, sees what can go).
+fn mark_auto(names: &[&str], auto: bool) {
+    if names.is_empty() {
+        return;
+    }
+    let old = read_text(EXTENDED_STATES).unwrap_or_default();
+    let new = justdeb::auto::mark(&old, names, auto);
+    if new != old {
+        if let Ok(p) = fs::abs(EXTENDED_STATES) {
+            let _ = fs::write_file(&p, new.as_bytes());
+        }
+    }
 }
 
 // ----------------------------------------------------------------------------
@@ -804,7 +882,7 @@ fn install(h: Handle, p: Prepared) {
     crate::println!("debinst: {name} installed in {} s", (crate::time::uptime_ms() - began) / 1000);
     match &program {
         Some(pr) => crate::gui::notify(&format!("«{}» è installato", pr.name), "Lo trovi nel launcher.", &pr.icon),
-        None => crate::gui::notify(&format!("«{name}» è installato"), &done_text(command.as_deref()), "store"),
+        None => crate::gui::notify(&format!("«{name}» è installato"), &done_text(command.as_deref()), "file-deb"),
     }
     let mut s = h.lock();
     s.target = 1000;
@@ -1005,7 +1083,7 @@ impl App for DebInstall {
     }
 
     fn icon(&self) -> &str {
-        "store"
+        "file-deb"
     }
 
     fn kind(&self) -> &'static str {
@@ -1051,7 +1129,7 @@ impl App for DebInstall {
             (s.phase, s.info.clone(), s.prepared.clone(), s.why.clone(), s.detail.clone(), s.step.clone(), s.program.clone(), s.command.clone())
         };
         // The package's picture: the program's icon once there is one, else
-        // the store's box; when it fails, a white box in a grey tile, as the
+        // a .deb's icon; when it fails, a white box in a grey tile, as the
         // Windows logo in winprep.
         let tile = Rect::new(area.x + 28, area.y + 28, 64, 64);
         match (&program, phase) {
@@ -1063,7 +1141,7 @@ impl App for DebInstall {
                 c.fill_round(Rect::new(tile.x + 17, tile.y + 28, 30, 20), 3, ui::WHITE);
                 c.fill_round(Rect::new(tile.x + 26, tile.y + 32, 12, 4), 2, 0xFF48_4652);
             }
-            _ => res::draw_icon(c, "store", 64, tile.x, tile.y),
+            _ => res::draw_icon(c, "file-deb", 64, tile.x, tile.y),
         }
         let x = area.x + 112;
         let w = area.w - 112 - 28;
