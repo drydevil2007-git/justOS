@@ -17,8 +17,9 @@ Format (little-endian):
 
 Fonts: Allo by Josh Puckett (SIL Open Font License, in tools/assets/fonts,
 the typeface of just UI; a variable font, rendered at the weight and
-optical size each use asks for) and DejaVu Sans Mono (Bitstream Vera
-licence); see system/kernel/assets/LICENSES.md.
+optical size each use asks for), DejaVu Sans Mono (Bitstream Vera licence)
+for the terminal, and Noto Sans Arabic (SIL Open Font License) for the
+Persian glyphs Allo does not have; see system/kernel/assets/LICENSES.md.
 
 Usage: tools/assets/gen_fonts.py [--sharp] [output]
 """
@@ -31,9 +32,28 @@ import os
 
 SANS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", "Allo.ttf")
 DEJAVU = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
+# Allo has no Arabic-script glyphs, so the Persian characters the Fa
+# keyboard layout types are rendered from Noto Sans Arabic instead.
+NOTO_ARABIC = "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf"
+NOTO_ARABIC_BOLD = "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf"
 
-TEXT = [chr(c) for c in range(0x20, 0x7F)] + list("àèéìòùÀÈÉÌÒÙçÇ°·…–—€«»‘’“”×÷±²³•©−★→›£§äöüÄÖÜß„´µ")
+TEXT = [chr(c) for c in range(0x20, 0x7F)] + list("àèéìòùÀÈÉÌÒÙçÇ°·…–—€«»‘’“”×÷±²³•©−★→›£§äöüÄÖÜß„´µ\u2010")
 DIGITS = list(" 0123456789:.,-")
+# Every character the Persian (ISIRI 9147) layout can type that TEXT does
+# not already carry: the letters, Persian digits, punctuation, the vowel
+# marks and Arabic variants on Shift/AltGr, and the zero-width joiners.
+# They are drawn as isolated forms: joining/shaping and RTL layout are
+# not implemented yet, so Persian text reads letter by letter for now.
+PERSIAN = (
+    [chr(c) for c in range(0x060C, 0x060D)]          # ،
+    + [chr(c) for c in range(0x061B, 0x061C)]        # ؛
+    + [chr(c) for c in range(0x061F, 0x0620)]        # ؟
+    + [chr(c) for c in range(0x0621, 0x0657)]        # letters and vowel marks
+    + list("٪٫٬ٰٱپچژکگۀی")                            # ٪ ٫ ٬ ٰ ٱ پ چ ژ ک گ ۀ ی
+    + [chr(c) for c in range(0x06F0, 0x06FA)]        # ۰۱۲۳۴۵۶۷۸۹
+    + ["\u200c", "\u200d", "﴾", "﴿", "﷼"]          # ZWNJ, ZWJ, ornate parens, rial
+)
+TEXT = TEXT + [c for c in PERSIAN if c not in TEXT]
 
 # (file, pixel size, characters, weight) — the order is the font id in the
 # kernel. The weight applies to the variable Allo only.
@@ -87,9 +107,14 @@ def load(path, size, weight, optical=None):
 
 def render(path, size, chars, weight=None, optical=None):
     font = load(path, size, weight, optical)
+    fallback = ImageFont.truetype(NOTO_ARABIC_BOLD if (weight or 400) >= 560 else NOTO_ARABIC, size)
     ascent, descent = font.getmetrics()
     glyphs = []
     for ch in chars:
+        if ch in PERSIAN:
+            font, main = fallback, font
+        else:
+            main = None
         left, top, right, bottom = font.getbbox(ch, anchor="ls")
         advance = round(font.getlength(ch))
         if ch == " ":
@@ -103,6 +128,8 @@ def render(path, size, chars, weight=None, optical=None):
         img = Image.new("L", (w, h), 0)
         ImageDraw.Draw(img).text((-left, -top), ch, font=font, fill=255, anchor="ls")
         glyphs.append((ord(ch), w, h, left, top, advance, img.tobytes()))
+        if main is not None:
+            font = main
     return ascent, ascent + descent, glyphs
 
 

@@ -221,6 +221,20 @@ fn key(usage: u32, value: i32) {
             0x39 if value == justdk::KEY_PRESSED => s.caps = !s.caps,
             _ => {}
         }
+        // Alt+Shift cycles the keyboard layout. It lives here, below the
+        // GUI capture queue, so it also works in first-time setup and on
+        // the login screen: choosing Persian there can no longer lock the
+        // user out of Latin letters for a username, password or command.
+        // Left Alt only, so AltGr+Shift still types the layouts' symbols,
+        // and not with Ctrl or the logo key, which belong to other
+        // shortcuts (Ctrl+Alt+Shift+arrows moves windows). Only the press
+        // that completes the pair counts, so holding it does not spin.
+        if value == justdk::KEY_PRESSED && !s.logo && !s.lctrl && !s.rctrl {
+            let completes = (usage == 0xE2 && (s.lshift || s.rshift)) || (matches!(usage, 0xE1 | 0xE5) && s.alt);
+            if completes {
+                s.layout = s.layout.next();
+            }
+        }
         let alone = s.super_key.key(matches!(usage, 0xE3 | 0xE7), pressed);
         if alone && s.capture && s.gui_queue.len() < QUEUE_MAX {
             let ev = KeyEvent { key: Key::Super, ctrl: false, alt: false, shift: false };

@@ -1,6 +1,6 @@
 # Licenze dei caratteri
 
-`fonts.bin` contiene glifi rasterizzati (da `tools/assets/gen_fonts.py`) da due
+`fonts.bin` contiene glifi rasterizzati (da `tools/assets/gen_fonts.py`) da
 famiglie di caratteri liberi. Le loro licenze seguono.
 
 ## Allo
@@ -222,3 +222,10 @@ PERFORMANCE OF THIS SOFTWARE.
 icone Lucide (https://lucide.dev), le icone di just UI — Copyright Lucide
 Contributors e Cole Bemis. ISC License (testo completo in
 `tools/assets/fonts/LICENSE-Lucide.txt`).
+
+## Noto Sans Arabic
+
+I glifi persiani di `fonts.bin` (le lettere e le cifre che Allo non ha)
+sono rasterizzati da Noto Sans Arabic (https://fonts.google.com/noto/specimen/Noto+Sans+Arabic)
+— Copyright The Noto Project Authors. SIL Open Font License 1.1 (testo
+completo nella sezione Allo qui sopra).
